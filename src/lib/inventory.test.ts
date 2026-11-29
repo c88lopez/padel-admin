@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   aggregateQuantities,
   findStockShortages,
+  importedStockItemValues,
   stockCategoryLabel,
 } from "./inventory"
 
@@ -79,5 +80,25 @@ describe("stockCategoryLabel", () => {
 
   it("shows unknown categories as stored", () => {
     expect(stockCategoryLabel("Snacks")).toBe("Snacks")
+  })
+})
+
+describe("importedStockItemValues", () => {
+  it("copies the item's details but starts its stock at zero", () => {
+    expect(
+      importedStockItemValues({
+        id: "other-club-item",
+        name: "Grip",
+        category: "Accessories",
+        price: 4.5,
+        lowStockThreshold: 6,
+      })
+    ).toEqual({
+      name: "Grip",
+      category: "Accessories",
+      price: 4.5,
+      stock: 0,
+      lowStockThreshold: 6,
+    })
   })
 })

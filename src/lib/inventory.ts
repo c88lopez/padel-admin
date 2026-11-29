@@ -71,3 +71,32 @@ export function findStockShortages(
   }
   return shortages
 }
+
+export interface ImportableStockItem {
+  id: string
+  name: string
+  category: string
+  price: number
+  lowStockThreshold: number
+}
+
+export interface ImportableClub {
+  id: string
+  name: string
+  items: ImportableStockItem[]
+}
+
+/**
+ * The new-item form values for a copy of another club's item. Stock starts at
+ * zero: it counts what this club physically holds, which the source club's
+ * count says nothing about.
+ */
+export function importedStockItemValues(item: ImportableStockItem) {
+  return {
+    name: item.name,
+    category: item.category,
+    price: item.price,
+    stock: 0,
+    lowStockThreshold: item.lowStockThreshold,
+  }
+}
