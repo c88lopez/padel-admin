@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test"
 import type { Page } from "@playwright/test"
-import { waitForHydration } from "./helpers"
+import { saving, waitForHydration } from "./helpers"
 
 // The admin is seeded as a member of both "Default Club" and "North Branch".
 // Switching sets an http-only cookie on this test's context only (each test gets
@@ -77,8 +77,8 @@ test("changing a club's accent updates its sidebar brand color", async ({
   await page.goto("/settings/ui")
   await waitForHydration(page)
 
-  // The active club's brand avatar in the sidebar carries an inline background
-  // color from the club's accent (initials "DC" for Default Club).
+  // The active club's brand avatar in the sidebar is drawn in the club's
+  // accent (initials "DC" for Default Club).
   const trigger = page.getByRole("button", { name: /Default Club/ }).first()
   const avatar = trigger.getByText("DC", { exact: true })
   const avatarBg = () =>
@@ -98,8 +98,14 @@ test("changing a club's accent updates its sidebar brand color", async ({
   const before = await avatarBg()
   expect(before).not.toBe(expectedBlue)
 
-  await page.getByRole("button", { name: "Blue" }).click()
-
-  // The brand re-reads the accent on the `ui-accent-changed` event and recolors.
+  await saving(page, () => page.getByRole("button", { name: "Blue" }).click())
   await expect.poll(avatarBg).toBe(expectedBlue)
+
+  // The accent is saved for the club, so it survives a reload.
+  await page.reload()
+  await waitForHydration(page)
+  await expect.poll(avatarBg).toBe(expectedBlue)
+
+  // Put the seeded accent back: it's shared with every other spec.
+  await saving(page, () => page.getByRole("button", { name: "Green" }).click())
 })

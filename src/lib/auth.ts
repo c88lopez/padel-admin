@@ -33,6 +33,9 @@ export const auth = betterAuth({
       // Managed server-side via users.functions.ts, never from client input.
       role: { type: "string", required: false, input: false },
       status: { type: "string", required: false, input: false },
+      // UI preferences, changed through ui-preferences.functions.ts.
+      theme: { type: "string", required: false, input: false },
+      fontSize: { type: "string", required: false, input: false },
     },
   },
   hooks: {

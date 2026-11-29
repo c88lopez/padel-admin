@@ -14,8 +14,9 @@ import {
 import { getSession } from "@/lib/auth.functions"
 import { getClubContext } from "@/lib/clubs.functions"
 import { listStockItems } from "@/lib/inventory.functions"
-import { applyUiSettingsForClub } from "@/lib/ui-settings"
-import { setActiveSettingsClub } from "@/lib/app-settings"
+import { getAppSettings } from "@/lib/app-settings.functions"
+import { applyUiSettings } from "@/lib/ui-settings"
+import { useUiSettings } from "@/hooks/use-ui-settings"
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
@@ -28,6 +29,7 @@ export const Route = createFileRoute("/_authenticated")({
   loader: async () => ({
     stockItems: await listStockItems(),
     clubContext: await getClubContext(),
+    appSettings: await getAppSettings(),
   }),
   component: AuthenticatedLayout,
 })
@@ -36,17 +38,13 @@ function AuthenticatedLayout() {
   const { user } = Route.useRouteContext()
   const { stockItems, clubContext } = Route.useLoaderData()
 
-  // Theme/font size are global; the accent color is per club. Apply the active
-  // club's UI (and re-apply when the user switches clubs).
+  // The server renders the saved UI before first paint (see __root.tsx); this
+  // keeps <html> in step on client-side changes: a club switch or a new
+  // preference.
+  const ui = useUiSettings()
   useEffect(() => {
-    applyUiSettingsForClub(clubContext.activeClubId)
-  }, [clubContext.activeClubId])
-
-  // App settings are scoped per club; load the active club's settings (and
-  // reload them whenever the user switches clubs).
-  useEffect(() => {
-    setActiveSettingsClub(clubContext.activeClubId)
-  }, [clubContext.activeClubId])
+    if (ui) applyUiSettings(ui)
+  }, [ui])
 
   return (
     <TooltipProvider>

@@ -177,3 +177,32 @@ export async function pickCalendarDay(
   await page.keyboard.press("Escape")
   await expect(days.first()).toBeHidden()
 }
+
+// North Branch (seeded). Specs that change club-wide settings work there, so
+// they don't race the many specs that run in the Default Club at the same time.
+export const NORTH_CLUB_ID = "00000000-0000-0000-0000-000000000002"
+
+// Makes North Branch the active club for this test's browser context only.
+export async function useNorthBranch(
+  page: Page,
+  baseURL: string | undefined
+): Promise<void> {
+  await page
+    .context()
+    .addCookies([
+      { name: "active_club_id", value: NORTH_CLUB_ID, url: baseURL ?? "" },
+    ])
+}
+
+// Runs an action that saves through a server function, and waits for the save
+// to finish (e.g. before reloading the page to check it stuck).
+export async function saving(
+  page: Page,
+  action: () => Promise<void>
+): Promise<void> {
+  const saved = page.waitForResponse(
+    (r) => r.url().includes("/_serverFn/") && r.request().method() === "POST"
+  )
+  await action()
+  await saved
+}

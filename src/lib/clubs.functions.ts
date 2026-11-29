@@ -64,7 +64,8 @@ export const renameActiveClub = createServerFn({ method: "POST" })
 export interface ClubContext {
   activeClubId: string | null
   activeClubName: string | null
-  clubs: { id: string; name: string }[]
+  // `accent` is each club's branding color (an ACCENT_COLORS key).
+  clubs: { id: string; name: string; accent: string }[]
   // The active club's activities; drives which sections the navigation shows.
   activities: ActivitySummary[]
 }
@@ -77,7 +78,7 @@ export const getClubContext = createServerFn({ method: "GET" }).handler(
     const session = await requireSession()
     const activeClubId = await resolveActiveClubId(session.user)
     const clubs = await db
-      .select({ id: club.id, name: club.name })
+      .select({ id: club.id, name: club.name, accent: club.accent })
       .from(clubMember)
       .innerJoin(club, eq(club.id, clubMember.clubId))
       .where(eq(clubMember.userId, session.user.id))

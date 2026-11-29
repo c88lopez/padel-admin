@@ -12,6 +12,12 @@ import {
 } from "@/lib/club-members.server"
 import { USER_ROLES } from "@/lib/users"
 import { AppError } from "@/lib/errors"
+import { getAppSettingsRecord } from "@/lib/app-settings.server"
+import {
+  DEFAULT_APP_SETTINGS,
+  generateTempPassword,
+  passwordPolicyError,
+} from "@/lib/app-settings"
 
 const roleSchema = z.enum(USER_ROLES)
 
@@ -107,10 +113,10 @@ async function assertManageable(
     throw new AppError("errors.user.notFound", "Usuario no encontrado.")
 }
 
-// Generates a temporary password that satisfies common policy requirements.
-function generateTempPassword(): string {
-  const rand = crypto.randomUUID().replace(/-/g, "").slice(0, 8)
-  return `Aa1!${rand}`
+// The active club's password policy (Settings → Users → Security).
+async function passwordPolicy(activeClubId: string | null) {
+  if (!activeClubId) return DEFAULT_APP_SETTINGS.security
+  return (await getAppSettingsRecord(activeClubId)).security
 }
 
 async function hashPassword(password: string): Promise<string> {
@@ -150,9 +156,15 @@ export const createUser = createServerFn({ method: "POST" })
   .validator((data: unknown) => createInput.parse(data))
   .handler(async ({ data }) => {
     const session = await requirePermission("users:manage")
+    const activeClubId = await resolveActiveClubId(session.user)
+    const policyError = passwordPolicyError(
+      await passwordPolicy(activeClubId),
+      data.password
+    )
+    if (policyError) throw new AppError("errors.user.weakPassword", policyError)
     const clubIds = await resolveClubIds(
       await listMemberClubIds(session.user.id),
-      await resolveActiveClubId(session.user),
+      activeClubId,
       data.clubIds,
       []
     )
@@ -237,8 +249,11 @@ export const resetUserPassword = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
   .handler(async ({ data }) => {
     const session = await requirePermission("users:manage")
-    await assertManageable(await resolveActiveClubId(session.user), data.id)
-    const tempPassword = generateTempPassword()
+    const activeClubId = await resolveActiveClubId(session.user)
+    await assertManageable(activeClubId, data.id)
+    const tempPassword = generateTempPassword(
+      await passwordPolicy(activeClubId)
+    )
     const hashed = await hashPassword(tempPassword)
     const updated = await db
       .update(account)

@@ -1,8 +1,10 @@
 import { ne } from "drizzle-orm"
 import { db } from "@/db"
 import { bypassRlsForProcess } from "@/db/tenant"
+import { DEFAULT_UI_SETTINGS } from "@/lib/ui-settings"
 import {
   club,
+  clubSettings,
   coach,
   coachClass,
   player,
@@ -35,6 +37,11 @@ async function main() {
     await db.delete(stockItem)
     await db.delete(coach)
     console.log("✓ Cleared players, reservations, inventory, sales, coaching")
+
+    // Club profile, notifications and security back to the defaults.
+    await db.delete(clubSettings)
+    await db.update(club).set({ accent: DEFAULT_UI_SETTINGS.accent })
+    console.log("✓ Reset club settings and accents")
 
     // Remove every user except the admin (cascades their sessions/accounts).
     await db.delete(user).where(ne(user.email, adminEmail))

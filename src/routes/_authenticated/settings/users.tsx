@@ -30,7 +30,6 @@ import {
 } from "@/components/settings-section"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import {
   Select,
@@ -43,13 +42,8 @@ import { NewUserDrawer, USER_ROLES } from "@/components/new-user-drawer"
 import type { UserRole } from "@/components/new-user-drawer"
 import { roleLabel } from "@/lib/users"
 import { cn } from "@/lib/utils"
-import {
-  clampNumber,
-  setAppSettings,
-  useAppSettings,
-  useAppSettingsHydrated,
-} from "@/lib/app-settings"
-import type { SecuritySettings } from "@/lib/app-settings"
+import { clampNumber } from "@/lib/app-settings"
+import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 import { listClubOptions } from "@/lib/clubs.functions"
 import { errorMessage } from "@/lib/errors"
 import {
@@ -217,15 +211,12 @@ function UserActions({ user, clubs }: { user: User; clubs: ClubOption[] }) {
 }
 
 function SecuritySection() {
-  const settings = useAppSettings()
-  // Per-club settings load from localStorage after mount; until then show a
-  // skeleton so the controls don't flash from default to real values.
-  const ready = useAppSettingsHydrated()
-  const { security } = settings
-
-  function update(partial: Partial<SecuritySettings>) {
-    setAppSettings({ ...settings, security: { ...security, ...partial } })
-  }
+  const {
+    value: security,
+    update,
+    commit,
+    flush,
+  } = useAppSettingsSection("security")
 
   return (
     <SettingsSectionList>
@@ -237,45 +228,39 @@ function SecuritySection() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label>Rol predeterminado para nuevos usuarios</Label>
-              {ready ? (
-                <Select
-                  value={security.defaultRole}
-                  onValueChange={(v) => update({ defaultRole: v as UserRole })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {USER_ROLES.map((role) => (
-                      <SelectItem key={roleLabel(role)} value={roleLabel(role)}>
-                        {roleLabel(role)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl" />
-              )}
+              <Select
+                value={security.defaultRole}
+                onValueChange={(v) => commit({ defaultRole: v as UserRole })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {USER_ROLES.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {roleLabel(role)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="sessionTimeout">
                 Tiempo de espera de sesión (minutos)
               </Label>
-              {ready ? (
-                <Input
-                  id="sessionTimeout"
-                  type="number"
-                  min={5}
-                  value={security.sessionTimeoutMinutes}
-                  onChange={(e) =>
-                    update({
-                      sessionTimeoutMinutes: clampNumber(e.target.value, 5),
-                    })
-                  }
-                />
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl" />
-              )}
+              <Input
+                id="sessionTimeout"
+                type="number"
+                min={5}
+                max={1440}
+                onBlur={flush}
+                value={security.sessionTimeoutMinutes}
+                onChange={(e) =>
+                  update({
+                    sessionTimeoutMinutes: clampNumber(e.target.value, 5, 1440),
+                  })
+                }
+              />
             </div>
           </div>
 
@@ -284,79 +269,59 @@ function SecuritySection() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
                 <Label htmlFor="minLength">Longitud mínima</Label>
-                {ready ? (
-                  <Input
-                    id="minLength"
-                    type="number"
-                    min={6}
-                    value={security.passwordMinLength}
-                    onChange={(e) =>
-                      update({
-                        passwordMinLength: clampNumber(e.target.value, 6),
-                      })
-                    }
-                  />
-                ) : (
-                  <Skeleton className="h-8 w-full rounded-2xl" />
-                )}
+                <Input
+                  id="minLength"
+                  type="number"
+                  min={6}
+                  max={64}
+                  onBlur={flush}
+                  value={security.passwordMinLength}
+                  onChange={(e) =>
+                    update({
+                      passwordMinLength: clampNumber(e.target.value, 6, 64),
+                    })
+                  }
+                />
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="expiryDays">Caducidad (días, 0 = nunca)</Label>
-                {ready ? (
-                  <Input
-                    id="expiryDays"
-                    type="number"
-                    min={0}
-                    value={security.passwordExpiryDays}
-                    onChange={(e) =>
-                      update({
-                        passwordExpiryDays: clampNumber(e.target.value, 0),
-                      })
-                    }
-                  />
-                ) : (
-                  <Skeleton className="h-8 w-full rounded-2xl" />
-                )}
+                <Input
+                  id="expiryDays"
+                  type="number"
+                  min={0}
+                  max={365}
+                  onBlur={flush}
+                  value={security.passwordExpiryDays}
+                  onChange={(e) =>
+                    update({
+                      passwordExpiryDays: clampNumber(e.target.value, 0, 365),
+                    })
+                  }
+                />
               </div>
             </div>
             <div className="flex flex-col divide-y rounded-md border">
               <div className="flex items-center gap-3 px-3 py-2.5">
-                {ready ? (
-                  <Switch
-                    checked={security.passwordRequireUppercase}
-                    onCheckedChange={(c) =>
-                      update({ passwordRequireUppercase: c })
-                    }
-                  />
-                ) : (
-                  <Skeleton className="h-5 w-9 rounded-full" />
-                )}
+                <Switch
+                  checked={security.passwordRequireUppercase}
+                  onCheckedChange={(c) =>
+                    commit({ passwordRequireUppercase: c })
+                  }
+                />
                 <span className="text-sm">Requerir una letra mayúscula</span>
               </div>
               <div className="flex items-center gap-3 px-3 py-2.5">
-                {ready ? (
-                  <Switch
-                    checked={security.passwordRequireNumber}
-                    onCheckedChange={(c) =>
-                      update({ passwordRequireNumber: c })
-                    }
-                  />
-                ) : (
-                  <Skeleton className="h-5 w-9 rounded-full" />
-                )}
+                <Switch
+                  checked={security.passwordRequireNumber}
+                  onCheckedChange={(c) => commit({ passwordRequireNumber: c })}
+                />
                 <span className="text-sm">Requerir un número</span>
               </div>
               <div className="flex items-center gap-3 px-3 py-2.5">
-                {ready ? (
-                  <Switch
-                    checked={security.passwordRequireSymbol}
-                    onCheckedChange={(c) =>
-                      update({ passwordRequireSymbol: c })
-                    }
-                  />
-                ) : (
-                  <Skeleton className="h-5 w-9 rounded-full" />
-                )}
+                <Switch
+                  checked={security.passwordRequireSymbol}
+                  onCheckedChange={(c) => commit({ passwordRequireSymbol: c })}
+                />
                 <span className="text-sm">Requerir un símbolo</span>
               </div>
             </div>

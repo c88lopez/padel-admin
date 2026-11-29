@@ -176,6 +176,13 @@
       "when": 1795756619166,
       "tag": "0024_remove_super_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795993544448,
+      "tag": "0025_settings_in_db",
+      "breakpoints": true
     }
   ]
 }

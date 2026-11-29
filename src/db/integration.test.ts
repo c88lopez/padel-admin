@@ -11,6 +11,7 @@ import {
   classSeries,
   club,
   clubReservationSettings,
+  clubSettings,
   customerActivityProfile,
   coach,
   coachActivity,
@@ -25,6 +26,7 @@ import {
 } from "@/db/schema"
 import { bypassRlsForProcess } from "@/db/tenant"
 import { DEFAULT_RESERVATION_SETTINGS } from "@/lib/reservation-settings"
+import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
 import { findOverlap } from "@/lib/reservation-overlap"
 import { findStockShortages } from "@/lib/inventory"
 import { classStatus } from "@/lib/classes"
@@ -322,6 +324,61 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .where(eq(clubReservationSettings.clubId, CLUB_ID))
       expect(updated.minAdvanceHours).toBe(6)
       expect(updated.maxAdvanceDays).toBe(14)
+    })
+  })
+
+  describe("club settings (app-settings.server)", () => {
+    const loadServer = () => import("@/lib/app-settings.server")
+    let server: Awaited<ReturnType<typeof loadServer>>
+
+    beforeAll(async () => {
+      server = await loadServer()
+    })
+
+    beforeEach(async () => {
+      await db.delete(clubSettings)
+    })
+
+    it("returns the defaults for a club that never saved any", async () => {
+      expect(await server.getAppSettingsRecord(CLUB_ID)).toEqual(
+        DEFAULT_APP_SETTINGS
+      )
+    })
+
+    it("saves a section and keeps the others", async () => {
+      const general = { ...DEFAULT_APP_SETTINGS.general, phone: "555-0101" }
+      await server.updateAppSettingsRecord(CLUB_ID, { general })
+      const security = {
+        ...DEFAULT_APP_SETTINGS.security,
+        passwordMinLength: 12,
+      }
+      const saved = await server.updateAppSettingsRecord(CLUB_ID, { security })
+
+      expect(saved.general.phone).toBe("555-0101")
+      expect(saved.security.passwordMinLength).toBe(12)
+      expect(saved.notifications).toEqual(DEFAULT_APP_SETTINGS.notifications)
+      expect(await server.getAppSettingsRecord(CLUB_ID)).toEqual(saved)
+    })
+
+    it("round-trips the notifications jsonb", async () => {
+      const notifications = {
+        ...DEFAULT_APP_SETTINGS.notifications,
+        reminderOffsets: [48, 2],
+        inApp: { ...DEFAULT_APP_SETTINGS.notifications.inApp, lowStock: false },
+      }
+      await server.updateAppSettingsRecord(CLUB_ID, { notifications })
+      expect(
+        (await server.getAppSettingsRecord(CLUB_ID)).notifications
+      ).toEqual(notifications)
+    })
+
+    it("keeps each club's settings apart", async () => {
+      await server.updateAppSettingsRecord(CLUB_ID, {
+        general: { ...DEFAULT_APP_SETTINGS.general, phone: "555-0101" },
+      })
+      expect((await server.getAppSettingsRecord(CLUB_B_ID)).general.phone).toBe(
+        DEFAULT_APP_SETTINGS.general.phone
+      )
     })
   })
 

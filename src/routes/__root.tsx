@@ -8,7 +8,8 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { TanStackDevtools } from "@tanstack/react-devtools"
 
 import { Toaster } from "@/components/ui/sonner"
-import { getUiSettingsInitScript } from "@/lib/ui-settings"
+import { DEFAULT_UI_SETTINGS, getUiSettingsInitScript } from "@/lib/ui-settings"
+import { useUiSettings } from "@/hooks/use-ui-settings"
 import appCss from "../styles.css?url"
 
 export const Route = createRootRoute({
@@ -40,12 +41,13 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  const ui = useUiSettings() ?? DEFAULT_UI_SETTINGS
   return (
     <html lang="es" suppressHydrationWarning>
       <head>
         <HeadContent />
         <script
-          dangerouslySetInnerHTML={{ __html: getUiSettingsInitScript() }}
+          dangerouslySetInnerHTML={{ __html: getUiSettingsInitScript(ui) }}
         />
       </head>
       <body>

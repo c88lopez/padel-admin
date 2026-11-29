@@ -1,20 +1,19 @@
 /**
- * Client-side UI preferences.
- *
- * Theme and base font size are global (a per-user/browser preference). The
- * accent color is scoped per club (club branding) — stored under
- * `ui_accent:<clubId>` and falling back to the global accent. The last active
- * club id is mirrored to localStorage (`ui_active_club`) so the pre-paint init
- * script can resolve the right club's accent without a flash.
+ * UI preferences: theme and base font size belong to the user (`user.theme`,
+ * `user.font_size`), the accent color to the club (`club.accent`, its
+ * branding). The server loads them with the session and club context; this
+ * module only knows their shape and how to apply them to <html>.
  *
  * Preferences are applied by mutating CSS custom properties / the `.dark` class
  * on <html>. Inline styles on the root element win over the stylesheet's
  * `:root`/`.dark` definitions, so the accent applies in both light and dark
- * mode. This is a demo-grade store — no server sync.
+ * mode.
  */
 
-export type ThemeMode = "light" | "dark" | "system"
-export type FontSizeKey = "sm" | "md" | "lg" | "xl"
+export const THEME_MODES = ["light", "dark", "system"] as const
+export type ThemeMode = (typeof THEME_MODES)[number]
+export const FONT_SIZE_KEYS = ["sm", "md", "lg", "xl"] as const
+export type FontSizeKey = (typeof FONT_SIZE_KEYS)[number]
 
 export interface AccentColor {
   key: string
@@ -165,70 +164,40 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
   fontSize: "md",
 }
 
-const STORAGE_KEY = "ui_settings"
-const CLUB_ACCENT_PREFIX = "ui_accent"
-const ACTIVE_CLUB_KEY = "ui_active_club"
-
-/** Fired on `window` whenever a club's accent is saved, so live UI (e.g. the
- * sidebar club switcher) can re-read and reflect the new color immediately. */
-export const UI_ACCENT_EVENT = "ui-accent-changed"
-
-function clubAccentKey(clubId: string): string {
-  return `${CLUB_ACCENT_PREFIX}:${clubId}`
+/** The user's own preferences, as stored on their `user` row. */
+export interface UserUiPreferences {
+  theme: ThemeMode
+  fontSize: FontSizeKey
 }
 
-export function loadUiSettings(): UiSettings {
-  if (typeof window === "undefined") return DEFAULT_UI_SETTINGS
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return DEFAULT_UI_SETTINGS
-    const parsed = JSON.parse(raw) as Partial<UiSettings>
-    return { ...DEFAULT_UI_SETTINGS, ...parsed }
-  } catch {
-    return DEFAULT_UI_SETTINGS
-  }
+function isThemeMode(value: unknown): value is ThemeMode {
+  return THEME_MODES.includes(value as ThemeMode)
 }
 
-export function saveUiSettings(settings: UiSettings) {
-  if (typeof window === "undefined") return
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
-}
-
-/** The accent key saved for a club, or null when none is set. */
-export function loadClubAccent(clubId: string | null): string | null {
-  if (typeof window === "undefined" || !clubId) return null
-  return localStorage.getItem(clubAccentKey(clubId))
-}
-
-export function saveClubAccent(clubId: string, accent: string) {
-  if (typeof window === "undefined") return
-  localStorage.setItem(clubAccentKey(clubId), accent)
-  window.dispatchEvent(
-    new CustomEvent(UI_ACCENT_EVENT, { detail: { clubId, accent } })
-  )
-}
-
-/** Resolves the accent for a club: its own choice, else the global accent. */
-export function resolveAccent(clubId: string | null, settings: UiSettings) {
-  return loadClubAccent(clubId) ?? settings.accent
-}
-
-/** Mirrors the active club id so the boot init script can read it. */
-export function setActiveUiClub(clubId: string | null) {
-  if (typeof window === "undefined") return
-  if (clubId) localStorage.setItem(ACTIVE_CLUB_KEY, clubId)
-  else localStorage.removeItem(ACTIVE_CLUB_KEY)
+function isFontSizeKey(value: unknown): value is FontSizeKey {
+  return FONT_SIZE_KEYS.includes(value as FontSizeKey)
 }
 
 /**
- * Applies the active club's UI: global theme/font size plus the club's accent.
- * Also persists the active club id for the next boot's init script.
+ * The UI settings for a user in a club. Unknown stored values (or no user, as
+ * on /login) fall back to the defaults.
  */
-export function applyUiSettingsForClub(clubId: string | null) {
-  if (typeof window === "undefined") return
-  setActiveUiClub(clubId)
-  const settings = loadUiSettings()
-  applyUiSettings(settings, resolveAccent(clubId, settings))
+export function resolveUiSettings(
+  user: { theme?: unknown; fontSize?: unknown } | null | undefined,
+  clubAccent: string | null | undefined
+): UiSettings {
+  return {
+    theme: isThemeMode(user?.theme) ? user.theme : DEFAULT_UI_SETTINGS.theme,
+    fontSize: isFontSizeKey(user?.fontSize)
+      ? user.fontSize
+      : DEFAULT_UI_SETTINGS.fontSize,
+    accent: accentColor(clubAccent).key,
+  }
+}
+
+/** The accent with this key, or the default (green) for an unknown key. */
+export function accentColor(key: string | null | undefined): AccentColor {
+  return ACCENT_COLORS.find((a) => a.key === key) ?? ACCENT_COLORS[0]
 }
 
 function resolveDark(theme: ThemeMode): boolean {
@@ -237,76 +206,56 @@ function resolveDark(theme: ThemeMode): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
 }
 
+// The CSS custom properties an accent sets on <html>. `--accent` (item
+// hover/focus highlight) defaults to the brand color in this theme, so it
+// follows the accent too; otherwise menus and the command palette would keep
+// the default color instead of the club's.
+function accentCssVars(accent: AccentColor): [string, string][] {
+  return [
+    ["--primary", accent.primary],
+    ["--primary-foreground", accent.primaryForeground],
+    ["--sidebar-primary", accent.primary],
+    ["--sidebar-primary-foreground", accent.primaryForeground],
+    ["--accent", accent.primary],
+    ["--accent-foreground", accent.primaryForeground],
+    ["--ring", accent.primary],
+    ...accent.chart.map((shade, i): [string, string] => [
+      `--chart-${i + 1}`,
+      shade,
+    ]),
+  ]
+}
+
 /**
- * Returns a self-contained script (no imports) that applies the persisted UI
- * settings to <html> synchronously, before first paint. Inject it in the
- * document <head> so a full page load starts at the saved theme/accent/size
- * instead of flashing the defaults first. Mirrors `applyUiSettings`; the data
- * (accents/sizes/defaults) is serialized from this module so it stays in sync.
- *
- * On /login the saved club/global accent is skipped in favor of the default
- * one (theme/font size still apply): the login page has no club context and
- * would otherwise flash the stored branding until its post-hydration reset.
+ * Returns a self-contained script (no imports) that applies `settings` to
+ * <html> synchronously, before first paint. The server renders it in the
+ * document <head> with the user's and club's saved values, so a full page load
+ * starts at the right theme/accent/size instead of flashing the defaults. It
+ * has to be a script rather than server-rendered attributes because the
+ * "system" theme depends on the browser. Mirrors `applyUiSettings`.
  */
-export function getUiSettingsInitScript(): string {
-  const accents = ACCENT_COLORS.map((a) => ({
-    key: a.key,
-    primary: a.primary,
-    primaryForeground: a.primaryForeground,
-    chart: a.chart,
-  }))
-  const fonts = FONT_SIZES.map((f) => ({ key: f.key, px: f.px }))
+export function getUiSettingsInitScript(settings: UiSettings): string {
+  const accent = accentColor(settings.accent)
+  const font =
+    FONT_SIZES.find((f) => f.key === settings.fontSize) ?? FONT_SIZES[1]
+  const vars = accentCssVars(accent)
+  // JSON-encoded values can't close the <script> tag: none of them contain "<".
   return `(function(){try{
-var KEY=${JSON.stringify(STORAGE_KEY)},D=${JSON.stringify(DEFAULT_UI_SETTINGS)},A=${JSON.stringify(accents)},F=${JSON.stringify(fonts)};
-var ACCENT_PREFIX=${JSON.stringify(CLUB_ACCENT_PREFIX)},ACTIVE=${JSON.stringify(ACTIVE_CLUB_KEY)};
-var raw=localStorage.getItem(KEY);
-var s=raw?Object.assign({},D,JSON.parse(raw)):D;
-var accentKey=s.accent;
-if(location.pathname==="/login"){accentKey=D.accent;}
-else{var club=localStorage.getItem(ACTIVE);if(club){var ca=localStorage.getItem(ACCENT_PREFIX+":"+club);if(ca){accentKey=ca;}}}
+var t=${JSON.stringify(settings.theme)},V=${JSON.stringify(vars)};
 var r=document.documentElement;
-var dark=s.theme==="dark"||(s.theme==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);
-r.classList.toggle("dark",dark);
-var a=A.filter(function(x){return x.key===accentKey;})[0]||A[0];
-r.style.setProperty("--primary",a.primary);
-r.style.setProperty("--primary-foreground",a.primaryForeground);
-r.style.setProperty("--sidebar-primary",a.primary);
-r.style.setProperty("--sidebar-primary-foreground",a.primaryForeground);
-r.style.setProperty("--accent",a.primary);
-r.style.setProperty("--accent-foreground",a.primaryForeground);
-r.style.setProperty("--ring",a.primary);
-for(var i=0;i<a.chart.length;i++){r.style.setProperty("--chart-"+(i+1),a.chart[i]);}
-var f=F.filter(function(x){return x.key===s.fontSize;})[0]||F[1];
-r.style.fontSize=f.px+"px";
+r.classList.toggle("dark",t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches));
+for(var i=0;i<V.length;i++){r.style.setProperty(V[i][0],V[i][1]);}
+r.style.fontSize=${JSON.stringify(`${font.px}px`)};
 }catch(e){}})();`
 }
 
-export function applyUiSettings(settings: UiSettings, accentKey?: string) {
+export function applyUiSettings(settings: UiSettings) {
   if (typeof window === "undefined") return
   const root = document.documentElement
-
   root.classList.toggle("dark", resolveDark(settings.theme))
-
-  const accent =
-    ACCENT_COLORS.find((a) => a.key === (accentKey ?? settings.accent)) ??
-    ACCENT_COLORS[0]
-  root.style.setProperty("--primary", accent.primary)
-  root.style.setProperty("--primary-foreground", accent.primaryForeground)
-  root.style.setProperty("--sidebar-primary", accent.primary)
-  root.style.setProperty(
-    "--sidebar-primary-foreground",
-    accent.primaryForeground
-  )
-  // `--accent` (item hover/focus highlight) defaults to the brand color in this
-  // theme, so keep it in sync with the active accent. Otherwise menus/command
-  // palette would keep the static default color instead of the club's.
-  root.style.setProperty("--accent", accent.primary)
-  root.style.setProperty("--accent-foreground", accent.primaryForeground)
-  root.style.setProperty("--ring", accent.primary)
-  accent.chart.forEach((shade, i) => {
-    root.style.setProperty(`--chart-${i + 1}`, shade)
-  })
-
+  for (const [name, value] of accentCssVars(accentColor(settings.accent))) {
+    root.style.setProperty(name, value)
+  }
   const fontSize =
     FONT_SIZES.find((f) => f.key === settings.fontSize) ?? FONT_SIZES[1]
   root.style.fontSize = `${fontSize.px}px`

@@ -11,12 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { authClient } from "@/lib/auth-client"
-import {
-  applyUiSettings,
-  DEFAULT_UI_SETTINGS,
-  loadUiSettings,
-  setActiveUiClub,
-} from "@/lib/ui-settings"
+import { applyUiSettings, DEFAULT_UI_SETTINGS } from "@/lib/ui-settings"
 
 export const Route = createFileRoute("/login")({ component: LoginPage })
 
@@ -27,13 +22,11 @@ function LoginPage() {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
 
-  // The login page has no club context, so force the default green accent
-  // (keeping the global theme/font size) and clear the active-club mirror —
-  // otherwise the last signed-in club's branding would leak onto this page
-  // (and onto the next boot's pre-paint init).
+  // No user and no club here: reset <html> to the default UI, or a client-side
+  // navigation (sign-out, an expired session) would keep the last user's theme
+  // and club's branding.
   useEffect(() => {
-    setActiveUiClub(null)
-    applyUiSettings(loadUiSettings(), DEFAULT_UI_SETTINGS.accent)
+    applyUiSettings(DEFAULT_UI_SETTINGS)
   }, [])
 
   async function handleSubmit(e: React.FormEvent) {
