@@ -1,11 +1,12 @@
 /**
- * Client-side application settings (club profile, reservations, notifications,
- * inventory, security). Persisted to localStorage and exposed through a tiny
- * external store so any component can subscribe with `useAppSettings()` and
- * react to live changes. Demo-grade — there is no server sync.
+ * Per-club application settings (club profile, notifications, security): the
+ * shape, defaults and pure helpers. The values live in the `club_settings`
+ * table (see app-settings.server.ts); the authenticated layout loads the
+ * active club's settings and components read them with `useAppSettings()`.
+ * Imported by client and server, so it must stay free of the DB driver.
  */
 
-import { useSyncExternalStore } from "react"
+import { useLoaderData } from "@tanstack/react-router"
 import { USER_ROLES } from "@/lib/users"
 import type { UserRole } from "@/lib/users"
 
@@ -18,7 +19,6 @@ export interface GeneralSettings {
   address: string
   phone: string
   email: string
-  timezone: string
   timeFormat: TimeFormat
   weekStart: WeekStart
 }
@@ -77,7 +77,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     address: "",
     phone: "",
     email: "",
-    timezone: "Europe/Madrid",
     timeFormat: "24h",
     weekStart: "monday",
   },
@@ -98,131 +97,47 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
 }
 
-// Settings are scoped per club. Each club's blob lives under
-// `app_settings:<clubId>`. The legacy un-scoped key is used as a one-time
-// fallback so existing browsers keep their previously saved settings.
-const STORAGE_PREFIX = "app_settings"
-const LEGACY_STORAGE_KEY = "app_settings"
-
-function storageKey(clubId: string): string {
-  return `${STORAGE_PREFIX}:${clubId}`
-}
-
-// --- Persistence ---
-
-type DeepPartial<T> = { [K in keyof T]?: DeepPartial<T[K]> }
-
-function merge(parsed: DeepPartial<AppSettings> | null): AppSettings {
-  const D = DEFAULT_APP_SETTINGS
-  return {
-    general: { ...D.general, ...parsed?.general },
-    notifications: {
-      ...D.notifications,
-      ...parsed?.notifications,
-      channels: {
-        ...D.notifications.channels,
-        ...parsed?.notifications?.channels,
-      },
-      events: { ...D.notifications.events, ...parsed?.notifications?.events },
-      inApp: { ...D.notifications.inApp, ...parsed?.notifications?.inApp },
-      reminderOffsets:
-        (parsed?.notifications?.reminderOffsets as number[] | undefined) ??
-        D.notifications.reminderOffsets,
-    },
-    security: { ...D.security, ...parsed?.security },
-  }
-}
-
-// Loads a specific club's settings, falling back to any legacy un-scoped blob
-// (pre per-club settings) and finally the defaults.
-export function loadAppSettings(clubId: string | null): AppSettings {
-  if (typeof window === "undefined" || !clubId) return DEFAULT_APP_SETTINGS
-  try {
-    const raw =
-      localStorage.getItem(storageKey(clubId)) ??
-      localStorage.getItem(LEGACY_STORAGE_KEY)
-    if (!raw) return DEFAULT_APP_SETTINGS
-    return merge(JSON.parse(raw) as DeepPartial<AppSettings>)
-  } catch {
-    return DEFAULT_APP_SETTINGS
-  }
-}
-
-function persist(clubId: string, settings: AppSettings) {
-  if (typeof window === "undefined") return
-  try {
-    localStorage.setItem(storageKey(clubId), JSON.stringify(settings))
-  } catch {
-    /* ignore quota / serialization errors */
-  }
-}
-
-// --- External store ---
-
-// The club whose settings are currently loaded into the store. Until the active
-// club is known (set by the authenticated layout) the store holds defaults.
-let activeClubId: string | null = null
-let store: AppSettings = DEFAULT_APP_SETTINGS
-// Whether the store has been pointed at the active club's settings yet. Stays
-// false during SSR and the first client render (the store still holds defaults),
-// then flips true once the authenticated layout resolves the active club.
-let hydrated = false
-const listeners = new Set<() => void>()
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-export function getAppSettings(): AppSettings {
-  return store
-}
-
-// Points the store at a club's settings. Called when the active club is known
-// or changes (e.g. after switching clubs). No-op when already active.
-export function setActiveSettingsClub(clubId: string | null) {
-  const wasHydrated = hydrated
-  hydrated = true
-  if (clubId === activeClubId) {
-    // Same club, but if this is the first resolution we still need to notify
-    // subscribers so any "loading" UI can flip to the ready state.
-    if (!wasHydrated) listeners.forEach((l) => l())
-    return
-  }
-  activeClubId = clubId
-  store = loadAppSettings(clubId)
-  listeners.forEach((l) => l())
-}
-
-export function setAppSettings(next: AppSettings) {
-  store = next
-  if (activeClubId) persist(activeClubId, next)
-  listeners.forEach((l) => l())
-}
-
-export function resetAppSettings() {
-  setAppSettings(DEFAULT_APP_SETTINGS)
-}
-
+/** The active club's settings, loaded by the authenticated layout. */
 export function useAppSettings(): AppSettings {
-  return useSyncExternalStore(
-    subscribe,
-    getAppSettings,
-    () => DEFAULT_APP_SETTINGS
-  )
+  return useLoaderData({
+    from: "/_authenticated",
+    select: (d) => d.appSettings,
+  })
 }
 
-function getHydrated(): boolean {
-  return hydrated
+// --- Password policy ---
+
+/**
+ * Why a password breaks the club's policy (a Spanish message), or null when it
+ * complies. Shared by the new-user form and the server, which enforces it.
+ */
+export function passwordPolicyError(
+  security: SecuritySettings,
+  password: string
+): string | null {
+  if (password.length < security.passwordMinLength)
+    return `La contraseña debe tener al menos ${security.passwordMinLength} caracteres.`
+  if (security.passwordRequireUppercase && !/[A-Z]/.test(password))
+    return "La contraseña debe incluir una mayúscula."
+  if (security.passwordRequireNumber && !/[0-9]/.test(password))
+    return "La contraseña debe incluir un número."
+  if (security.passwordRequireSymbol && !/[^A-Za-z0-9]/.test(password))
+    return "La contraseña debe incluir un símbolo."
+  return null
 }
 
 /**
- * Whether the per-club settings have been loaded into the store. Returns false
- * during SSR and the first client render, then true once the active club is
- * resolved — useful for showing a loading skeleton instead of default values.
+ * A random temporary password that satisfies any policy the settings allow:
+ * an uppercase letter, a lowercase letter, a digit and a symbol, padded with
+ * random hex up to the policy's minimum length (at least 12 characters).
  */
-export function useAppSettingsHydrated(): boolean {
-  return useSyncExternalStore(subscribe, getHydrated, () => false)
+export function generateTempPassword(security: SecuritySettings): string {
+  const length = Math.max(12, security.passwordMinLength)
+  let random = ""
+  while (random.length < length - 4) {
+    random += crypto.randomUUID().replace(/-/g, "")
+  }
+  return `Aa1!${random.slice(0, length - 4)}`
 }
 
 // --- Helpers ---

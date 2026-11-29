@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from "react"
+import { useMemo, useState } from "react"
 import type { CSSProperties } from "react"
 import {
   IconSettings,
@@ -18,13 +18,7 @@ import {
 import { authClient } from "@/lib/auth-client"
 import { setActiveClub } from "@/lib/clubs.functions"
 import type { ClubContext } from "@/lib/clubs.functions"
-import {
-  ACCENT_COLORS,
-  applyUiSettingsForClub,
-  loadUiSettings,
-  resolveAccent,
-  UI_ACCENT_EVENT,
-} from "@/lib/ui-settings"
+import { accentColor } from "@/lib/ui-settings"
 import { sidebarGroups } from "@/lib/navigation"
 import { activityDisplayName } from "@/lib/activities/templates"
 import type { SidebarNavItem } from "@/lib/navigation"
@@ -88,49 +82,17 @@ function initialsFromName(name: string | undefined | null) {
     .toUpperCase()
 }
 
-// Background/foreground for a club's avatar, using that club's saved accent
-// color (falling back to the default). Reads localStorage, so only call where
-// client-side rendering is guaranteed (e.g. the open dropdown).
-function clubAvatarStyle(clubId: string): CSSProperties {
-  const key = resolveAccent(clubId, loadUiSettings())
-  const accent = ACCENT_COLORS.find((a) => a.key === key) ?? ACCENT_COLORS[0]
-  return { backgroundColor: accent.swatch, color: accent.primaryForeground }
+// Background/foreground for a club's avatar in its own accent color.
+function clubAvatarStyle(accent: string): CSSProperties {
+  const color = accentColor(accent)
+  return { backgroundColor: color.swatch, color: color.primaryForeground }
 }
 
-// True after mount. Avatars driven by localStorage accents must fall back to the
-// CSS-variable styling (`bg-primary`) during SSR/first paint to avoid hydration
-// mismatches, then switch to the explicit per-club color on the client.
-function useMounted() {
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => setMounted(true), [])
-  return mounted
-}
-
-// Forces a re-render whenever any club accent is saved, so the switcher avatars
-// re-read localStorage and reflect the new color immediately.
-function useAccentVersion() {
-  const [, bump] = useReducer((n: number) => n + 1, 0)
-  useEffect(() => {
-    window.addEventListener(UI_ACCENT_EVENT, bump)
-    return () => window.removeEventListener(UI_ACCENT_EVENT, bump)
-  }, [])
-}
-
-function ClubBrand({
-  initials,
-  name,
-  style,
-}: {
-  initials: string
-  name: string
-  style?: CSSProperties
-}) {
+// The active club's avatar uses `bg-primary`, which is already its accent.
+function ClubBrand({ initials, name }: { initials: string; name: string }) {
   return (
     <>
-      <div
-        className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground"
-        style={style}
-      >
+      <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
         {initials}
       </div>
       <span className="truncate font-semibold">{name}</span>
@@ -149,15 +111,6 @@ function ClubSwitcher({
 }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
-  const mounted = useMounted()
-  useAccentVersion()
-
-  // After mount, color the active club's avatar from its saved accent so it
-  // updates the instant the user changes the color in Settings → UI.
-  const brandStyle =
-    mounted && context.activeClubId
-      ? clubAvatarStyle(context.activeClubId)
-      : undefined
 
   async function switchClub(clubId: string) {
     if (clubId === context.activeClubId) return
@@ -179,11 +132,7 @@ function ClubSwitcher({
   if (context.clubs.length <= 1) {
     return (
       <div className="flex h-11 items-center gap-2 rounded-md px-2 text-sm">
-        <ClubBrand
-          initials={activeInitials}
-          name={activeName}
-          style={brandStyle}
-        />
+        <ClubBrand initials={activeInitials} name={activeName} />
       </div>
     )
   }
@@ -195,11 +144,7 @@ function ClubSwitcher({
           className="h-11 data-[state=open]:bg-sidebar-accent"
           disabled={pending}
         >
-          <ClubBrand
-            initials={activeInitials}
-            name={activeName}
-            style={brandStyle}
-          />
+          <ClubBrand initials={activeInitials} name={activeName} />
           <IconSelector className="ml-auto size-4 shrink-0 opacity-50" />
         </SidebarMenuButton>
       </DropdownMenuTrigger>
@@ -212,7 +157,7 @@ function ClubSwitcher({
           >
             <div
               className="flex size-6 shrink-0 items-center justify-center rounded-sm text-[10px] font-bold"
-              style={clubAvatarStyle(club.id)}
+              style={clubAvatarStyle(club.accent)}
             >
               {initialsFromName(club.name)}
             </div>
@@ -248,9 +193,6 @@ export function AppSidebar({
 
   async function handleSignOut() {
     await authClient.signOut()
-    // Drop the per-club accent so the login page (no club context) renders with
-    // the default/global accent instead of the last club's branding.
-    applyUiSettingsForClub(null)
     router.navigate({ to: "/login" })
   }
 

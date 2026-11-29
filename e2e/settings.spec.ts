@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test"
 import type { Locator, Page } from "@playwright/test"
-import { openDrawer, openRowMenu, waitForHydration } from "./helpers"
+import {
+  openDrawer,
+  openRowMenu,
+  saving,
+  useNorthBranch,
+  waitForHydration,
+} from "./helpers"
 
 // A notifications ToggleRow renders the <Switch> and the title <p> as siblings'
 // children of the row; from the title go up two levels to reach the switch.
@@ -26,66 +32,117 @@ async function findUserRow(page: Page, text: string): Promise<Locator> {
   return page.getByRole("row", { name: new RegExp(text) })
 }
 
-test("general settings persist club profile and regional prefs", async ({
-  page,
-}) => {
-  await page.goto("/settings/general")
-  await waitForHydration(page)
+// The settings live in the database, shared by every spec running at the same
+// time, so these tests change North Branch's and put the old values back. They
+// run one at a time: each save writes a whole section, so two of them changing
+// the security section at once would undo each other.
+test.describe("club settings", () => {
+  test.describe.configure({ mode: "serial" })
 
-  // Phone is stored in per-club localStorage on change (no save button).
-  const phone = page.getByLabel("Teléfono")
-  await expect(phone).toBeVisible()
-  const value = `+54 9 11 ${Date.now() % 100000000}`
-  await phone.fill(value)
+  test.beforeEach(async ({ page, baseURL }) => {
+    await useNorthBranch(page, baseURL)
+  })
 
-  // Time format is a toggle-button group; the active one gets border-primary.
-  await page.getByRole("button", { name: "12 horas" }).click()
+  test("general settings persist club profile and regional prefs", async ({
+    page,
+  }) => {
+    await page.goto("/settings/general")
+    await waitForHydration(page)
 
-  await page.reload()
-  await waitForHydration(page)
+    // Text fields save on blur (no save button).
+    const phone = page.getByLabel("Teléfono")
+    await expect(phone).toBeVisible()
+    const oldPhone = await phone.inputValue()
+    const value = `+54 9 11 ${Date.now() % 100000000}`
+    await phone.fill(value)
+    await saving(page, () => phone.blur())
 
-  await expect(page.getByLabel("Teléfono")).toHaveValue(value)
-  await expect(page.getByRole("button", { name: "12 horas" })).toHaveClass(
-    /border-primary/
-  )
-})
+    // Time format is a toggle-button group; the active one gets border-primary.
+    const twelve = page.getByRole("button", { name: "12 horas" })
+    await saving(page, () => twelve.click())
 
-test("notification toggles persist across reloads", async ({ page }) => {
-  await page.goto("/settings/notifications")
-  await waitForHydration(page)
+    await page.reload()
+    await waitForHydration(page)
 
-  const whatsapp = notifSwitch(page, "WhatsApp")
-  await expect(whatsapp).toBeVisible()
-  const before = await whatsapp.getAttribute("aria-checked")
-  const after = before === "true" ? "false" : "true"
-  await whatsapp.click()
-  await expect(whatsapp).toHaveAttribute("aria-checked", after)
+    await expect(page.getByLabel("Teléfono")).toHaveValue(value)
+    await expect(twelve).toHaveClass(/border-primary/)
 
-  await page.reload()
-  await waitForHydration(page)
-  await expect(notifSwitch(page, "WhatsApp")).toHaveAttribute(
-    "aria-checked",
-    after
-  )
-})
+    await page.getByLabel("Teléfono").fill(oldPhone)
+    await saving(page, () => page.getByLabel("Teléfono").blur())
+    await saving(page, () =>
+      page.getByRole("button", { name: "24 horas" }).click()
+    )
+  })
 
-test("password policy switches persist", async ({ page }) => {
-  await page.goto("/settings/users")
-  await waitForHydration(page)
+  test("notification toggles persist across reloads", async ({ page }) => {
+    await page.goto("/settings/notifications")
+    await waitForHydration(page)
 
-  const symbol = policySwitch(page, "Requerir un símbolo")
-  await expect(symbol).toBeVisible()
-  const before = await symbol.getAttribute("aria-checked")
-  const after = before === "true" ? "false" : "true"
-  await symbol.click()
-  await expect(symbol).toHaveAttribute("aria-checked", after)
+    const whatsapp = notifSwitch(page, "WhatsApp")
+    await expect(whatsapp).toBeVisible()
+    const before = await whatsapp.getAttribute("aria-checked")
+    const after = before === "true" ? "false" : "true"
+    await saving(page, () => whatsapp.click())
+    await expect(whatsapp).toHaveAttribute("aria-checked", after)
 
-  await page.reload()
-  await waitForHydration(page)
-  await expect(policySwitch(page, "Requerir un símbolo")).toHaveAttribute(
-    "aria-checked",
-    after
-  )
+    await page.reload()
+    await waitForHydration(page)
+    await expect(notifSwitch(page, "WhatsApp")).toHaveAttribute(
+      "aria-checked",
+      after
+    )
+
+    await saving(page, () => notifSwitch(page, "WhatsApp").click())
+  })
+
+  test("password policy switches persist", async ({ page }) => {
+    await page.goto("/settings/users")
+    await waitForHydration(page)
+
+    const symbol = policySwitch(page, "Requerir un símbolo")
+    await expect(symbol).toBeVisible()
+    const before = await symbol.getAttribute("aria-checked")
+    const after = before === "true" ? "false" : "true"
+    await saving(page, () => symbol.click())
+    await expect(symbol).toHaveAttribute("aria-checked", after)
+
+    await page.reload()
+    await waitForHydration(page)
+    await expect(policySwitch(page, "Requerir un símbolo")).toHaveAttribute(
+      "aria-checked",
+      after
+    )
+
+    await saving(page, () => policySwitch(page, "Requerir un símbolo").click())
+  })
+
+  test("new users must meet the club's password policy", async ({ page }) => {
+    await page.goto("/settings/users")
+    await waitForHydration(page)
+    const minLength = page.getByLabel("Longitud mínima")
+    const oldMin = await minLength.inputValue()
+    await minLength.fill("14")
+    await saving(page, () => minLength.blur())
+    await page.reload()
+    await waitForHydration(page)
+
+    try {
+      const dialog = await openDrawer(page, "Nuevo usuario")
+      await dialog.getByLabel("Nombre completo").fill("Política Corta")
+      await dialog
+        .getByLabel("Correo electrónico")
+        .fill(`policy-${Date.now()}@club.test`)
+      await dialog.getByLabel("Contraseña temporal").fill("Sup3rSecret1!")
+      await dialog.getByRole("button", { name: "Agregar usuario" }).click()
+      await expect(
+        dialog.getByText("La contraseña debe tener al menos 14 caracteres.")
+      ).toBeVisible()
+    } finally {
+      await page.keyboard.press("Escape")
+      await page.getByLabel("Longitud mínima").fill(oldMin)
+      await saving(page, () => page.getByLabel("Longitud mínima").blur())
+    }
+  })
 })
 
 test("admin can create, edit, archive, and delete a user", async ({ page }) => {
@@ -100,7 +157,7 @@ test("admin can create, edit, archive, and delete a user", async ({ page }) => {
   const dialog = await openDrawer(page, "Nuevo usuario")
   await dialog.getByLabel("Nombre completo").fill(name)
   await dialog.getByLabel("Correo electrónico").fill(email)
-  await dialog.getByLabel("Contraseña temporal").fill("Sup3rSecret1")
+  await dialog.getByLabel("Contraseña temporal").fill("Sup3rSecret1!")
   // Every user must belong to a club; select the first if the field is shown
   // (depends on the actor's club access).
   const clubButtons = dialog.locator("button[aria-pressed]")

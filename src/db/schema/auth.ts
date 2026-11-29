@@ -15,6 +15,10 @@ export const user = pgTable("user", {
   // App-specific fields (declared as Better Auth additionalFields in auth.ts).
   role: text("role").notNull().default("Front Desk"),
   status: text("status").notNull().default("active"),
+  // UI preferences (src/lib/ui-settings.ts). Per user, not per club: they
+  // follow the person across their clubs.
+  theme: text("theme").notNull().default("light"),
+  fontSize: text("font_size").notNull().default("md"),
   createdAt: timestamp("created_at").default(utcNow).notNull(),
   updatedAt: timestamp("updated_at")
     .$defaultFn(() => new Date())

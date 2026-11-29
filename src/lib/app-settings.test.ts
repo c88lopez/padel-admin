@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   clampNumber,
   DEFAULT_APP_SETTINGS,
@@ -6,13 +6,11 @@ import {
   formatHour,
   formatTimeRange,
   formatTimeString,
+  generateTempPassword,
   getCurrencySymbol,
-  loadAppSettings,
+  passwordPolicyError,
 } from "./app-settings"
-
-afterEach(() => {
-  localStorage.clear()
-})
+import type { SecuritySettings } from "./app-settings"
 
 describe("formatCurrency", () => {
   it("formats amounts with a $ symbol and two decimals", () => {
@@ -83,57 +81,61 @@ describe("clampNumber", () => {
   })
 })
 
-describe("loadAppSettings", () => {
-  it("returns defaults when no club is active", () => {
-    expect(loadAppSettings(null)).toEqual(DEFAULT_APP_SETTINGS)
+const POLICY: SecuritySettings = {
+  ...DEFAULT_APP_SETTINGS.security,
+  passwordMinLength: 10,
+  passwordRequireUppercase: true,
+  passwordRequireNumber: true,
+  passwordRequireSymbol: true,
+}
+
+describe("passwordPolicyError", () => {
+  it("accepts a password that meets every rule", () => {
+    expect(passwordPolicyError(POLICY, "Secreta-123")).toBeNull()
   })
 
-  it("returns defaults when nothing is stored for the club", () => {
-    expect(loadAppSettings("club1")).toEqual(DEFAULT_APP_SETTINGS)
-  })
-
-  it("reads from the club-scoped key", () => {
-    localStorage.setItem(
-      "app_settings:club1",
-      JSON.stringify({ general: { phone: "555-0001" } })
+  it("names the first rule a password breaks", () => {
+    expect(passwordPolicyError(POLICY, "Corta-1")).toBe(
+      "La contraseña debe tener al menos 10 caracteres."
     )
-    expect(loadAppSettings("club1").general.phone).toBe("555-0001")
-    // A different club doesn't see club1's settings.
-    expect(loadAppSettings("club2").general.phone).toBe(
-      DEFAULT_APP_SETTINGS.general.phone
+    expect(passwordPolicyError(POLICY, "secreta-123")).toBe(
+      "La contraseña debe incluir una mayúscula."
+    )
+    expect(passwordPolicyError(POLICY, "Secreta-abc")).toBe(
+      "La contraseña debe incluir un número."
+    )
+    expect(passwordPolicyError(POLICY, "Secreta1234")).toBe(
+      "La contraseña debe incluir un símbolo."
     )
   })
 
-  it("deep-merges a partial stored value over the defaults", () => {
-    localStorage.setItem(
-      "app_settings:club1",
-      JSON.stringify({ general: { phone: "555-0001" } })
-    )
-    const settings = loadAppSettings("club1")
-    expect(settings.general.phone).toBe("555-0001")
-    // Untouched fields keep their defaults.
-    expect(settings.general.timeFormat).toBe("24h")
-    expect(settings.security.defaultRole).toBe("Front Desk")
+  it("skips the rules the policy turns off", () => {
+    const lenient: SecuritySettings = {
+      ...POLICY,
+      passwordMinLength: 6,
+      passwordRequireUppercase: false,
+      passwordRequireNumber: false,
+      passwordRequireSymbol: false,
+    }
+    expect(passwordPolicyError(lenient, "simple")).toBeNull()
+  })
+})
+
+describe("generateTempPassword", () => {
+  it("satisfies the strictest policy", () => {
+    const password = generateTempPassword(POLICY)
+    expect(passwordPolicyError(POLICY, password)).toBeNull()
+    expect(password).toHaveLength(12)
   })
 
-  it("replaces array-valued settings instead of merging them", () => {
-    localStorage.setItem(
-      "app_settings:club1",
-      JSON.stringify({ notifications: { reminderOffsets: [2] } })
-    )
-    expect(loadAppSettings("club1").notifications.reminderOffsets).toEqual([2])
+  it("grows to a minimum length above 12", () => {
+    const policy = { ...POLICY, passwordMinLength: 40 }
+    const password = generateTempPassword(policy)
+    expect(password).toHaveLength(40)
+    expect(passwordPolicyError(policy, password)).toBeNull()
   })
 
-  it("falls back to the legacy un-scoped key when no club blob exists", () => {
-    localStorage.setItem(
-      "app_settings",
-      JSON.stringify({ general: { phone: "555-LEGACY" } })
-    )
-    expect(loadAppSettings("club1").general.phone).toBe("555-LEGACY")
-  })
-
-  it("falls back to defaults on malformed JSON", () => {
-    localStorage.setItem("app_settings:club1", "{not json")
-    expect(loadAppSettings("club1")).toEqual(DEFAULT_APP_SETTINGS)
+  it("is different every time", () => {
+    expect(generateTempPassword(POLICY)).not.toBe(generateTempPassword(POLICY))
   })
 })

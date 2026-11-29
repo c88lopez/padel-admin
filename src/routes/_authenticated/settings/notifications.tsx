@@ -9,16 +9,9 @@ import {
   SettingsSectionList,
 } from "@/components/settings-section"
 import { Switch } from "@/components/ui/switch"
-import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import {
-  DEFAULT_APP_SETTINGS,
-  REMINDER_OFFSETS,
-  setAppSettings,
-  useAppSettings,
-  useAppSettingsHydrated,
-} from "@/lib/app-settings"
-import type { NotificationSettings } from "@/lib/app-settings"
+import { DEFAULT_APP_SETTINGS, REMINDER_OFFSETS } from "@/lib/app-settings"
+import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 
 export const Route = createFileRoute("/_authenticated/settings/notifications")({
   beforeLoad: ({ context }) =>
@@ -46,26 +39,16 @@ function ToggleRow({
   checked,
   onChange,
   icon,
-  loading,
 }: {
   title: string
   description: string
   checked: boolean
   onChange: (checked: boolean) => void
   icon?: React.ReactNode
-  loading?: boolean
 }) {
   return (
     <div className="flex items-start gap-3 border-b py-3 first:pt-0 last:border-b-0 last:pb-0">
-      {loading ? (
-        <Skeleton className="mt-0.5 h-5 w-9 rounded-full" />
-      ) : (
-        <Switch
-          className="mt-0.5"
-          checked={checked}
-          onCheckedChange={onChange}
-        />
-      )}
+      <Switch className="mt-0.5" checked={checked} onCheckedChange={onChange} />
       {icon && <span className="mt-0.5 text-muted-foreground">{icon}</span>}
       <div>
         <p className="text-sm font-medium">{title}</p>
@@ -76,19 +59,12 @@ function ToggleRow({
 }
 
 function NotificationsSettingsPage() {
-  const settings = useAppSettings()
-  // Per-club settings load from localStorage after mount; until then show a
-  // skeleton so the switches don't flash from default to real values.
-  const ready = useAppSettingsHydrated()
-  const { notifications } = settings
+  const {
+    value: notifications,
+    commit: update,
+    replace,
+  } = useAppSettingsSection("notifications")
   const reminderOffsets = useMemo(() => buildReminderOffsets(), [])
-
-  function update(partial: Partial<NotificationSettings>) {
-    setAppSettings({
-      ...settings,
-      notifications: { ...notifications, ...partial },
-    })
-  }
 
   function toggleOffset(hours: number) {
     const has = notifications.reminderOffsets.includes(hours)
@@ -100,10 +76,7 @@ function NotificationsSettingsPage() {
   }
 
   function reset() {
-    setAppSettings({
-      ...settings,
-      notifications: DEFAULT_APP_SETTINGS.notifications,
-    })
+    replace(DEFAULT_APP_SETTINGS.notifications)
     toast.success(
       "Configuración de notificaciones restablecida a los valores predeterminados"
     )
@@ -130,7 +103,6 @@ function NotificationsSettingsPage() {
         >
           <div className="flex flex-col">
             <ToggleRow
-              loading={!ready}
               title="Correo electrónico"
               description="Enviar notificaciones por correo electrónico."
               icon={<IconMail className="size-5" />}
@@ -142,7 +114,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              loading={!ready}
               title="WhatsApp"
               description="Enviar notificaciones por WhatsApp."
               icon={<IconBrandWhatsapp className="size-5" />}
@@ -162,7 +133,6 @@ function NotificationsSettingsPage() {
         >
           <div className="flex flex-col">
             <ToggleRow
-              loading={!ready}
               title="Confirmaciones de reserva"
               description="Cuando se crea una reserva."
               checked={notifications.events.confirmations}
@@ -173,7 +143,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              loading={!ready}
               title="Recordatorios"
               description="Antes de una próxima reserva."
               checked={notifications.events.reminders}
@@ -184,7 +153,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              loading={!ready}
               title="Cancelaciones"
               description="Cuando se cancela una reserva."
               checked={notifications.events.cancellations}
@@ -206,16 +174,6 @@ function NotificationsSettingsPage() {
               const active = notifications.reminderOffsets.includes(
                 offset.hours
               )
-              if (!ready) {
-                return (
-                  <Skeleton
-                    key={offset.hours}
-                    className="rounded-full border border-transparent px-4 py-1.5 text-sm"
-                  >
-                    <span className="invisible">{`${offset.label} antes`}</span>
-                  </Skeleton>
-                )
-              }
               return (
                 <button
                   key={offset.hours}
@@ -242,7 +200,6 @@ function NotificationsSettingsPage() {
         >
           <div className="flex flex-col">
             <ToggleRow
-              loading={!ready}
               title="Reservas"
               description="Reservas nuevas y actualizadas."
               checked={notifications.inApp.bookings}
@@ -251,7 +208,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              loading={!ready}
               title="Pagos"
               description="Actividad de ventas y pagos."
               checked={notifications.inApp.payments}
@@ -260,7 +216,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              loading={!ready}
               title="Stock bajo"
               description="Cuando el inventario cae por debajo del umbral."
               checked={notifications.inApp.lowStock}
@@ -269,7 +224,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              loading={!ready}
               title="Sistema"
               description="Actualizaciones del producto y avisos de mantenimiento."
               checked={notifications.inApp.system}

@@ -71,6 +71,15 @@ Clubs offer one or more **activities** (padel and pilates; football and swim pla
 - Bookings keep the typed name and link `customer_id` only when it matches exactly one player (`findCustomerIdByName`).
 - New sport = new template. Add DB columns/tables only for genuinely new building blocks, as additive migrations.
 
+## Settings
+
+Settings live in the database; nothing is kept in the browser's localStorage.
+
+- **Per club**, in `club_settings` (one row per club, defaults until its first save): the profile (address, phone, email), time format and week start, notifications, and the security policy. Data access in `app-settings.server.ts`, server functions in `app-settings.functions.ts` (writes need `settings:manage`). The authenticated layout loads the active club's copy; read it with `useAppSettings()`, and edit a section from a settings page with `useAppSettingsSection`.
+- The password policy is enforced on the server too (`passwordPolicyError` in `users.functions.ts`, and reset passwords come from `generateTempPassword`). Password expiry and session timeout are stored but nothing enforces them yet.
+- The club's accent color is `club.accent` (the switcher colors every club, and `club_settings` only shows the active club). Theme and font size are each user's own (`user.theme`, `user.font_size`, Better Auth additional fields). The root shell renders them into a pre-paint script (`getUiSettingsInitScript`), so pages load without a flash.
+- The time zone belongs to the reservation settings (`club_reservation_settings.timezone`).
+
 ## Observability
 
 - Log with `logger` from `src/lib/logger.server.ts` (pino, JSON on stdout), never `console.*`. Pass errors as `{ err }`. Lines written during a request carry `trace_id`/`span_id`.

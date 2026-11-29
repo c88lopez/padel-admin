@@ -9,23 +9,10 @@ import {
 } from "@/components/settings-section"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { cn } from "@/lib/utils"
-import {
-  DEFAULT_APP_SETTINGS,
-  setAppSettings,
-  TIMEZONES,
-  useAppSettings,
-  useAppSettingsHydrated,
-} from "@/lib/app-settings"
-import type { GeneralSettings, TimeFormat, WeekStart } from "@/lib/app-settings"
+import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
+import type { TimeFormat, WeekStart } from "@/lib/app-settings"
+import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 import { getClubContext, renameActiveClub } from "@/lib/clubs.functions"
 import { errorMessage } from "@/lib/errors"
 
@@ -56,16 +43,18 @@ function buildWeekStarts(): { value: WeekStart; label: string }[] {
 function GeneralSettingsPage() {
   const router = useRouter()
   const { clubName: savedClubName } = Route.useLoaderData()
-  const settings = useAppSettings()
-  // Per-club settings load from localStorage after mount; until then show a
-  // skeleton so the inputs don't flash from empty defaults to real values.
-  const ready = useAppSettingsHydrated()
-  const { general } = settings
+  const {
+    value: general,
+    update,
+    commit,
+    flush,
+    replace,
+  } = useAppSettingsSection("general")
   const timeFormats = useMemo(() => buildTimeFormats(), [])
   const weekStarts = useMemo(() => buildWeekStarts(), [])
 
-  // Club name is stored in the database (shared across users/devices and shown
-  // in the sidebar), not in the per-club client settings blob.
+  // The club name lives on the club row (the sidebar shows it), apart from the
+  // rest of the profile in club_settings.
   const [clubName, setClubName] = useState(savedClubName)
   useEffect(() => {
     setClubName(savedClubName)
@@ -86,12 +75,8 @@ function GeneralSettingsPage() {
     }
   }
 
-  function update(partial: Partial<GeneralSettings>) {
-    setAppSettings({ ...settings, general: { ...general, ...partial } })
-  }
-
   function reset() {
-    setAppSettings({ ...settings, general: DEFAULT_APP_SETTINGS.general })
+    replace(DEFAULT_APP_SETTINGS.general)
     toast.success(
       "Configuración general restablecida a los valores predeterminados"
     )
@@ -119,153 +104,92 @@ function GeneralSettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2 sm:col-span-2">
               <Label htmlFor="clubName">Nombre del club</Label>
-              {ready ? (
-                <Input
-                  id="clubName"
-                  value={clubName}
-                  onChange={(e) => setClubName(e.target.value)}
-                  onBlur={saveClubName}
-                  className="sm:max-w-sm"
-                />
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl sm:max-w-sm" />
-              )}
+              <Input
+                id="clubName"
+                value={clubName}
+                onChange={(e) => setClubName(e.target.value)}
+                onBlur={saveClubName}
+                className="sm:max-w-sm"
+              />
             </div>
             <div className="flex flex-col gap-2 sm:col-span-2">
               <Label htmlFor="address">Dirección</Label>
-              {ready ? (
-                <Input
-                  id="address"
-                  placeholder="Calle, ciudad, país"
-                  value={general.address}
-                  onChange={(e) => update({ address: e.target.value })}
-                />
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl" />
-              )}
+              <Input
+                id="address"
+                placeholder="Calle, ciudad, país"
+                value={general.address}
+                onChange={(e) => update({ address: e.target.value })}
+                onBlur={flush}
+              />
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="phone">Teléfono</Label>
-              {ready ? (
-                <Input
-                  id="phone"
-                  value={general.phone}
-                  onChange={(e) => update({ phone: e.target.value })}
-                  className="sm:max-w-sm"
-                />
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl sm:max-w-sm" />
-              )}
+              <Input
+                id="phone"
+                value={general.phone}
+                onChange={(e) => update({ phone: e.target.value })}
+                onBlur={flush}
+                className="sm:max-w-sm"
+              />
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="email">Correo electrónico</Label>
-              {ready ? (
-                <Input
-                  id="email"
-                  type="email"
-                  value={general.email}
-                  onChange={(e) => update({ email: e.target.value })}
-                  className="sm:max-w-sm"
-                />
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl sm:max-w-sm" />
-              )}
+              <Input
+                id="email"
+                type="email"
+                value={general.email}
+                onChange={(e) => update({ email: e.target.value })}
+                onBlur={flush}
+                className="sm:max-w-sm"
+              />
             </div>
           </div>
         </SettingsSection>
 
         <SettingsSection
           title="Regional"
-          description="Controla el formato de fechas y horas en toda la app."
+          description="Controla el formato de fechas y horas en toda la app. La zona horaria se configura en Reservas."
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Label>Zona horaria</Label>
-              {ready ? (
-                <Select
-                  value={general.timezone}
-                  onValueChange={(v) => update({ timezone: v })}
-                >
-                  <SelectTrigger className="w-full sm:max-w-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TIMEZONES.map((tz) => (
-                      <SelectItem key={tz} value={tz}>
-                        {tz}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Skeleton className="h-8 w-full rounded-2xl sm:max-w-sm" />
-              )}
-            </div>
-            <div className="flex flex-col gap-2">
               <Label>Formato de hora</Label>
-              {ready ? (
-                <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
-                  {timeFormats.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => update({ timeFormat: opt.value })}
-                      className={cn(
-                        "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted",
-                        general.timeFormat === opt.value
-                          ? "border-primary ring-2 ring-ring ring-offset-2 ring-offset-background"
-                          : "border-border"
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
-                  {timeFormats.map((opt) => (
-                    <Skeleton
-                      key={opt.value}
-                      className="rounded-md border border-transparent px-3 py-2 text-sm"
-                    >
-                      <span className="invisible">{opt.label}</span>
-                    </Skeleton>
-                  ))}
-                </div>
-              )}
+              <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
+                {timeFormats.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => commit({ timeFormat: opt.value })}
+                    className={cn(
+                      "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted",
+                      general.timeFormat === opt.value
+                        ? "border-primary ring-2 ring-ring ring-offset-2 ring-offset-background"
+                        : "border-border"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex flex-col gap-2">
               <Label>La semana empieza en</Label>
-              {ready ? (
-                <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
-                  {weekStarts.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => update({ weekStart: opt.value })}
-                      className={cn(
-                        "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted",
-                        general.weekStart === opt.value
-                          ? "border-primary ring-2 ring-ring ring-offset-2 ring-offset-background"
-                          : "border-border"
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
-                  {weekStarts.map((opt) => (
-                    <Skeleton
-                      key={opt.value}
-                      className="rounded-md border border-transparent px-3 py-2 text-sm"
-                    >
-                      <span className="invisible">{opt.label}</span>
-                    </Skeleton>
-                  ))}
-                </div>
-              )}
+              <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
+                {weekStarts.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => commit({ weekStart: opt.value })}
+                    className={cn(
+                      "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted",
+                      general.weekStart === opt.value
+                        ? "border-primary ring-2 ring-ring ring-offset-2 ring-offset-background"
+                        : "border-border"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </SettingsSection>

@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/select"
 import { ROLE_DESCRIPTIONS, USER_ROLES, roleLabel } from "@/lib/users"
 import type { UserRole } from "@/lib/users"
-import { useAppSettings } from "@/lib/app-settings"
+import { passwordPolicyError, useAppSettings } from "@/lib/app-settings"
 import { errorMessage } from "@/lib/errors"
 
 export { ROLE_DESCRIPTIONS, USER_ROLES }
@@ -85,7 +85,6 @@ export function NewUserDrawer({
 
   const { status, progress, run, reset, schedule } = useSubmitLifecycle()
   const { security } = useAppSettings()
-  const minLength = security.passwordMinLength
 
   const schema = useMemo(() => {
     const base = {
@@ -100,9 +99,10 @@ export function NewUserDrawer({
       ? z.object(base)
       : z.object({
           ...base,
-          password: z
-            .string()
-            .min(minLength, `Al menos ${minLength} caracteres`),
+          password: z.string().superRefine((password, ctx) => {
+            const message = passwordPolicyError(security, password)
+            if (message) ctx.addIssue({ code: "custom", message })
+          }),
         })
     // Every user must belong to at least one club.
     if (!canAssignClubs) return obj
@@ -110,7 +110,7 @@ export function NewUserDrawer({
       message: "Selecciona un club",
       path: ["clubIds"],
     })
-  }, [isEditing, minLength, canAssignClubs])
+  }, [isEditing, security, canAssignClubs])
 
   // New users start at the configured default role (Settings → Users → Security).
   const blankUser = {
