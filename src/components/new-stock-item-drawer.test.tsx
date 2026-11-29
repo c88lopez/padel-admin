@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { NewStockItemDrawer } from "./new-stock-item-drawer"
-import { createStockItem, updateStockItem } from "@/lib/inventory.functions"
+import {
+  createStockItem,
+  listImportableStockItems,
+  updateStockItem,
+} from "@/lib/inventory.functions"
 
 // `vaul` (the drawer animation lib) attaches pointer handlers that read computed
 // transforms and crash under jsdom. We're testing the form inside the drawer, so
@@ -26,6 +30,7 @@ vi.mock("@/components/ui/drawer", () => {
 vi.mock("@/lib/inventory.functions", () => ({
   createStockItem: vi.fn(() => Promise.resolve({})),
   updateStockItem: vi.fn(() => Promise.resolve({})),
+  listImportableStockItems: vi.fn(() => Promise.resolve([])),
 }))
 
 vi.mock("sonner", () => ({
@@ -110,5 +115,69 @@ describe("NewStockItemDrawer", () => {
       })
     )
     expect(createStockItem).not.toHaveBeenCalled()
+  })
+
+  describe("importing from another club", () => {
+    const otherClubs = [
+      {
+        id: "club-north",
+        name: "North Branch",
+        items: [
+          {
+            id: "north-grip",
+            name: "Grip",
+            category: "Accessories",
+            price: 4.5,
+            lowStockThreshold: 6,
+          },
+        ],
+      },
+    ]
+
+    it("fills the form from the picked item, with stock at zero", async () => {
+      vi.mocked(listImportableStockItems).mockResolvedValue(otherClubs)
+      const user = userEvent.setup()
+      render(<NewStockItemDrawer open onOpenChange={vi.fn()} />)
+
+      await user.click(
+        await screen.findByRole("button", { name: "Importar de otro club" })
+      )
+      await user.click(screen.getByLabelText("Artículo de North Branch"))
+      await user.click(await screen.findByRole("option", { name: /Grip/ }))
+
+      expect(screen.getByLabelText("Nombre del producto")).toHaveValue("Grip")
+      expect(screen.getByLabelText("Stock")).toHaveValue(0)
+      expect(screen.getByText(/Datos copiados de North Branch/)).toBeVisible()
+
+      await user.click(screen.getByRole("button", { name: "Agregar artículo" }))
+      await waitFor(() =>
+        expect(createStockItem).toHaveBeenCalledWith({
+          data: {
+            name: "Grip",
+            category: "Accessories",
+            price: 4.5,
+            stock: 0,
+            lowStockThreshold: 6,
+          },
+        })
+      )
+    })
+
+    it("hides the button when no other club has items", async () => {
+      vi.mocked(listImportableStockItems).mockResolvedValue([])
+      render(<NewStockItemDrawer open onOpenChange={vi.fn()} />)
+
+      await waitFor(() => expect(listImportableStockItems).toHaveBeenCalled())
+      expect(
+        screen.queryByRole("button", { name: "Importar de otro club" })
+      ).not.toBeInTheDocument()
+    })
+
+    it("doesn't offer importing while editing", () => {
+      render(
+        <NewStockItemDrawer item={existingItem} open onOpenChange={vi.fn()} />
+      )
+      expect(listImportableStockItems).not.toHaveBeenCalled()
+    })
   })
 })

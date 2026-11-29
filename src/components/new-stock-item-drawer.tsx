@@ -6,7 +6,15 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
-import { createStockItem, updateStockItem } from "@/lib/inventory.functions"
+import { IconCopy } from "@tabler/icons-react"
+import { ImportStockItemPicker } from "@/components/import-stock-item-picker"
+import {
+  createStockItem,
+  listImportableStockItems,
+  updateStockItem,
+} from "@/lib/inventory.functions"
+import { importedStockItemValues } from "@/lib/inventory"
+import type { ImportableClub } from "@/lib/inventory"
 import { getCurrencySymbol } from "@/lib/app-settings"
 import {
   Drawer,
@@ -108,12 +116,32 @@ export function NewStockItemDrawer({
     defaultValues: toValues(item),
   })
 
+  const [importable, setImportable] = useState<ImportableClub[]>([])
+  const [importOpen, setImportOpen] = useState(false)
+  const [importedFrom, setImportedFrom] = useState<string | null>(null)
+
   useEffect(() => {
     if (open) {
       form.reset(toValues(item))
       reset()
+      setImportOpen(false)
+      setImportedFrom(null)
     }
   }, [open, item, form, reset, toValues])
+
+  useEffect(() => {
+    if (!open || isEditing) return
+    let cancelled = false
+    // Importing is a shortcut: if the list can't load, the drawer still works
+    // without the button.
+    listImportableStockItems().then(
+      (clubs) => !cancelled && setImportable(clubs),
+      () => !cancelled && setImportable([])
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [open, isEditing])
 
   function onSubmit(values: FormInput) {
     run({
@@ -150,6 +178,36 @@ export function NewStockItemDrawer({
             onSubmit={form.handleSubmit(onSubmit)}
             className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-2"
           >
+            {!isEditing && importable.length > 0 && (
+              <div className="flex flex-col gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={importOpen}
+                  onClick={() => setImportOpen((o) => !o)}
+                >
+                  <IconCopy className="size-4" />
+                  Importar de otro club
+                </Button>
+                {importOpen && (
+                  <ImportStockItemPicker
+                    clubs={importable}
+                    onPick={(picked, club) => {
+                      form.reset(importedStockItemValues(picked))
+                      setImportedFrom(club.name)
+                      setImportOpen(false)
+                    }}
+                  />
+                )}
+                {importedFrom && !importOpen && (
+                  <p className="text-sm text-muted-foreground">
+                    {`Datos copiados de ${importedFrom}. Revisa el stock antes de guardar.`}
+                  </p>
+                )}
+              </div>
+            )}
+
             <FormField
               control={form.control}
               name="name"

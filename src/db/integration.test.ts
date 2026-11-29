@@ -423,6 +423,63 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
   })
 
+  describe("importable stock items (inventory.server)", () => {
+    async function userIn(email: string, clubIds: string[]) {
+      const { setMemberships } = await import("@/lib/club-members.server")
+      const id = randomUUID()
+      await db.insert(user).values({
+        id,
+        name: "Inventory User",
+        email,
+        emailVerified: true,
+        role: "Manager",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      await setMemberships(id, clubIds)
+      return id
+    }
+
+    beforeEach(async () => {
+      await db.insert(stockItem).values([
+        { name: "Agua", category: "Drinks", price: 1, clubId: CLUB_ID },
+        {
+          name: "Grip",
+          category: "Accessories",
+          price: 4.5,
+          stock: 30,
+          lowStockThreshold: 6,
+          clubId: CLUB_B_ID,
+        },
+      ])
+    })
+
+    it("lists the other clubs' items, without the active club's", async () => {
+      const { listImportableStockItems } =
+        await import("@/lib/inventory.server")
+      const id = await userIn("both@test.dev", [CLUB_ID, CLUB_B_ID])
+
+      const clubs = await listImportableStockItems(id, CLUB_ID)
+      expect(clubs).toHaveLength(1)
+      expect(clubs[0]).toMatchObject({ id: CLUB_B_ID, name: "Second Club" })
+      expect(clubs[0].items).toEqual([
+        expect.objectContaining({
+          name: "Grip",
+          category: "Accessories",
+          price: 4.5,
+          lowStockThreshold: 6,
+        }),
+      ])
+    })
+
+    it("never reads a club the user doesn't belong to", async () => {
+      const { listImportableStockItems } =
+        await import("@/lib/inventory.server")
+      const id = await userIn("only-a@test.dev", [CLUB_ID])
+      expect(await listImportableStockItems(id, CLUB_ID)).toEqual([])
+    })
+  })
+
   describe("coaches & classes", () => {
     it("supports coach create / list / update / delete", async () => {
       const [created] = await db

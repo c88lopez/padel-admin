@@ -3,7 +3,14 @@ import { and, asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { stockItem } from "@/db/schema"
-import { currentClubId, requireClubId } from "@/lib/auth.server"
+import {
+  currentClubId,
+  requireClubId,
+  requirePermission,
+  resolveActiveClubId,
+} from "@/lib/auth.server"
+import { AppError } from "@/lib/errors"
+import { listImportableStockItems as listImportable } from "@/lib/inventory.server"
 
 const stockItemInput = z.object({
   name: z.string().min(1),
@@ -23,6 +30,21 @@ export const listStockItems = createServerFn({ method: "GET" }).handler(
       .orderBy(asc(stockItem.name))
   }
 )
+
+// Items from the caller's other clubs that the new-item drawer can copy. The
+// clubs come from the caller's own memberships, never from the client.
+export const listImportableStockItems = createServerFn({
+  method: "GET",
+}).handler(async () => {
+  const session = await requirePermission("inventory:manage")
+  const clubId = await resolveActiveClubId(session.user)
+  if (!clubId)
+    throw new AppError(
+      "errors.clubContextRequired",
+      "Esta acción requiere un club activo."
+    )
+  return listImportable(session.user.id, clubId)
+})
 
 export const createStockItem = createServerFn({ method: "POST" })
   .validator((data: unknown) => stockItemInput.parse(data))
