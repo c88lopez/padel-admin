@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DataTable } from "@/components/data-table"
+import { PageHeader } from "@/components/page-header"
 import { NewClassDrawer } from "@/components/new-class-drawer"
 import { ClassAttendeesDrawer } from "@/components/class-attendees-drawer"
 import { SeriesScopeDialog } from "@/components/series-scope-dialog"
@@ -346,12 +347,24 @@ function ClassesPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <div>
-        <h1 className="text-2xl font-semibold">Clases</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Clases dirigidas por entrenadores.
-        </p>
-      </div>
+      <PageHeader
+        title="Clases"
+        description="Clases dirigidas por entrenadores."
+        action={
+          canManage && (
+            <NewClassDrawer
+              {...options}
+              onSaved={() => router.invalidate()}
+              trigger={
+                <Button size="sm">
+                  <IconPlus className="size-4" />
+                  {"Nueva clase"}
+                </Button>
+              }
+            />
+          )
+        }
+      />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Cronograma de hoy</h2>
@@ -413,18 +426,6 @@ function ClassesPage() {
                     ))}
                   </SelectContent>
                 </Select>
-              )}
-              {canManage && (
-                <NewClassDrawer
-                  {...options}
-                  onSaved={() => router.invalidate()}
-                  trigger={
-                    <Button size="sm">
-                      <IconPlus className="size-4" />
-                      {"Nueva clase"}
-                    </Button>
-                  }
-                />
               )}
             </div>
           }

@@ -12,6 +12,7 @@ import {
 import { toast } from "sonner"
 import { Bar, BarChart, XAxis, YAxis } from "recharts"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { ChartConfig } from "@/components/ui/chart"
@@ -212,12 +213,24 @@ function PlayersPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{view.text("title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Administra los socios del club.
-        </p>
-      </div>
+      <PageHeader
+        title={view.text("title")}
+        description="Administra los socios del club."
+        action={
+          canManage && (
+            <NewPlayerDrawer
+              view={view}
+              onSaved={() => router.invalidate()}
+              trigger={
+                <Button size="sm">
+                  <IconPlus className="size-4" />
+                  {view.text("newButton")}
+                </Button>
+              }
+            />
+          )
+        }
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -338,20 +351,6 @@ function PlayersPage() {
         columns={columns}
         data={players}
         searchPlaceholder={view.text("searchPlaceholder")}
-        action={
-          canManage ? (
-            <NewPlayerDrawer
-              view={view}
-              onSaved={() => router.invalidate()}
-              trigger={
-                <Button size="sm">
-                  <IconPlus className="size-4" />
-                  {view.text("newButton")}
-                </Button>
-              }
-            />
-          ) : undefined
-        }
       />
     </div>
   )
