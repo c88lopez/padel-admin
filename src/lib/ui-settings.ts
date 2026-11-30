@@ -20,6 +20,12 @@ export interface AccentColor {
   label: string
   /** Swatch color shown in the picker (any CSS color). */
   swatch: string
+  /**
+   * OKLCH hue applied to --brand-hue. styles.css tints the large surfaces
+   * (sidebar, borders, muted backgrounds) with it, with separate lightness for
+   * light and dark mode, so the club's color shows beyond buttons and charts.
+   */
+  hue: number
   /** OKLCH value applied to --primary. */
   primary: string
   /** OKLCH value applied to --primary-foreground. */
@@ -44,6 +50,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "green",
     label: "Green",
+    hue: 150.069,
     swatch: "oklch(0.527 0.154 150.069)",
     primary: "oklch(0.527 0.154 150.069)",
     primaryForeground: "oklch(0.982 0.018 155.826)",
@@ -58,6 +65,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "blue",
     label: "Blue",
+    hue: 262.9,
     swatch: "oklch(0.546 0.183 262.9)",
     primary: "oklch(0.546 0.183 262.9)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -66,6 +74,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "violet",
     label: "Violet",
+    hue: 293.9,
     swatch: "oklch(0.541 0.222 293.9)",
     primary: "oklch(0.541 0.222 293.9)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -74,6 +83,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "orange",
     label: "Orange",
+    hue: 50.5,
     swatch: "oklch(0.646 0.182 50.5)",
     primary: "oklch(0.646 0.182 50.5)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -82,6 +92,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "rose",
     label: "Rose",
+    hue: 17.6,
     swatch: "oklch(0.586 0.222 17.6)",
     primary: "oklch(0.586 0.222 17.6)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -90,6 +101,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "red",
     label: "Red",
+    hue: 27.3,
     swatch: "oklch(0.577 0.245 27.3)",
     primary: "oklch(0.577 0.245 27.3)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -98,6 +110,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "amber",
     label: "Amber",
+    hue: 70.1,
     swatch: "oklch(0.769 0.16 70.1)",
     primary: "oklch(0.769 0.16 70.1)",
     primaryForeground: "oklch(0.27 0.03 70.1)",
@@ -106,6 +119,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "teal",
     label: "Teal",
+    hue: 185.5,
     swatch: "oklch(0.6 0.116 185.5)",
     primary: "oklch(0.6 0.116 185.5)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -114,6 +128,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "cyan",
     label: "Cyan",
+    hue: 220.5,
     swatch: "oklch(0.62 0.13 220.5)",
     primary: "oklch(0.62 0.13 220.5)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -122,6 +137,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "indigo",
     label: "Indigo",
+    hue: 277.3,
     swatch: "oklch(0.512 0.207 277.3)",
     primary: "oklch(0.512 0.207 277.3)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -130,6 +146,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "fuchsia",
     label: "Fuchsia",
+    hue: 322.4,
     swatch: "oklch(0.591 0.254 322.4)",
     primary: "oklch(0.591 0.254 322.4)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -138,6 +155,7 @@ export const ACCENT_COLORS: AccentColor[] = [
   {
     key: "pink",
     label: "Pink",
+    hue: 354.3,
     swatch: "oklch(0.62 0.2 354.3)",
     primary: "oklch(0.62 0.2 354.3)",
     primaryForeground: "oklch(0.985 0 0)",
@@ -219,6 +237,7 @@ function accentCssVars(accent: AccentColor): [string, string][] {
     ["--accent", accent.primary],
     ["--accent-foreground", accent.primaryForeground],
     ["--ring", accent.primary],
+    ["--brand-hue", String(accent.hue)],
     ...accent.chart.map((shade, i): [string, string] => [
       `--chart-${i + 1}`,
       shade,

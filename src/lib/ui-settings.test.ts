@@ -89,6 +89,8 @@ describe("applyUiSettings", () => {
       accent.primaryForeground
     )
     expect(root.style.getPropertyValue("--chart-1")).toBe(accent.chart[0])
+    // The surface tints in styles.css read the club's hue.
+    expect(root.style.getPropertyValue("--brand-hue")).toBe("262.9")
     expect(root.style.fontSize).toBe("20px")
   })
 

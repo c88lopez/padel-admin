@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  activeSidebarItem,
   commandItems,
   NAV_ENTRIES,
   sidebarCustomerItems,
@@ -9,6 +10,7 @@ import {
 } from "./navigation"
 import { BLOCK_KEYS } from "./activities/templates"
 import type { ActivitySummary, BlockKey } from "./activities/templates"
+import type { SidebarNavItem } from "./navigation"
 
 const ALL_BLOCKS = new Set<BlockKey>(BLOCK_KEYS)
 const NO_BLOCKS = new Set<BlockKey>()
@@ -160,5 +162,55 @@ describe("commandItems", () => {
     expect(routes).not.toContain("/reservations")
     expect(routes).not.toContain("/tournaments")
     expect(routes).toContain("/players")
+  })
+})
+
+describe("activeSidebarItem", () => {
+  const icon = (() => null) as unknown as SidebarNavItem["icon"]
+  const dashboard = { to: "/", icon, label: "Panel" }
+  const stock = { to: "/inventory", icon, label: "Stock" }
+  const inventoryDashboard = {
+    to: "/inventory/dashboard",
+    icon,
+    label: "Panel",
+  }
+  const padelPlayers = {
+    to: "/players",
+    icon,
+    label: "Jugadores",
+    search: { activity: "padel" },
+  }
+  const pilatesPlayers = {
+    to: "/players",
+    icon,
+    label: "Alumnos",
+    search: { activity: "pilates" },
+  }
+  const groups = [
+    { key: "general", items: [dashboard] },
+    { key: "inventory", items: [inventoryDashboard, stock] },
+    { key: "customers", items: [padelPlayers, pilatesPlayers] },
+  ]
+
+  it("matches the path exactly, not as a prefix", () => {
+    expect(activeSidebarItem(groups, "/", undefined)).toBe(dashboard)
+    expect(activeSidebarItem(groups, "/inventory/dashboard", undefined)).toBe(
+      inventoryDashboard
+    )
+    expect(activeSidebarItem(groups, "/inventory", undefined)).toBe(stock)
+  })
+
+  it("picks the item for the URL's activity", () => {
+    expect(activeSidebarItem(groups, "/players", "pilates")).toBe(
+      pilatesPlayers
+    )
+  })
+
+  it("falls back to the first activity's item without one", () => {
+    expect(activeSidebarItem(groups, "/players", undefined)).toBe(padelPlayers)
+  })
+
+  it("returns undefined for pages outside the sidebar", () => {
+    expect(activeSidebarItem(groups, "/profile", undefined)).toBeUndefined()
   })
 })

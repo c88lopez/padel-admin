@@ -101,6 +101,14 @@ test("changing a club's accent updates its sidebar brand color", async ({
   await saving(page, () => page.getByRole("button", { name: "Blue" }).click())
   await expect.poll(avatarBg).toBe(expectedBlue)
 
+  // The current page's sidebar item is filled with the club's color too.
+  const activeItemBg = () =>
+    page
+      .locator('[data-sidebar="menu-button"][data-active="true"]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect.poll(activeItemBg).toBe(expectedBlue)
+
   // The accent is saved for the club, so it survives a reload.
   await page.reload()
   await waitForHydration(page)
