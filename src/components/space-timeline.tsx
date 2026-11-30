@@ -193,10 +193,12 @@ export function SpaceTimeline({
                     />
                   ))}
 
-                  {/* Now indicator */}
+                  {/* Now indicator, in the club's color. The blocks are too,
+                      so a background-colored outline keeps it visible over a
+                      booking in progress. */}
                   {nowInRange && (
                     <div
-                      className="absolute top-0 bottom-0 z-20 w-0.5 bg-destructive"
+                      className="absolute top-0 bottom-0 z-20 w-0.5 bg-primary ring-1 ring-background"
                       style={{ left: toPx(nowMin, pxPerHour, startHour) }}
                     />
                   )}

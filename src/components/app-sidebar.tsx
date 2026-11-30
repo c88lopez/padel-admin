@@ -6,7 +6,7 @@ import {
   IconSelector,
   IconCheck,
 } from "@tabler/icons-react"
-import { Link, useRouter } from "@tanstack/react-router"
+import { Link, useLocation, useRouter, useSearch } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
@@ -19,7 +19,7 @@ import { authClient } from "@/lib/auth-client"
 import { setActiveClub } from "@/lib/clubs.functions"
 import type { ClubContext } from "@/lib/clubs.functions"
 import { accentColor } from "@/lib/ui-settings"
-import { sidebarGroups } from "@/lib/navigation"
+import { activeSidebarItem, sidebarGroups } from "@/lib/navigation"
 import { activityDisplayName } from "@/lib/activities/templates"
 import type { SidebarNavItem } from "@/lib/navigation"
 import { errorMessage } from "@/lib/errors"
@@ -46,9 +46,11 @@ const settingsItem = {
 function NavGroup({
   label,
   items,
+  activeItem,
 }: {
   label?: string
   items: SidebarNavItem[]
+  activeItem: SidebarNavItem | undefined
 }) {
   return (
     <SidebarGroup>
@@ -57,7 +59,7 @@ function NavGroup({
         <SidebarMenu>
           {items.map((item) => (
             <SidebarMenuItem key={`${item.to}:${item.search?.activity ?? ""}`}>
-              <SidebarMenuButton asChild>
+              <SidebarMenuButton asChild isActive={item === activeItem}>
                 <Link to={item.to} search={item.search}>
                   <item.icon />
                   <span>{item.label}</span>
@@ -190,6 +192,12 @@ export function AppSidebar({
     () => sidebarGroups(clubContext.activities, (a) => activityDisplayName(a)),
     [clubContext.activities]
   )
+  const pathname = useLocation({ select: (l) => l.pathname })
+  const activity = useSearch({
+    strict: false,
+    select: (s: { activity?: unknown }) => s.activity,
+  })
+  const activeItem = activeSidebarItem(groups, pathname, activity)
 
   async function handleSignOut() {
     await authClient.signOut()
@@ -218,7 +226,12 @@ export function AppSidebar({
 
       <SidebarContent>
         {groups.map(({ key, label, items }) => (
-          <NavGroup key={key} label={label} items={items} />
+          <NavGroup
+            key={key}
+            label={label}
+            items={items}
+            activeItem={activeItem}
+          />
         ))}
       </SidebarContent>
 
@@ -227,7 +240,10 @@ export function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild>
+                <SidebarMenuButton
+                  asChild
+                  isActive={pathname.startsWith(settingsItem.url)}
+                >
                   <Link to={settingsItem.url}>
                     <settingsItem.icon />
                     <span>{settingsItem.title}</span>

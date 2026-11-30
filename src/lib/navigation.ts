@@ -286,6 +286,27 @@ export function sidebarGroups(
   return groups.filter((g) => g.items.length > 0)
 }
 
+/**
+ * The sidebar item for the current page, or undefined when no item links to
+ * it. Paths match exactly, since some items' paths are prefixes of others
+ * (Stock is /inventory). An item repeated per activity matches on the URL's
+ * `activity`; without one, the first matches, as the pages default to the
+ * first active activity and the groups are in that order.
+ */
+export function activeSidebarItem(
+  groups: readonly SidebarNavGroup[],
+  pathname: string,
+  activity: unknown
+): SidebarNavItem | undefined {
+  const candidates = groups
+    .flatMap((g) => g.items)
+    .filter((item) => item.to === pathname)
+  return (
+    candidates.find((item) => item.search?.activity === activity) ??
+    candidates[0]
+  )
+}
+
 export interface CommandNavItem {
   to: string
   icon: Icon
