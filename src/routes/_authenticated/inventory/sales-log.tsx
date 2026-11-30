@@ -7,6 +7,7 @@ import {
   IconPlus,
 } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/page-header"
 import { Input } from "@/components/ui/input"
 import {
   DropdownMenu,
@@ -77,38 +78,11 @@ function SalesLogPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Registro de ventas</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Haz clic en una fila para ver sus líneas.
-        </p>
-      </div>
-
-      <div className="flex items-center justify-between gap-4">
-        <Input
-          placeholder="Buscar ventas..."
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          className="max-w-sm"
-        />
-        <div className="flex items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
-                <IconDownload className="size-4" />
-                {"Exportar"}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => handleExport("csv")}>
-                Exportar como CSV
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExport("json")}>
-                Exportar como JSON
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {canManage && (
+      <PageHeader
+        title="Registro de ventas"
+        description="Haz clic en una fila para ver sus líneas."
+        action={
+          canManage && (
             <NewSaleDrawer
               stockItems={stockItems}
               onSaved={() => router.invalidate()}
@@ -119,8 +93,33 @@ function SalesLogPage() {
                 </Button>
               }
             />
-          )}
-        </div>
+          )
+        }
+      />
+
+      <div className="flex items-center justify-between gap-4">
+        <Input
+          placeholder="Buscar ventas..."
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="max-w-sm"
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm">
+              <IconDownload className="size-4" />
+              {"Exportar"}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => handleExport("csv")}>
+              Exportar como CSV
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => handleExport("json")}>
+              Exportar como JSON
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <div className="overflow-x-auto rounded-md border">

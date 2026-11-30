@@ -5,6 +5,7 @@ import { IconPlus } from "@tabler/icons-react"
 import { parseISO } from "date-fns"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
 import { NewTournamentDrawer } from "@/components/new-tournament-drawer"
 import type { TournamentData } from "@/components/new-tournament-drawer"
@@ -131,20 +132,11 @@ function TournamentsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Torneos</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Administra los torneos del club.
-        </p>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={tournaments}
-        searchPlaceholder="Buscar torneos..."
-        exportFileName="tournaments"
+      <PageHeader
+        title="Torneos"
+        description="Administra los torneos del club."
         action={
-          canManage ? (
+          canManage && (
             <NewTournamentDrawer
               levelScale={levelScale}
               onSaved={() => router.invalidate()}
@@ -155,8 +147,15 @@ function TournamentsPage() {
                 </Button>
               }
             />
-          ) : undefined
+          )
         }
+      />
+
+      <DataTable
+        columns={columns}
+        data={tournaments}
+        searchPlaceholder="Buscar torneos..."
+        exportFileName="tournaments"
       />
     </div>
   )

@@ -6,6 +6,7 @@ import { IconPlus } from "@tabler/icons-react"
 import { differenceInYears, parseISO } from "date-fns"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
 import { NewCoachDrawer } from "@/components/new-coach-drawer"
 import { RowActions } from "@/components/row-actions"
@@ -189,12 +190,24 @@ function CoachesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Entrenadores</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Administra los entrenadores del club.
-        </p>
-      </div>
+      <PageHeader
+        title="Entrenadores"
+        description="Administra los entrenadores del club."
+        action={
+          canManage && (
+            <NewCoachDrawer
+              activities={activities}
+              onSaved={() => router.invalidate()}
+              trigger={
+                <Button size="sm">
+                  <IconPlus className="size-4" />
+                  {"Nuevo entrenador"}
+                </Button>
+              }
+            />
+          )
+        }
+      />
 
       <DataTable
         columns={columns}
@@ -202,39 +215,21 @@ function CoachesPage() {
         searchPlaceholder="Buscar entrenadores..."
         exportFileName="coaches"
         action={
-          <div className="flex items-center gap-2">
-            {showActivities && (
-              <Select value={activityFilter} onValueChange={setActivityFilter}>
-                <SelectTrigger
-                  size="sm"
-                  className="w-44"
-                  aria-label="Actividad"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas las actividades</SelectItem>
-                  {teachable.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {activityDisplayName(a)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {canManage && (
-              <NewCoachDrawer
-                activities={activities}
-                onSaved={() => router.invalidate()}
-                trigger={
-                  <Button size="sm">
-                    <IconPlus className="size-4" />
-                    {"Nuevo entrenador"}
-                  </Button>
-                }
-              />
-            )}
-          </div>
+          showActivities && (
+            <Select value={activityFilter} onValueChange={setActivityFilter}>
+              <SelectTrigger size="sm" className="w-44" aria-label="Actividad">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las actividades</SelectItem>
+                {teachable.map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {activityDisplayName(a)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )
         }
       />
     </div>

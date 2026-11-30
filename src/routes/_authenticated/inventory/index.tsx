@@ -4,6 +4,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { IconPlus } from "@tabler/icons-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/data-table"
@@ -192,22 +193,17 @@ function StockPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Stock</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {"Administra los niveles de stock."}{" "}
-          {canManage ? `${"Haz clic en una cantidad para editarla."} ` : ""}
-          {"Se resaltan los artículos con stock igual o menor a su umbral."}
-        </p>
-      </div>
-
-      <DataTable
-        columns={stockColumns}
-        data={stockItems}
-        searchPlaceholder="Buscar productos..."
-        exportFileName="stock"
+      <PageHeader
+        title="Stock"
+        description={
+          <>
+            {"Administra los niveles de stock."}{" "}
+            {canManage ? `${"Haz clic en una cantidad para editarla."} ` : ""}
+            {"Se resaltan los artículos con stock igual o menor a su umbral."}
+          </>
+        }
         action={
-          canManage ? (
+          canManage && (
             <NewStockItemDrawer
               onSaved={() => router.invalidate()}
               trigger={
@@ -217,8 +213,15 @@ function StockPage() {
                 </Button>
               }
             />
-          ) : undefined
+          )
         }
+      />
+
+      <DataTable
+        columns={stockColumns}
+        data={stockItems}
+        searchPlaceholder="Buscar productos..."
+        exportFileName="stock"
       />
     </div>
   )

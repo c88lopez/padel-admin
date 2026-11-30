@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { DataTable } from "@/components/data-table"
+import { PageHeader } from "@/components/page-header"
 import { NewReservationDrawer } from "@/components/new-reservation-drawer"
 import { SpaceTimeline } from "@/components/space-timeline"
 import type { TimelineItem } from "@/components/space-timeline"
@@ -202,27 +203,25 @@ function ReservationsPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Reservas</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Administra las reservas de pistas.
-          </p>
-        </div>
-        {canManage && (
-          <NewReservationDrawer
-            courts={courts}
-            activities={activities}
-            onSaved={() => router.invalidate()}
-            trigger={
-              <Button size="sm">
-                <IconPlus className="size-4" />
-                {"Nueva reserva"}
-              </Button>
-            }
-          />
-        )}
-      </div>
+      <PageHeader
+        title="Reservas"
+        description="Administra las reservas de pistas."
+        action={
+          canManage && (
+            <NewReservationDrawer
+              courts={courts}
+              activities={activities}
+              onSaved={() => router.invalidate()}
+              trigger={
+                <Button size="sm">
+                  <IconPlus className="size-4" />
+                  {"Nueva reserva"}
+                </Button>
+              }
+            />
+          )
+        }
+      />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Cronograma de hoy</h2>

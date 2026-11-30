@@ -397,19 +397,14 @@ function UsersSettingsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h2 className="text-lg font-medium">Usuarios</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Invita compañeros, asigna roles y administra el acceso.
-        </p>
-      </div>
-
-      <DataTable
-        columns={columns}
-        data={users}
-        searchPlaceholder="Buscar usuarios..."
-        exportFileName="users"
-        action={
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg font-medium">Usuarios</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Invita compañeros, asigna roles y administra el acceso.
+          </p>
+        </div>
+        <div className="shrink-0">
           <NewUserDrawer
             canAssignClubs={clubs.length > 0}
             clubs={clubs}
@@ -432,7 +427,14 @@ function UsersSettingsPage() {
               </Button>
             }
           />
-        }
+        </div>
+      </div>
+
+      <DataTable
+        columns={columns}
+        data={users}
+        searchPlaceholder="Buscar usuarios..."
+        exportFileName="users"
       />
 
       <SecuritySection />
