@@ -1,4 +1,5 @@
 import { utcNow } from "./timestamps"
+import { timeOfDay } from "./time-of-day"
 import {
   pgTable,
   primaryKey,
@@ -36,7 +37,7 @@ export const coachClass = pgTable(
       .notNull()
       .references(() => activity.id),
     date: date("date").notNull(),
-    startTime: text("start_time").notNull(),
+    startTime: timeOfDay("start_time").notNull(),
     durationMinutes: integer("duration_minutes").notNull(),
     // Most attendees allowed; null = no limit.
     capacity: integer("capacity"),

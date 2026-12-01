@@ -1,6 +1,7 @@
 import { tool } from "ai"
 import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm"
 import { z } from "zod"
+import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
 import { withClubScope, withOrganizationScope } from "@/db/tenant"
 import {
@@ -170,7 +171,7 @@ export function buildAiTools(ctx: AiToolContext) {
           .describe("The court number, e.g. 3 for 'Court 3'"),
         player: z.string().min(1).describe("Player full name"),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        startTime: z.string().regex(/^\d{2}:\d{2}$/),
+        startTime: z.string().regex(TIME_OF_DAY_RE),
         durationMinutes: z.number().int().min(15).max(360).default(90),
         paymentStatus: z.enum(["paid", "partial", "unpaid"]).default("unpaid"),
       }),

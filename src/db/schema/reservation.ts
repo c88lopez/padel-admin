@@ -1,4 +1,5 @@
 import { utcNow } from "./timestamps"
+import { timeOfDay } from "./time-of-day"
 import {
   pgTable,
   text,
@@ -29,7 +30,7 @@ export const reservation = pgTable(
     }),
     bookedBy: text("booked_by").notNull(),
     date: date("date").notNull(),
-    startTime: text("start_time").notNull(),
+    startTime: timeOfDay("start_time").notNull(),
     durationMinutes: integer("duration_minutes").notNull(),
     paymentStatus: text("payment_status").notNull(),
     clubId: text("club_id")
