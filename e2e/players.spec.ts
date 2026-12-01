@@ -15,7 +15,6 @@ async function createPlayer(page: Page): Promise<string> {
   await dialog.getByLabel("Nombre completo").fill(name)
   await dialog.getByLabel("Correo electrónico").fill(`p${Date.now()}@e2e.test`)
   await dialog.getByLabel("Teléfono").fill("+54 9 11 5011 1222")
-  await dialog.getByLabel("Edad").fill("28")
   await selectOption(page, dialog, "Género", "Masculino")
   await selectOption(page, dialog, "Categoría", "C4")
   await dialog.getByRole("button", { name: "Agregar jugador" }).click()

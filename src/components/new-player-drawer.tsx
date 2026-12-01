@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
+import { format } from "date-fns"
 import { toast } from "sonner"
+import { BirthDatePicker } from "@/components/birth-date-picker"
 import { Button } from "@/components/ui/button"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
@@ -40,7 +42,7 @@ function makeSchema(hasLevels: boolean) {
     fullName: z.string().min(1, "El nombre completo es obligatorio"),
     email: z.string().email("Correo electrónico no válido"),
     phone: z.string().min(1, "El teléfono es obligatorio"),
-    age: z.coerce.number().int().min(5).max(99),
+    birthDate: z.date().optional(),
     gender: z.enum(["Male", "Female"], {
       error: "El género es obligatorio",
     }),
@@ -51,8 +53,7 @@ function makeSchema(hasLevels: boolean) {
 }
 
 type FormValues = z.infer<ReturnType<typeof makeSchema>>
-type FormInput = Omit<FormValues, "age" | "gender"> & {
-  age?: number
+type FormInput = Omit<FormValues, "gender"> & {
   gender?: "Male" | "Female"
 }
 
@@ -60,7 +61,7 @@ export interface PlayerData {
   fullName: string
   email: string
   phone: string
-  age: number
+  birthDate?: Date
   gender: "Male" | "Female"
   category: string
 }
@@ -100,7 +101,7 @@ export function NewPlayerDrawer({
       fullName: "",
       email: "",
       phone: "",
-      age: undefined,
+      birthDate: undefined,
       gender: undefined,
       category: "",
     },
@@ -113,7 +114,7 @@ export function NewPlayerDrawer({
           fullName: "",
           email: "",
           phone: "",
-          age: undefined,
+          birthDate: undefined,
           gender: undefined,
           category: "",
         }
@@ -134,7 +135,9 @@ export function NewPlayerDrawer({
       fullName: values.fullName,
       email: values.email,
       phone: values.phone,
-      age: values.age as number,
+      birthDate: values.birthDate
+        ? format(values.birthDate, "yyyy-MM-dd")
+        : null,
       gender: values.gender as "Male" | "Female",
       category: hasLevels ? values.category : null,
       activityId: view.activity.id,
@@ -225,19 +228,14 @@ export function NewPlayerDrawer({
 
             <FormField
               control={form.control}
-              name="age"
+              name="birthDate"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Edad</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min="5"
-                      max="99"
-                      placeholder="25"
-                      {...field}
-                    />
-                  </FormControl>
+                  <FormLabel>Fecha de nacimiento (opcional)</FormLabel>
+                  <BirthDatePicker
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
                   <FormMessage />
                 </FormItem>
               )}

@@ -87,7 +87,7 @@ function coachOf(id: string, name: string, activityIds: string[]): CoachRecord {
     id,
     name,
     phone: "+54 9 11 5000 0000",
-    birthday: null,
+    birthDate: null,
     clubId: "club-1",
     createdAt: new Date(),
     activityIds,

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test"
 import type { Locator, Page } from "@playwright/test"
 import { openDrawer, openRowMenu, waitForHydration } from "./helpers"
 
-// Creates a coach (no birthday — it's optional) and returns its unique name.
+// Creates a coach (no birth date — it's optional) and returns its unique name.
 async function createCoach(page: Page): Promise<string> {
   const name = `E2E Coach ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
   const dialog = await openDrawer(page, "Nuevo entrenador")
@@ -56,7 +56,7 @@ test("edits a coach", async ({ page }) => {
   ).toBeVisible()
 })
 
-test("creates a coach without a birthday", async ({ page }) => {
+test("creates a coach without a birth date", async ({ page }) => {
   await page.goto("/coaches")
   await waitForHydration(page)
   const name = await createCoach(page)

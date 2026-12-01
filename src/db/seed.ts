@@ -450,7 +450,6 @@ async function seedOtherClubData(clubId: string) {
     fullName: "Olga Otraorg",
     email: "olga@otraorg.test",
     phone: "",
-    age: 30,
     gender: "Female",
     category: "C6",
   })

@@ -67,7 +67,7 @@ describe("NewCoachDrawer", () => {
     expect(createCoach).not.toHaveBeenCalled()
   })
 
-  it("creates a coach without a birthday (sends null)", async () => {
+  it("creates a coach without a birth date (sends null)", async () => {
     const user = userEvent.setup()
     render(<NewCoachDrawer open onOpenChange={vi.fn()} activities={[padel]} />)
 
@@ -81,13 +81,13 @@ describe("NewCoachDrawer", () => {
         data: {
           name: "Coach Carter",
           phone: "+54 9 11 5000 0000",
-          birthday: null,
+          birthDate: null,
         },
       })
     )
   })
 
-  it("pre-fills fields when editing and formats the birthday on save", async () => {
+  it("pre-fills fields when editing and formats the birth date on save", async () => {
     const user = userEvent.setup()
     render(
       <NewCoachDrawer
@@ -96,7 +96,7 @@ describe("NewCoachDrawer", () => {
           id: "coach-1",
           name: "Coach K",
           phone: "+54 9 11 1111 1111",
-          birthday: new Date(1990, 4, 15), // local midnight → 1990-05-15
+          birthDate: new Date(1990, 4, 15), // local midnight → 1990-05-15
           activityIds: ["padel"],
         }}
         activities={[padel]}
@@ -114,7 +114,7 @@ describe("NewCoachDrawer", () => {
           id: "coach-1",
           name: "Coach K",
           phone: "+54 9 11 1111 1111",
-          birthday: "1990-05-15",
+          birthDate: "1990-05-15",
         },
       })
     )

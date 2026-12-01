@@ -12,7 +12,7 @@ export const coach = pgTable(
       .$defaultFn(() => crypto.randomUUID()),
     name: text("name").notNull(),
     phone: text("phone").notNull(),
-    birthday: date("birthday"),
+    birthDate: date("birth_date"),
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),

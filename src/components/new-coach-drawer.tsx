@@ -4,9 +4,8 @@ import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
 import { format } from "date-fns"
 import { toast } from "sonner"
-import { IconCalendar } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
+import { BirthDatePicker } from "@/components/birth-date-picker"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import {
@@ -27,13 +26,7 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
-import { cn } from "@/lib/utils"
 import { createCoach, updateCoach } from "@/lib/coaches.functions"
 import type { ActivityRecord } from "@/lib/activities.functions"
 import {
@@ -48,7 +41,7 @@ function makeSchema(pickActivities: boolean) {
   return z.object({
     name: z.string().min(1, "El nombre es obligatorio"),
     phone: z.string().min(1, "El teléfono es obligatorio"),
-    birthday: z.date().optional(),
+    birthDate: z.date().optional(),
     activityIds: pickActivities
       ? z
           .array(z.string())
@@ -62,7 +55,7 @@ type FormInput = z.infer<ReturnType<typeof makeSchema>>
 export interface CoachData {
   name: string
   phone: string
-  birthday?: Date
+  birthDate?: Date
   activityIds: string[]
 }
 
@@ -115,7 +108,9 @@ export function NewCoachDrawer({
     const payload = {
       name: values.name,
       phone: values.phone,
-      birthday: values.birthday ? format(values.birthday, "yyyy-MM-dd") : null,
+      birthDate: values.birthDate
+        ? format(values.birthDate, "yyyy-MM-dd")
+        : null,
       // Only sent when chosen; otherwise the server gives a new coach the
       // club's only activity with classes and leaves an edited one's alone.
       ...(pickActivities && {
@@ -233,35 +228,14 @@ export function NewCoachDrawer({
 
             <FormField
               control={form.control}
-              name="birthday"
+              name="birthDate"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Cumpleaños (opcional)</FormLabel>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <FormControl>
-                        <Button
-                          variant="outline"
-                          className={cn(
-                            "w-full justify-start text-left font-normal",
-                            !field.value && "text-muted-foreground"
-                          )}
-                        >
-                          <IconCalendar className="mr-2 size-4" />
-                          {field.value
-                            ? format(field.value, "PPP")
-                            : "Elige una fecha"}
-                        </Button>
-                      </FormControl>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <Calendar
-                        mode="single"
-                        selected={field.value}
-                        onSelect={field.onChange}
-                      />
-                    </PopoverContent>
-                  </Popover>
+                  <FormLabel>Fecha de nacimiento (opcional)</FormLabel>
+                  <BirthDatePicker
+                    value={field.value}
+                    onChange={field.onChange}
+                  />
                   <FormMessage />
                 </FormItem>
               )}

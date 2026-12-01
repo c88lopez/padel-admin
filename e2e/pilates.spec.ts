@@ -71,7 +71,6 @@ test("pilates customers are students, listed apart from players", async ({
   await dialog.getByLabel("Nombre completo").fill(name)
   await dialog.getByLabel("Correo electrónico").fill(`s${Date.now()}@e2e.test`)
   await dialog.getByLabel("Teléfono").fill("+54 9 11 5055 5666")
-  await dialog.getByLabel("Edad").fill("41")
   // Pilates has no levels, so there's no category to pick.
   await expect(dialog.getByText("Categoría")).toHaveCount(0)
   await selectOption(page, dialog, "Género", "Femenino")

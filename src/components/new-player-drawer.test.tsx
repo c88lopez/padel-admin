@@ -54,7 +54,7 @@ const existingPlayer = {
   fullName: "John Smith",
   email: "john@example.com",
   phone: "+54 9 11 5000 0000",
-  age: 40,
+  birthDate: new Date(1985, 2, 10), // local midnight → 1985-03-10
   gender: "Male" as const,
   category: "C4",
 }
@@ -97,7 +97,7 @@ describe("NewPlayerDrawer", () => {
     expect(screen.queryByRole("option", { name: "C8" })).not.toBeInTheDocument()
   })
 
-  it("creates a player with the age coerced to a number", async () => {
+  it("creates a player without a birth date (sends null)", async () => {
     const user = userEvent.setup()
     render(<NewPlayerDrawer view={padel} open onOpenChange={vi.fn()} />)
 
@@ -107,7 +107,6 @@ describe("NewPlayerDrawer", () => {
       "jane@example.com"
     )
     await user.type(screen.getByLabelText("Teléfono"), "+54 9 11 5011 1222")
-    await user.type(screen.getByLabelText("Edad"), "28")
 
     const [genderTrigger] = screen.getAllByRole("combobox")
     await user.click(genderTrigger)
@@ -125,7 +124,7 @@ describe("NewPlayerDrawer", () => {
           fullName: "Jane Doe",
           email: "jane@example.com",
           phone: "+54 9 11 5011 1222",
-          age: 28,
+          birthDate: null,
           gender: "Male",
           category: "C5",
           activityId: "padel-id",
@@ -134,7 +133,7 @@ describe("NewPlayerDrawer", () => {
     )
   })
 
-  it("pre-fills fields when editing and saves via updatePlayer", async () => {
+  it("pre-fills fields when editing and saves the birth date as YYYY-MM-DD", async () => {
     const user = userEvent.setup()
     render(
       <NewPlayerDrawer
@@ -146,7 +145,9 @@ describe("NewPlayerDrawer", () => {
     )
 
     expect(screen.getByLabelText("Nombre completo")).toHaveValue("John Smith")
-    expect(screen.getByLabelText("Edad")).toHaveValue(40)
+    expect(
+      screen.getByLabelText("Fecha de nacimiento (opcional)")
+    ).toHaveTextContent("10 de marzo de 1985")
 
     await user.click(screen.getByRole("button", { name: "Guardar cambios" }))
 
@@ -157,7 +158,7 @@ describe("NewPlayerDrawer", () => {
           fullName: "John Smith",
           email: "john@example.com",
           phone: "+54 9 11 5000 0000",
-          age: 40,
+          birthDate: "1985-03-10",
           gender: "Male",
           category: "C4",
           activityId: "padel-id",
@@ -182,7 +183,6 @@ describe("NewPlayerDrawer", () => {
       "lucia@example.com"
     )
     await user.type(screen.getByLabelText("Teléfono"), "+54 9 11 5033 3444")
-    await user.type(screen.getByLabelText("Edad"), "35")
     await user.click(screen.getByRole("combobox"))
     await user.click(await screen.findByRole("option", { name: "Femenino" }))
     await user.click(screen.getByRole("button", { name: "Agregar alumno" }))
@@ -193,7 +193,7 @@ describe("NewPlayerDrawer", () => {
           fullName: "Lucía Pérez",
           email: "lucia@example.com",
           phone: "+54 9 11 5033 3444",
-          age: 35,
+          birthDate: null,
           gender: "Female",
           category: null,
           activityId: "pilates-id",
