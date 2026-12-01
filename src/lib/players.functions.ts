@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
+import { GENDERS } from "@/lib/players"
 import { currentClubId, requireClubId } from "@/lib/auth.server"
 import { requireActiveActivity } from "@/lib/activities.server"
 import {
@@ -21,7 +22,7 @@ const playerInput = activityInput.extend({
   email: z.string().email(),
   phone: z.string().min(1),
   age: z.coerce.number().int().min(5).max(99),
-  gender: z.enum(["Male", "Female"]),
+  gender: z.enum(GENDERS),
   // Required by activities with levels; checked against the activity.
   category: z.string().min(1).nullable(),
 })

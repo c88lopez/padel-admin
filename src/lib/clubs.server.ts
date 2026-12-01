@@ -1,6 +1,7 @@
 import { and, asc, eq, ne, notExists, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { z } from "zod"
+import { TENANT_STATUSES } from "@/lib/organizations"
 import { db } from "@/db"
 import { withClubScope } from "@/db/tenant"
 import { club, clubMember } from "@/db/schema"
@@ -23,13 +24,13 @@ export const DEFAULT_CLUB_SLUG = "default"
 // PATCH any subset of its fields.
 export const clubInput = z.object({
   name: z.string().trim().min(1),
-  status: z.enum(["active", "inactive"]).default("active"),
+  status: z.enum(TENANT_STATUSES).default("active"),
 })
 
 export const clubPatchInput = z
   .object({
     name: z.string().trim().min(1),
-    status: z.enum(["active", "inactive"]),
+    status: z.enum(TENANT_STATUSES),
   })
   .partial()
 

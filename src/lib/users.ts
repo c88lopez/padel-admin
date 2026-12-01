@@ -10,6 +10,11 @@ export const USER_ROLES = [
 
 export type UserRole = (typeof USER_ROLES)[number]
 
+// Archived users can't sign in.
+export const USER_STATUSES = ["active", "archived"] as const
+
+export type UserStatus = (typeof USER_STATUSES)[number]
+
 export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   Owner: "Full access, including billing and ownership transfer.",
   Admin: "Manage all club data, users and settings.",

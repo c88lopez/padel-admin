@@ -9,6 +9,7 @@ import {
 } from "@/lib/activities.server"
 import { activityProvides } from "@/lib/activities/templates"
 import { AppError } from "@/lib/errors"
+import type { Gender } from "@/lib/players"
 
 // Data access for players (the club's customers; no auth). Server-only so the
 // Postgres driver stays out of the client bundle. Wrapped by
@@ -24,7 +25,7 @@ export interface PlayerData {
   email: string
   phone: string
   age: number
-  gender: "Male" | "Female"
+  gender: Gender
   // The level, for activities that have levels; ignored otherwise.
   category: string | null
 }

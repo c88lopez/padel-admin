@@ -116,7 +116,6 @@ function PlayerActions({
         view={view}
         player={{
           ...player,
-          gender: player.gender as "Male" | "Female",
           category: player.category ?? "",
         }}
         open={editOpen}

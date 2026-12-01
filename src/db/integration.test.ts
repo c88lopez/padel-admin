@@ -166,6 +166,19 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await db.delete(player).where(eq(player.id, created.id))
       expect(await db.select().from(player)).toHaveLength(0)
     })
+
+    it("rejects a gender outside GENDERS", async () => {
+      await expect(
+        db.insert(player).values({
+          fullName: "Test Player",
+          email: "tp@test.dev",
+          phone: "+54 9 11 5000 0000",
+          age: 30,
+          gender: sql`'Other'`,
+          clubId: CLUB_ID,
+        })
+      ).rejects.toMatchObject({ cause: { constraint: "player_gender_check" } })
+    })
   })
 
   describe("users", () => {
@@ -194,6 +207,25 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await expect(
         db.insert(user).values(newUser("dup@test.dev"))
       ).rejects.toThrow()
+    })
+
+    it("rejects a role or status outside the app's lists", async () => {
+      const [created] = await db
+        .insert(user)
+        .values(newUser("check@test.dev"))
+        .returning()
+      await expect(
+        db
+          .update(user)
+          .set({ role: sql`'Superuser'` })
+          .where(eq(user.id, created.id))
+      ).rejects.toMatchObject({ cause: { constraint: "user_role_check" } })
+      await expect(
+        db
+          .update(user)
+          .set({ status: sql`'banned'` })
+          .where(eq(user.id, created.id))
+      ).rejects.toMatchObject({ cause: { constraint: "user_status_check" } })
     })
   })
 
@@ -1701,7 +1733,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             email: `c${i + 1}@example.com`,
             phone: "600000000",
             age: 30,
-            gender: "Female",
+            gender: "Female" as const,
             clubId,
           }))
         )

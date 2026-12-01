@@ -6,6 +6,11 @@
 export const DEFAULT_ORGANIZATION_ID = "00000000-0000-0000-0000-00000000a001"
 export const DEFAULT_ORGANIZATION_SLUG = "default"
 
+// The statuses an organization or a club can have.
+export const TENANT_STATUSES = ["active", "inactive"] as const
+
+export type TenantStatus = (typeof TENANT_STATUSES)[number]
+
 // A lowercase DNS label: the slug is the organization's subdomain.
 export const ORGANIZATION_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 

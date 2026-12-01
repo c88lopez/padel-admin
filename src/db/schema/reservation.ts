@@ -1,4 +1,7 @@
 import { utcNow } from "./timestamps"
+import { oneOf } from "./checks"
+import { PAYMENT_STATUSES } from "@/lib/reservations"
+import type { PaymentStatus } from "@/lib/reservations"
 import { timeOfDay } from "./time-of-day"
 import {
   pgTable,
@@ -32,7 +35,7 @@ export const reservation = pgTable(
     date: date("date").notNull(),
     startTime: timeOfDay("start_time").notNull(),
     durationMinutes: integer("duration_minutes").notNull(),
-    paymentStatus: text("payment_status").notNull(),
+    paymentStatus: text("payment_status").$type<PaymentStatus>().notNull(),
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),
@@ -41,6 +44,11 @@ export const reservation = pgTable(
   (t) => [
     index("reservation_club_customer_idx").on(t.clubId, t.customerId),
     clubIsolation(),
+    oneOf(
+      "reservation_payment_status_check",
+      t.paymentStatus,
+      PAYMENT_STATUSES
+    ),
   ]
 )
 

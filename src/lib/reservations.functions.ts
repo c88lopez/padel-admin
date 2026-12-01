@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { and, asc, eq } from "drizzle-orm"
 import { z } from "zod"
+import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
 import { reservation, space } from "@/db/schema"
@@ -24,7 +25,7 @@ const reservationInput = z.object({
   date: z.string().min(1), // "YYYY-MM-DD"
   startTime: z.string().regex(TIME_OF_DAY_RE),
   durationMinutes: z.coerce.number().int().min(15).max(360),
-  paymentStatus: z.enum(["paid", "partial", "unpaid"]),
+  paymentStatus: z.enum(PAYMENT_STATUSES),
 })
 
 // Reservation enriched with its court's display name/number for the UI.
