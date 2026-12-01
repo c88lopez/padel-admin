@@ -8,21 +8,22 @@ import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { DataTable } from "@/components/data-table"
-import { NewStockItemDrawer } from "@/components/new-stock-item-drawer"
+import { AddProductDrawer } from "@/components/add-product-drawer"
+import { EditProductDrawer } from "@/components/edit-product-drawer"
 import { RowActions } from "@/components/row-actions"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/app-settings"
 import { stockCategoryLabel } from "@/lib/inventory"
+import type { ClubProductRow } from "@/lib/inventory"
 import {
-  deleteStockItem,
-  listStockItems,
+  listClubProducts,
+  removeClubProduct,
   setStockLevel,
 } from "@/lib/inventory.functions"
 import { useCan } from "@/hooks/use-permissions"
-import type { StockItem } from "@/db/schema"
 
 export const Route = createFileRoute("/_authenticated/inventory/")({
-  loader: async () => ({ stockItems: await listStockItems() }),
+  loader: async () => ({ products: await listClubProducts() }),
   component: StockPage,
 })
 
@@ -30,7 +31,7 @@ function EditableStockCell({
   item,
   canManage,
 }: {
-  item: StockItem
+  item: ClubProductRow
   canManage: boolean
 }) {
   const router = useRouter()
@@ -109,18 +110,18 @@ function EditableStockCell({
   )
 }
 
-function StockActions({ item }: { item: StockItem }) {
+function StockActions({ item }: { item: ClubProductRow }) {
   const router = useRouter()
   const canManage = useCan("inventory:manage")
   const [editOpen, setEditOpen] = useState(false)
 
   async function handleDelete() {
     try {
-      await deleteStockItem({ data: { id: item.id } })
-      toast.success("Artículo eliminado", { description: item.name })
+      await removeClubProduct({ data: { id: item.id } })
+      toast.success("Producto quitado del club", { description: item.name })
       router.invalidate()
     } catch {
-      toast.error("No se pudo eliminar el artículo", {
+      toast.error("No se pudo quitar el producto", {
         description: "Inténtalo de nuevo.",
       })
     }
@@ -130,19 +131,38 @@ function StockActions({ item }: { item: StockItem }) {
 
   return (
     <>
-      <NewStockItemDrawer
+      <EditProductDrawer
         item={item}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
-      <RowActions onEdit={() => setEditOpen(true)} onDelete={handleDelete} />
+      <RowActions
+        onEdit={() => setEditOpen(true)}
+        onDelete={handleDelete}
+        deleteLabel="Quitar del club"
+      />
     </>
   )
 }
 
-function buildStockColumns(canManage: boolean): ColumnDef<StockItem>[] {
-  const columns: ColumnDef<StockItem>[] = [
+function PriceCell({ item }: { item: ClubProductRow }) {
+  if (item.effectivePrice == null)
+    return <span className="text-muted-foreground">Sin precio</span>
+  return (
+    <span>
+      {formatCurrency(item.effectivePrice)}
+      {item.price == null && (
+        <span className="ml-1.5 text-xs text-muted-foreground">
+          por defecto
+        </span>
+      )}
+    </span>
+  )
+}
+
+function buildStockColumns(canManage: boolean): ColumnDef<ClubProductRow>[] {
+  const columns: ColumnDef<ClubProductRow>[] = [
     {
       accessorKey: "name",
       header: "Producto",
@@ -160,9 +180,21 @@ function buildStockColumns(canManage: boolean): ColumnDef<StockItem>[] {
       ),
     },
     {
-      accessorKey: "price",
+      accessorKey: "effectivePrice",
       header: "Precio",
-      cell: ({ row }) => formatCurrency(row.getValue<number>("price")),
+      cell: ({ row }) => <PriceCell item={row.original} />,
+    },
+    {
+      accessorKey: "cost",
+      header: "Costo",
+      cell: ({ row }) => {
+        const cost = row.original.cost
+        return cost == null ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          formatCurrency(cost)
+        )
+      },
     },
     {
       accessorKey: "stock",
@@ -188,7 +220,7 @@ function buildStockColumns(canManage: boolean): ColumnDef<StockItem>[] {
 function StockPage() {
   const router = useRouter()
   const canManage = useCan("inventory:manage")
-  const { stockItems } = Route.useLoaderData()
+  const { products } = Route.useLoaderData()
   const stockColumns = useMemo(() => buildStockColumns(canManage), [canManage])
 
   return (
@@ -204,12 +236,12 @@ function StockPage() {
         }
         action={
           canManage && (
-            <NewStockItemDrawer
+            <AddProductDrawer
               onSaved={() => router.invalidate()}
               trigger={
                 <Button size="sm">
                   <IconPlus className="size-4" />
-                  {"Nuevo artículo"}
+                  {"Agregar producto"}
                 </Button>
               }
             />
@@ -219,7 +251,7 @@ function StockPage() {
 
       <DataTable
         columns={stockColumns}
-        data={stockItems}
+        data={products}
         searchPlaceholder="Buscar productos..."
         exportFileName="stock"
       />

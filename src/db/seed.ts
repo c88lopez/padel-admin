@@ -19,7 +19,8 @@ import {
   reservation,
   sale,
   saleItem,
-  stockItem,
+  clubProduct,
+  product,
   tournament,
   user,
 } from "@/db/schema"
@@ -225,19 +226,40 @@ async function seedReservationSchedule() {
 
 async function seedInventory() {
   const existing = await db
-    .select({ id: stockItem.id })
-    .from(stockItem)
+    .select({ id: clubProduct.id })
+    .from(clubProduct)
     .limit(1)
   if (existing.length > 0) {
     console.log("• Inventory already seeded, skipping.")
     return
   }
-  const inserted = await db
-    .insert(stockItem)
-    .values(stockSeeds.map((s) => ({ ...s, clubId: DEFAULT_CLUB_ID })))
+  const products = await db
+    .insert(product)
+    .values(
+      stockSeeds.map((s) => ({
+        organizationId: DEFAULT_ORGANIZATION_ID,
+        name: s.name,
+        category: s.category,
+        cost: s.cost,
+        price: s.price,
+      }))
+    )
     .returning()
-  const idByName = new Map(inserted.map((s) => [s.name, s.id]))
-  console.log(`✓ Seeded ${inserted.length} stock items`)
+  const productByName = new Map(products.map((p) => [p.name, p]))
+  const rows = await db
+    .insert(clubProduct)
+    .values(
+      stockSeeds.map((s) => ({
+        productId: productByName.get(s.name)!.id,
+        price: s.clubPrice ?? null,
+        stock: s.stock,
+        lowStockThreshold: s.lowStockThreshold,
+        clubId: DEFAULT_CLUB_ID,
+      }))
+    )
+    .returning()
+  const rowByProduct = new Map(rows.map((r) => [r.productId, r.id]))
+  console.log(`✓ Seeded ${rows.length} products`)
 
   for (const seed of saleSeeds) {
     const date = new Date(Date.now() - seed.daysAgo * 86_400_000)
@@ -248,14 +270,19 @@ async function seedInventory() {
       .values({ date, soldBy: "Club Admin", clubId: DEFAULT_CLUB_ID })
       .returning()
     await db.insert(saleItem).values(
-      seed.items.map((line) => ({
-        saleId: createdSale.id,
-        clubId: DEFAULT_CLUB_ID,
-        stockItemId: idByName.get(line.item) ?? null,
-        name: line.item,
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
-      }))
+      seed.items.map((line) => {
+        const seeded = productByName.get(line.item)
+        return {
+          saleId: createdSale.id,
+          clubId: DEFAULT_CLUB_ID,
+          clubProductId: seeded ? (rowByProduct.get(seeded.id) ?? null) : null,
+          productId: seeded?.id ?? null,
+          name: line.item,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          unitCost: seeded?.cost ?? null,
+        }
+      })
     )
   }
   console.log(`✓ Seeded ${saleSeeds.length} sales`)
@@ -452,12 +479,15 @@ async function seedOtherClubData(clubId: string) {
     durationMinutes: 60,
     clubId,
   })
+  // organization_id comes from the scope's default: Other Club's organization.
+  const [otherProduct] = await db
+    .insert(product)
+    .values({ name: "Bolas Otraorg", category: "Drinks", cost: 0.5, price: 1 })
+    .returning()
   const [item] = await db
-    .insert(stockItem)
+    .insert(clubProduct)
     .values({
-      name: "Bolas Otraorg",
-      category: "Drinks",
-      price: 1,
+      productId: otherProduct.id,
       stock: 10,
       lowStockThreshold: 2,
       clubId,
@@ -470,10 +500,12 @@ async function seedOtherClubData(clubId: string) {
   await db.insert(saleItem).values({
     saleId: otherSale.id,
     clubId,
-    stockItemId: item.id,
-    name: item.name,
+    clubProductId: item.id,
+    productId: otherProduct.id,
+    name: otherProduct.name,
     quantity: 2,
     unitPrice: 1,
+    unitCost: 0.5,
   })
   await db.insert(tournament).values({
     name: "Torneo Otraorg",

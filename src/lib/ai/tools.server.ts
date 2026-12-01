@@ -8,7 +8,6 @@ import {
   customerActivityProfile,
   player,
   reservation,
-  stockItem,
 } from "@/db/schema"
 import { can } from "@/lib/permissions"
 import {
@@ -23,6 +22,7 @@ import {
   levelsActivityId,
 } from "@/lib/players.server"
 import { AppError } from "@/lib/errors"
+import { bulkLoadClubProducts } from "@/lib/products.server"
 import { logger } from "@/lib/logger.server"
 
 // Context captured once per request in the chat route and closed over by the
@@ -267,7 +267,7 @@ export function buildAiTools(ctx: AiToolContext) {
 
     bulkLoadStockItems: tool({
       description:
-        "Bulk-create inventory stock items in the active club, e.g. from a CSV the user provides. Each item needs a name, category and price; stock and lowStockThreshold are optional.",
+        "Bulk-load products into the active club's inventory, e.g. from a CSV the user provides. Products come from the organization's shared catalog, matched by name (case-insensitive); unknown names are added to it with the row's price as their default price. For a product that already exists, a different price becomes this club's own price. The club's stock and lowStockThreshold are set to the row's values. Each item needs a name, category and price; stock and lowStockThreshold are optional.",
       inputSchema: z.object({
         items: z
           .array(
@@ -288,11 +288,12 @@ export function buildAiTools(ctx: AiToolContext) {
             if (!can(ctx.userRole, "inventory:manage")) {
               return { ok: false as const, error: "forbidden" }
             }
-            const inserted = await db
-              .insert(stockItem)
-              .values(items.map((i) => ({ ...i, clubId: ctx.clubId })))
-              .returning({ id: stockItem.id, name: stockItem.name })
-            return { ok: true as const, created: inserted.length }
+            const result = await bulkLoadClubProducts(
+              ctx.organizationId,
+              ctx.clubId,
+              items
+            )
+            return { ok: true as const, ...result }
           } catch (error) {
             return { ok: false as const, error: readableError(error) }
           }

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/drawer"
 import { cn } from "@/lib/utils"
 import { useAppSettings } from "@/lib/app-settings"
-import type { StockItem } from "@/db/schema"
+import type { ClubProductRow } from "@/lib/inventory"
 
 interface Notification {
   id: string
@@ -21,9 +21,9 @@ interface Notification {
 }
 
 export function NotificationsDrawer({
-  stockItems,
+  products,
 }: {
-  stockItems: StockItem[]
+  products: ClubProductRow[]
 }) {
   const { notifications: prefs } = useAppSettings()
 
@@ -31,7 +31,7 @@ export function NotificationsDrawer({
   // only shown when the in-app "Low stock" preference is on.
   const notifications = useMemo<Notification[]>(() => {
     if (!prefs.inApp.lowStock) return []
-    return stockItems
+    return products
       .filter((item) => item.stock <= item.lowStockThreshold)
       .sort((a, b) => a.stock - b.stock)
       .map((item) => ({
@@ -41,7 +41,7 @@ export function NotificationsDrawer({
         threshold: item.lowStockThreshold,
         tone: "warning",
       }))
-  }, [prefs.inApp.lowStock, stockItems])
+  }, [prefs.inApp.lowStock, products])
 
   const count = notifications.length
 

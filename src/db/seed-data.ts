@@ -1,4 +1,4 @@
-import type { NewCoach, NewStockItem, NewTournament } from "@/db/schema"
+import type { NewCoach, NewTournament } from "@/db/schema"
 import type { PlayerData } from "@/lib/players.server"
 
 // Initial player roster used to seed an empty database. Mirrors the data that
@@ -301,14 +301,27 @@ export const reservationSeeds: ReservationSeed[] = [
   },
 ]
 
-// Initial stock catalogue used to seed an empty database. Mirrors the data that
-// previously lived inline in the inventory mock.
+// Initial catalogue used to seed an empty database: each entry is a product
+// of the default organization (cost and default price) and the Default
+// Club's row for it. `clubPrice` is the club's override, on one product so
+// the override shows.
 // Thresholds vary by item: fast-moving drinks need a higher reorder point than
 // pricey rackets that sell a few units at a time.
-export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
+export interface StockSeed {
+  name: string
+  category: string
+  cost: number
+  price: number
+  clubPrice?: number
+  stock: number
+  lowStockThreshold: number
+}
+
+export const stockSeeds: StockSeed[] = [
   {
     name: "Water Bottle (500ml)",
     category: "Drinks",
+    cost: 0.6,
     price: 1.5,
     stock: 120,
     lowStockThreshold: 40,
@@ -316,13 +329,16 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Energy Drink",
     category: "Drinks",
-    price: 2.5,
+    cost: 1.2,
+    price: 2.2,
+    clubPrice: 2.5,
     stock: 48,
     lowStockThreshold: 24,
   },
   {
     name: "Sports Juice",
     category: "Drinks",
+    cost: 0.9,
     price: 2.0,
     stock: 60,
     lowStockThreshold: 24,
@@ -330,6 +346,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Isotonic Drink",
     category: "Drinks",
+    cost: 1.0,
     price: 2.2,
     stock: 35,
     lowStockThreshold: 24,
@@ -337,6 +354,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Padel Racket (Basic)",
     category: "Equipment",
+    cost: 28,
     price: 49.99,
     stock: 8,
     lowStockThreshold: 3,
@@ -344,6 +362,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Padel Racket (Pro)",
     category: "Equipment",
+    cost: 95,
     price: 149.99,
     stock: 4,
     lowStockThreshold: 2,
@@ -351,6 +370,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Ball Pack (3 units)",
     category: "Equipment",
+    cost: 3.8,
     price: 6.99,
     stock: 55,
     lowStockThreshold: 20,
@@ -358,6 +378,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Overgrip Tape",
     category: "Accessories",
+    cost: 1.5,
     price: 3.5,
     stock: 80,
     lowStockThreshold: 15,
@@ -365,6 +386,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Wristband",
     category: "Accessories",
+    cost: 1.8,
     price: 4.0,
     stock: 40,
     lowStockThreshold: 10,
@@ -372,6 +394,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Sports Towel",
     category: "Accessories",
+    cost: 4.2,
     price: 8.99,
     stock: 22,
     lowStockThreshold: 8,
@@ -379,6 +402,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Padel Bag",
     category: "Equipment",
+    cost: 19,
     price: 34.99,
     stock: 6,
     lowStockThreshold: 3,
@@ -386,6 +410,7 @@ export const stockSeeds: Omit<NewStockItem, "id" | "createdAt" | "clubId">[] = [
   {
     name: "Sports Socks",
     category: "Accessories",
+    cost: 2.5,
     price: 5.99,
     stock: 50,
     lowStockThreshold: 12,

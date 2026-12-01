@@ -26,7 +26,7 @@ import {
 import { NewSaleDrawer } from "@/components/new-sale-drawer"
 import { saleTotal } from "@/lib/sales"
 import { listSales } from "@/lib/sales.functions"
-import { listStockItems } from "@/lib/inventory.functions"
+import { listClubProducts } from "@/lib/inventory.functions"
 import { exportRecords } from "@/lib/export"
 import type { ExportFormat } from "@/lib/export"
 import { formatCurrency } from "@/lib/app-settings"
@@ -35,7 +35,7 @@ import { useCan } from "@/hooks/use-permissions"
 export const Route = createFileRoute("/_authenticated/inventory/sales-log")({
   loader: async () => ({
     sales: await listSales(),
-    stockItems: await listStockItems(),
+    products: await listClubProducts(),
   }),
   component: SalesLogPage,
 })
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/inventory/sales-log")({
 function SalesLogPage() {
   const router = useRouter()
   const canManage = useCan("inventory:manage")
-  const { sales: salesData, stockItems } = Route.useLoaderData()
+  const { sales: salesData, products } = Route.useLoaderData()
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set())
   const [filter, setFilter] = useState("")
 
@@ -84,7 +84,7 @@ function SalesLogPage() {
         action={
           canManage && (
             <NewSaleDrawer
-              stockItems={stockItems}
+              products={products}
               onSaved={() => router.invalidate()}
               trigger={
                 <Button size="sm">

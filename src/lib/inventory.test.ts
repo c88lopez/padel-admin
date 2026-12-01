@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   aggregateQuantities,
+  effectivePrice,
   findStockShortages,
-  importedStockItemValues,
   stockCategoryLabel,
 } from "./inventory"
 
@@ -15,8 +15,8 @@ describe("findStockShortages", () => {
   it("returns no shortages when stock is sufficient", () => {
     const result = findStockShortages(
       [
-        { stockItemId: "a", quantity: 5 },
-        { stockItemId: "b", quantity: 2 },
+        { clubProductId: "a", quantity: 5 },
+        { clubProductId: "b", quantity: 2 },
       ],
       levels
     )
@@ -25,7 +25,7 @@ describe("findStockShortages", () => {
 
   it("flags a line that exceeds available stock", () => {
     const result = findStockShortages(
-      [{ stockItemId: "b", quantity: 5 }],
+      [{ clubProductId: "b", quantity: 5 }],
       levels
     )
     expect(result).toEqual([
@@ -36,8 +36,8 @@ describe("findStockShortages", () => {
   it("aggregates quantities across multiple lines for the same product", () => {
     const result = findStockShortages(
       [
-        { stockItemId: "a", quantity: 6 },
-        { stockItemId: "a", quantity: 6 },
+        { clubProductId: "a", quantity: 6 },
+        { clubProductId: "a", quantity: 6 },
       ],
       levels
     )
@@ -48,7 +48,7 @@ describe("findStockShortages", () => {
 
   it("treats an unknown product as having zero stock", () => {
     const result = findStockShortages(
-      [{ stockItemId: "missing", quantity: 1 }],
+      [{ clubProductId: "missing", quantity: 1 }],
       levels
     )
     expect(result).toEqual([{ name: "missing", available: 0, requested: 1 }])
@@ -60,11 +60,11 @@ describe("aggregateQuantities", () => {
     expect(aggregateQuantities([]).size).toBe(0)
   })
 
-  it("sums quantities per stock item across duplicate lines", () => {
+  it("sums quantities per club product across duplicate lines", () => {
     const totals = aggregateQuantities([
-      { stockItemId: "a", quantity: 2 },
-      { stockItemId: "b", quantity: 5 },
-      { stockItemId: "a", quantity: 3 },
+      { clubProductId: "a", quantity: 2 },
+      { clubProductId: "b", quantity: 5 },
+      { clubProductId: "a", quantity: 3 },
     ])
     expect(totals.get("a")).toBe(5)
     expect(totals.get("b")).toBe(5)
@@ -83,22 +83,20 @@ describe("stockCategoryLabel", () => {
   })
 })
 
-describe("importedStockItemValues", () => {
-  it("copies the item's details but starts its stock at zero", () => {
-    expect(
-      importedStockItemValues({
-        id: "other-club-item",
-        name: "Grip",
-        category: "Accessories",
-        price: 4.5,
-        lowStockThreshold: 6,
-      })
-    ).toEqual({
-      name: "Grip",
-      category: "Accessories",
-      price: 4.5,
-      stock: 0,
-      lowStockThreshold: 6,
-    })
+describe("effectivePrice", () => {
+  it("uses the club's price when it has one", () => {
+    expect(effectivePrice(3, 2.5)).toBe(3)
+  })
+
+  it("falls back to the default price", () => {
+    expect(effectivePrice(null, 2.5)).toBe(2.5)
+  })
+
+  it("is null when neither is set", () => {
+    expect(effectivePrice(null, null)).toBeNull()
+  })
+
+  it("keeps a club price of zero instead of falling back", () => {
+    expect(effectivePrice(0, 2.5)).toBe(0)
   })
 })

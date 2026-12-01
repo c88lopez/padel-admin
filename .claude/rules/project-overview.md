@@ -71,6 +71,13 @@ Clubs offer one or more **activities** (padel and pilates; football and swim pla
 - Bookings keep the typed name and link `customer_id` only when it matches exactly one player (`findCustomerIdByName`).
 - New sport = new template. Add DB columns/tables only for genuinely new building blocks, as additive migrations.
 
+## Inventory
+
+- One product catalog per organization (`product`, organization-scoped): name, category, optional cost and default price. Each club's side is `club_product`: its own price override (null = the default), stock and threshold. Data access in `products.server.ts`; the effective price is `effectivePrice(clubPrice, defaultPrice)` (`src/lib/inventory.ts`), and a product with neither can't be sold.
+- Any role with `inventory:manage` edits a product's shared fields, which changes it for every club; only products the active club carries can be edited. Removing a product from a club keeps it in the catalog.
+- Every write that takes a `productId` reads it in the organization first (`requireOrganizationProduct`): foreign keys ignore RLS. New products are matched by trimmed, case-insensitive name and never duplicated.
+- Sales take only `{ clubProductId, quantity }`; `createSaleRecord` (`sales.server.ts`) locks the club's rows, resolves the price and snapshots name, price and cost on each line.
+
 ## Settings
 
 Settings live in the database; nothing is kept in the browser's localStorage.

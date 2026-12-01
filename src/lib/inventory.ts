@@ -11,6 +11,32 @@ export function stockCategoryLabel(category: string): string {
   return STOCK_CATEGORY_LABELS[category] ?? category
 }
 
+/**
+ * The price a club charges for a product: its own override, or else the
+ * catalog's default. Null means the product has no price and can't be sold.
+ */
+export function effectivePrice(
+  clubPrice: number | null,
+  defaultPrice: number | null
+): number | null {
+  return clubPrice ?? defaultPrice
+}
+
+/** A product as a club carries it: the catalog's fields plus the club's. */
+export interface ClubProductRow {
+  id: string
+  productId: string
+  name: string
+  category: string
+  cost: number | null
+  defaultPrice: number | null
+  /** The club's override; null means the default applies. */
+  price: number | null
+  effectivePrice: number | null
+  stock: number
+  lowStockThreshold: number
+}
+
 export interface StockLevel {
   id: string
   name: string
@@ -18,7 +44,7 @@ export interface StockLevel {
 }
 
 export interface SaleLine {
-  stockItemId: string
+  clubProductId: string
   quantity: number
 }
 
@@ -29,7 +55,7 @@ export interface StockShortage {
 }
 
 /**
- * Sums the requested quantity per stock item across line items, so duplicate
+ * Sums the requested quantity per club product across line items, so duplicate
  * lines for the same product are combined into a single total. Shared by
  * shortage detection and the stock-decrement step of a sale.
  */
@@ -37,8 +63,8 @@ export function aggregateQuantities(lines: SaleLine[]): Map<string, number> {
   const totals = new Map<string, number>()
   for (const line of lines) {
     totals.set(
-      line.stockItemId,
-      (totals.get(line.stockItemId) ?? 0) + line.quantity
+      line.clubProductId,
+      (totals.get(line.clubProductId) ?? 0) + line.quantity
     )
   }
   return totals
@@ -70,33 +96,4 @@ export function findStockShortages(
     }
   }
   return shortages
-}
-
-export interface ImportableStockItem {
-  id: string
-  name: string
-  category: string
-  price: number
-  lowStockThreshold: number
-}
-
-export interface ImportableClub {
-  id: string
-  name: string
-  items: ImportableStockItem[]
-}
-
-/**
- * The new-item form values for a copy of another club's item. Stock starts at
- * zero: it counts what this club physically holds, which the source club's
- * count says nothing about.
- */
-export function importedStockItemValues(item: ImportableStockItem) {
-  return {
-    name: item.name,
-    category: item.category,
-    price: item.price,
-    stock: 0,
-    lowStockThreshold: item.lowStockThreshold,
-  }
 }

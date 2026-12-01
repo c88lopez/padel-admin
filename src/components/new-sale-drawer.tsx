@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { useForm, useFieldArray } from "react-hook-form"
+import { useForm, useFieldArray, useWatch } from "react-hook-form"
 import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
 import { format } from "date-fns"
@@ -40,16 +40,15 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
-import { getCurrencySymbol } from "@/lib/app-settings"
+import { formatCurrency } from "@/lib/app-settings"
 import { createSale } from "@/lib/sales.functions"
 import { errorMessage } from "@/lib/errors"
-import type { StockItem } from "@/db/schema"
+import type { ClubProductRow } from "@/lib/inventory"
 
 function makeSchema() {
   const lineItemSchema = z.object({
-    stockItemId: z.string().min(1, "El artículo es obligatorio"),
+    clubProductId: z.string().min(1, "El artículo es obligatorio"),
     quantity: z.coerce.number().int().positive("Debe ser al menos 1"),
-    unitPrice: z.coerce.number().positive("El precio debe ser mayor que 0"),
   })
 
   return z.object({
@@ -61,17 +60,16 @@ function makeSchema() {
 type FormValues = z.infer<ReturnType<typeof makeSchema>>
 type FormInput = Omit<FormValues, "date"> & { date?: Date }
 
-const EMPTY_LINE = { stockItemId: "", quantity: 1, unitPrice: 0 }
+const EMPTY_LINE = { clubProductId: "", quantity: 1 }
 
 interface Props {
   trigger: React.ReactNode
-  stockItems: StockItem[]
+  products: ClubProductRow[]
   onSaved?: () => void
 }
 
-export function NewSaleDrawer({ trigger, stockItems, onSaved }: Props) {
+export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
   const [open, setOpen] = useState(false)
-  const currencySymbol = getCurrencySymbol()
 
   const { status, progress, run, reset, schedule } = useSubmitLifecycle()
   const schema = useMemo(() => makeSchema(), [])
@@ -85,6 +83,18 @@ export function NewSaleDrawer({ trigger, stockItems, onSaved }: Props) {
     control: form.control,
     name: "items",
   })
+  const lines = useWatch({ control: form.control, name: "items" })
+  const priceById = useMemo(
+    () => new Map(products.map((p) => [p.id, p.effectivePrice])),
+    [products]
+  )
+  const linePrice = (index: number) =>
+    priceById.get(lines.at(index)?.clubProductId ?? "") ?? null
+  const total = lines.reduce(
+    (sum, l) =>
+      sum + (priceById.get(l.clubProductId) ?? 0) * (Number(l.quantity) || 0),
+    0
+  )
 
   useEffect(() => {
     if (open) {
@@ -97,9 +107,8 @@ export function NewSaleDrawer({ trigger, stockItems, onSaved }: Props) {
     const payload = {
       date: format(values.date as Date, "yyyy-MM-dd"),
       items: values.items.map((i) => ({
-        stockItemId: i.stockItemId,
+        clubProductId: i.clubProductId,
         quantity: i.quantity,
-        unitPrice: i.unitPrice,
       })),
     }
     run({
@@ -212,24 +221,12 @@ export function NewSaleDrawer({ trigger, stockItems, onSaved }: Props) {
 
                   <FormField
                     control={form.control}
-                    name={`items.${index}.stockItemId`}
+                    name={`items.${index}.clubProductId`}
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>Producto</FormLabel>
                         <Select
-                          onValueChange={(value) => {
-                            field.onChange(value)
-                            // Pre-fill the unit price from the selected product.
-                            const product = stockItems.find(
-                              (s) => s.id === value
-                            )
-                            if (product) {
-                              form.setValue(
-                                `items.${index}.unitPrice`,
-                                product.price
-                              )
-                            }
-                          }}
+                          onValueChange={field.onChange}
                           value={field.value}
                         >
                           <FormControl>
@@ -238,9 +235,15 @@ export function NewSaleDrawer({ trigger, stockItems, onSaved }: Props) {
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            {stockItems.map((product) => (
-                              <SelectItem key={product.id} value={product.id}>
-                                {`${product.name} (${product.stock} en stock)`}
+                            {products.map((product) => (
+                              <SelectItem
+                                key={product.id}
+                                value={product.id}
+                                disabled={product.effectivePrice == null}
+                              >
+                                {product.effectivePrice == null
+                                  ? `${product.name} (sin precio)`
+                                  : `${product.name} (${product.stock} en stock)`}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -270,30 +273,29 @@ export function NewSaleDrawer({ trigger, stockItems, onSaved }: Props) {
                       )}
                     />
 
-                    <FormField
-                      control={form.control}
-                      name={`items.${index}.unitPrice`}
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>
-                            {`Precio unitario (${currencySymbol})`}
-                          </FormLabel>
-                          <FormControl>
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              placeholder="0.00"
-                              {...field}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                    <div className="flex flex-col gap-2">
+                      <span className="text-sm font-medium">
+                        Precio unitario
+                      </span>
+                      <span
+                        className="flex h-9 items-center text-sm"
+                        data-testid={`line-${index}-price`}
+                      >
+                        {linePrice(index) == null
+                          ? "—"
+                          : formatCurrency(linePrice(index)!)}
+                      </span>
+                    </div>
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div className="flex items-center justify-between border-t pt-3 text-sm">
+              <span className="font-medium">Total</span>
+              <span className="font-medium" data-testid="sale-total">
+                {formatCurrency(total)}
+              </span>
             </div>
 
             <DrawerFooter className="px-0 pt-4">

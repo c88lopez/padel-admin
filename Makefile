@@ -46,7 +46,7 @@ dev-reset: ## empty padel_admin_dev and reseed it clean (logins only); also the 
 run: export DATABASE_URL = $(LOCAL_DATABASE_URL)
 run: ## the dev server on http://default.localhost:3003 against padel_admin_dev, after applying pending migrations (needs make tunnel)
 	bun run db:migrate
-	bun run dev
+	bun run dev:listen-all
 
 test: test-integration ## unit tests, then the integration tests (needs make tunnel)
 

@@ -13,7 +13,8 @@ import {
   reservation,
   sale,
   saleItem,
-  stockItem,
+  clubProduct,
+  product,
   user,
 } from "@/db/schema"
 
@@ -43,7 +44,8 @@ async function main() {
     await db.delete(reservation)
     await db.delete(coachClass)
     await db.delete(player)
-    await db.delete(stockItem)
+    await db.delete(clubProduct)
+    await db.delete(product)
     await db.delete(coach)
     console.log("✓ Cleared players, reservations, inventory, sales, coaching")
 

@@ -28,7 +28,7 @@ function systemPrompt(opts: { clubName: string; today: string }): string {
     "- createPlayer: add a new player (requires user approval before it runs).",
     "Always use a tool to answer questions about club data; never claim you lack access without trying searchPlayers.",
     "- createReservation: book a court for a player (requires user approval before it runs).",
-    "- bulkLoadStockItems: create inventory items, e.g. from a CSV the user pastes (requires user approval before it runs).",
+    "- bulkLoadStockItems: load products into the club's inventory, e.g. from a CSV the user pastes. Products are shared by the organization's clubs and matched by name; the club gets its own stock (requires user approval before it runs).",
     "When the user pastes CSV for inventory, parse it into items and call bulkLoadStockItems.",
     "Be concise. After a search, summarize the result. If a write tool is denied, do not retry it.",
   ].join("\n")

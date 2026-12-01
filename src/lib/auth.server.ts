@@ -1,5 +1,5 @@
 import { getCookie, getRequest } from "@tanstack/react-start/server"
-import { setRequestClub } from "@/db/tenant"
+import { currentOrganizationId, setRequestClub } from "@/db/tenant"
 import { auth } from "@/lib/auth"
 import { chooseActiveClub } from "@/lib/active-club"
 import { listAccessibleClubIds } from "@/lib/club-members.server"
@@ -89,4 +89,18 @@ export async function requireClubId(permission: Permission): Promise<string> {
     )
   }
   return clubId
+}
+
+/**
+ * The request's organization, picked by its host
+ * (tenant-scope-middleware.ts). Throws outside one.
+ */
+export function requireOrganizationId(): string {
+  const id = currentOrganizationId()
+  if (!id)
+    throw new AppError(
+      "errors.organization.notFound",
+      "No se encontró la organización."
+    )
+  return id
 }
