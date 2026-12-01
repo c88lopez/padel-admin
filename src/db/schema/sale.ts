@@ -1,12 +1,6 @@
 import { utcNow } from "./timestamps"
-import {
-  pgTable,
-  text,
-  timestamp,
-  integer,
-  date,
-  doublePrecision,
-} from "drizzle-orm/pg-core"
+import { money } from "./money"
+import { pgTable, text, timestamp, integer, date } from "drizzle-orm/pg-core"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { clubProduct } from "./club-product"
@@ -55,8 +49,8 @@ export const saleItem = pgTable(
     // cost changes don't rewrite past sales.
     name: text("name").notNull(),
     quantity: integer("quantity").notNull(),
-    unitPrice: doublePrecision("unit_price").notNull(),
-    unitCost: doublePrecision("unit_cost"),
+    unitPrice: money("unit_price").notNull(),
+    unitCost: money("unit_cost"),
   },
   () => [clubIsolation()]
 )

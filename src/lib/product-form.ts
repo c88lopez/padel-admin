@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { MAX_MONEY } from "./money"
 
 // The product drawers' forms. Optional money fields are strings while
 // editing: "" means none (no cost, no default price, or the club using the
@@ -7,7 +8,7 @@ import { z } from "zod"
 export function isOptionalMoney(value: string): boolean {
   if (value.trim() === "") return true
   const n = Number(value)
-  return Number.isFinite(n) && n >= 0
+  return Number.isFinite(n) && n >= 0 && n <= MAX_MONEY
 }
 
 export function moneyValue(amount: number | null | undefined): string {
@@ -32,14 +33,14 @@ const requiredCount = (required: string, negative: string) =>
 export const productFieldsSchema = z.object({
   name: z.string().trim().min(1, "El nombre es obligatorio"),
   category: z.string().min(1, "La categoría es obligatoria"),
-  cost: optionalMoney("El costo debe ser un número igual o mayor que 0"),
+  cost: optionalMoney("El costo debe ser un número entre 0 y 99.999.999,99"),
   defaultPrice: optionalMoney(
-    "El precio por defecto debe ser un número igual o mayor que 0"
+    "El precio por defecto debe ser un número entre 0 y 99.999.999,99"
   ),
 })
 
 export const clubFieldsSchema = z.object({
-  price: optionalMoney("El precio debe ser un número igual o mayor que 0"),
+  price: optionalMoney("El precio debe ser un número entre 0 y 99.999.999,99"),
   stock: requiredCount(
     "El stock es obligatorio",
     "El stock no puede ser negativo"

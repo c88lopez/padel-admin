@@ -1,11 +1,6 @@
 import { utcNow } from "./timestamps"
-import {
-  pgTable,
-  text,
-  timestamp,
-  doublePrecision,
-  uniqueIndex,
-} from "drizzle-orm/pg-core"
+import { money } from "./money"
+import { pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 import { organizationId, organizationIsolation } from "./organization-isolation"
 
@@ -21,9 +16,9 @@ export const product = pgTable(
     name: text("name").notNull(),
     category: text("category").notNull(),
     // What the club's owner pays, for margins. Optional.
-    cost: doublePrecision("cost"),
+    cost: money("cost"),
     // The default price, used by clubs that don't set their own.
-    price: doublePrecision("price"),
+    price: money("price"),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at").default(utcNow).notNull(),
   },
