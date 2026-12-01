@@ -107,7 +107,7 @@ export function apiErrorResponse(error: unknown): Response {
     if (/not found/i.test(error.message)) {
       return Response.json({ error: error.message }, { status: 404 })
     }
-    if (/cannot be deleted/i.test(error.message)) {
+    if (/cannot be deleted|already exists/i.test(error.message)) {
       return Response.json({ error: error.message }, { status: 409 })
     }
   }

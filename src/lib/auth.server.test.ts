@@ -7,7 +7,9 @@ const mocks = vi.hoisted(() => ({
   getRequest: vi.fn(() => ({ headers: new Headers() })),
   getCookie: vi.fn<() => string | undefined>(() => undefined),
   getSession: vi.fn(),
-  listMemberClubIds: vi.fn<() => Promise<string[]>>(async () => ["club-a"]),
+  listAccessibleClubIds: vi.fn<
+    (user: { id: string; role?: string | null }) => Promise<string[]>
+  >(async () => ["club-a"]),
 }))
 
 vi.mock("@tanstack/react-start/server", () => ({
@@ -20,7 +22,7 @@ vi.mock("@/lib/auth", () => ({
 }))
 
 vi.mock("@/lib/club-members.server", () => ({
-  listMemberClubIds: mocks.listMemberClubIds,
+  listAccessibleClubIds: mocks.listAccessibleClubIds,
 }))
 
 const {
@@ -49,7 +51,7 @@ function makeSession(over: SessionUserOverrides = {}) {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.getCookie.mockReturnValue(undefined)
-  mocks.listMemberClubIds.mockResolvedValue(["club-a"])
+  mocks.listAccessibleClubIds.mockResolvedValue(["club-a"])
 })
 
 describe("requireSession", () => {
@@ -100,24 +102,26 @@ describe("resolveActiveClubId", () => {
   const owner = { id: "user-1", role: "Owner" }
 
   it("returns a club user's default club when no club is selected", async () => {
-    mocks.listMemberClubIds.mockResolvedValue(["club-a", "club-b"])
+    mocks.listAccessibleClubIds.mockResolvedValue(["club-a", "club-b"])
     await expect(resolveActiveClubId(owner)).resolves.toBe("club-a")
+    // The role decides which clubs are reachable.
+    expect(mocks.listAccessibleClubIds).toHaveBeenCalledWith(owner)
   })
 
   it("returns the selected club when the user belongs to it", async () => {
-    mocks.listMemberClubIds.mockResolvedValue(["club-a", "club-b"])
+    mocks.listAccessibleClubIds.mockResolvedValue(["club-a", "club-b"])
     mocks.getCookie.mockReturnValue("club-b")
     await expect(resolveActiveClubId(owner)).resolves.toBe("club-b")
   })
 
   it("ignores a selected club the user doesn't belong to", async () => {
-    mocks.listMemberClubIds.mockResolvedValue(["club-a"])
+    mocks.listAccessibleClubIds.mockResolvedValue(["club-a"])
     mocks.getCookie.mockReturnValue("club-x")
     await expect(resolveActiveClubId(owner)).resolves.toBe("club-a")
   })
 
   it("returns null for a club user without clubs", async () => {
-    mocks.listMemberClubIds.mockResolvedValue([])
+    mocks.listAccessibleClubIds.mockResolvedValue([])
     mocks.getCookie.mockReturnValue("club-a")
     await expect(resolveActiveClubId(owner)).resolves.toBeNull()
   })

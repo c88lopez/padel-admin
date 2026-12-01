@@ -8,6 +8,23 @@ export const SIGNED_OUT_STATE = { cookies: [], origins: [] }
 export const PLATFORM_API_KEY =
   process.env.PLATFORM_API_KEY ?? "e2e-platform-key-not-for-production"
 
+// The organization migration 0026 creates; the suite runs on its host.
+export const DEFAULT_ORGANIZATION_ID = "00000000-0000-0000-0000-00000000a001"
+
+// The platform API's clubs of the default organization.
+export const PLATFORM_CLUBS = `/api/platform/organizations/${DEFAULT_ORGANIZATION_ID}/clubs`
+
+// The origin of another organization's host (or, with no slug, the bare host)
+// on the e2e server, e.g. http://other.localhost:3100.
+export function organizationOrigin(
+  baseURL: string | undefined,
+  slug: string | null
+): string {
+  const url = new URL(baseURL ?? "")
+  const host = url.hostname.split(".").slice(1).join(".")
+  return `${url.protocol}//${slug ? `${slug}.` : ""}${host}:${url.port}`
+}
+
 // SSR serves interactive-looking HTML before React hydrates. Clicking a button
 // (e.g. "Sign in") before hydration triggers a native form submit instead of the
 // JS handler. Wait until React has attached to the DOM (it adds `__reactFiber$…`
@@ -31,12 +48,14 @@ export async function waitForHydration(page: Page): Promise<void> {
 
 // Signs in via the login form and waits for the dashboard. Retries the whole
 // flow because a cold Vite/SSR load can drop the first click (see auth.setup).
+// `origin` picks another organization's host (default: the suite's).
 export async function loginAs(
   page: Page,
   email: string,
-  password: string
+  password: string,
+  origin = ""
 ): Promise<void> {
-  await page.goto("/login")
+  await page.goto(`${origin}/login`)
   await expect(async () => {
     if (new URL(page.url()).pathname !== "/login") return // already signed in
     await waitForHydration(page)

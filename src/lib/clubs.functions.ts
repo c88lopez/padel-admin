@@ -1,37 +1,36 @@
 import { createServerFn } from "@tanstack/react-start"
 import { setCookie } from "@tanstack/react-start/server"
-import { and, asc, eq } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { club, clubMember } from "@/db/schema"
+import { club } from "@/db/schema"
 import {
   ACTIVE_CLUB_COOKIE,
   requirePermission,
   requireSession,
   resolveActiveClubId,
 } from "@/lib/auth.server"
-import { listMemberClubIds } from "@/lib/club-members.server"
+import {
+  listAccessibleClubIds,
+  listAccessibleClubs,
+} from "@/lib/club-members.server"
 import { AppError } from "@/lib/errors"
 import { listActivityRecords } from "@/lib/activities.server"
 import type { ActivitySummary } from "@/lib/activities/templates"
 
 // Clubs are created, renamed and deleted only through the hidden platform API
-// (src/routes/api/platform/clubs). These functions cover what a club's own
+// (src/routes/api/platform/organizations). These functions cover what a club's own
 // users do: pick which of their clubs to act in, and rename the active one.
 
-// Clubs available for assignment in the user drawer: the active clubs the
-// caller belongs to, since a manager can only hand out their own clubs
-// (users.functions enforces it).
+// Clubs available for assignment in the user drawer: every active club of the
+// organization. Only Owner and Admin manage users, and they reach all of them.
 export const listClubOptions = createServerFn({ method: "GET" }).handler(
   async () => {
-    const session = await requirePermission("users:manage")
+    await requirePermission("users:manage")
     return db
       .select({ id: club.id, name: club.name })
-      .from(clubMember)
-      .innerJoin(club, eq(club.id, clubMember.clubId))
-      .where(
-        and(eq(clubMember.userId, session.user.id), eq(club.status, "active"))
-      )
+      .from(club)
+      .where(eq(club.status, "active"))
       .orderBy(asc(club.name))
   }
 )
@@ -70,19 +69,16 @@ export interface ClubContext {
   activities: ActivitySummary[]
 }
 
-// Club context for the sidebar club switcher: the clubs the user is a member
-// of, so an Owner who belongs to several clubs can switch between them. The
+// Club context for the sidebar club switcher: the clubs the user reaches
+// (every active club for Owner and Admin, the assigned ones otherwise). The
 // active club is always one of them.
 export const getClubContext = createServerFn({ method: "GET" }).handler(
   async (): Promise<ClubContext> => {
     const session = await requireSession()
     const activeClubId = await resolveActiveClubId(session.user)
-    const clubs = await db
-      .select({ id: club.id, name: club.name, accent: club.accent })
-      .from(clubMember)
-      .innerJoin(club, eq(club.id, clubMember.clubId))
-      .where(eq(clubMember.userId, session.user.id))
-      .orderBy(asc(club.name))
+    const clubs = (await listAccessibleClubs(session.user)).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    )
     const activeClubName =
       clubs.find((c) => c.id === activeClubId)?.name ?? null
     const activities = activeClubId
@@ -99,7 +95,7 @@ export const getClubContext = createServerFn({ method: "GET" }).handler(
   }
 )
 
-// Selects which club to act as, among the clubs the user belongs to. Persists in
+// Selects which club to act as, among the clubs the user reaches. Persists in
 // an http-only cookie.
 export const setActiveClub = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
@@ -107,7 +103,7 @@ export const setActiveClub = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const session = await requireSession()
-    if (!(await listMemberClubIds(session.user.id)).includes(data.clubId)) {
+    if (!(await listAccessibleClubIds(session.user)).includes(data.clubId)) {
       throw new AppError("errors.club.noAccess", "No tienes acceso a ese club.")
     }
 

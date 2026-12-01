@@ -207,7 +207,7 @@ jobs:
       # An ordinary owner, not the superuser: see scripts/ci-db-owner.ts.
       DATABASE_URL: postgres://app:app@localhost:5432/test
       BETTER_AUTH_SECRET: e2e-secret-not-for-production
-      BETTER_AUTH_URL: http://localhost:3100
+      APP_BASE_URL: http://localhost:3100
     steps:
       - name: Checkout
         uses: actions/checkout@v5

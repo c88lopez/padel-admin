@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router"
 import {
   IconBell,
+  IconBuilding,
   IconBuildingStore,
   IconCalendarCog,
   IconLayoutGrid,
@@ -57,6 +58,12 @@ const navItems: {
     to: "/settings/users",
     labelKey: "Usuarios",
     icon: IconUsers,
+    permission: "users:manage",
+  },
+  {
+    to: "/settings/organization",
+    labelKey: "Organización",
+    icon: IconBuilding,
     permission: "users:manage",
   },
   { to: "/settings/ui", labelKey: "Interfaz", icon: IconPalette },

@@ -5,6 +5,7 @@ import { tanstackStartCookies } from "better-auth/tanstack-start"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import * as schema from "@/db/schema"
+import { organizationHostPattern, parseAppBaseUrl } from "@/lib/app-url"
 
 const ARCHIVED_MESSAGE =
   "Esta cuenta está archivada. Contacta con un administrador."
@@ -18,9 +19,22 @@ async function isArchived(where: ReturnType<typeof eq>): Promise<boolean> {
   return rows.length > 0 && rows[0].status === "archived"
 }
 
-// Server-side Better Auth instance. Reads BETTER_AUTH_SECRET and BETTER_AUTH_URL
-// from the environment. Sessions/accounts/users live in our Postgres via Drizzle.
+const appUrl = parseAppBaseUrl(process.env.APP_BASE_URL)
+
+// Server-side Better Auth instance. Reads BETTER_AUTH_SECRET from the
+// environment. Sessions/accounts/users live in our Postgres via Drizzle, in
+// the request's organization (tenant-scope-middleware.ts).
+//
+// Each organization has its own host, so the base URL comes from the request,
+// among the organization hosts of APP_BASE_URL. Cookies stay host-only (no
+// crossSubDomainCookies). Better Auth trusts every allowed host as an origin,
+// so another organization's pages pass its own CSRF check: the app's
+// csrfMiddleware (src/start.ts) checks for the exact origin instead.
 export const auth = betterAuth({
+  baseURL: {
+    allowedHosts: [organizationHostPattern(appUrl)],
+    protocol: appUrl.protocol,
+  },
   database: drizzleAdapter(db, {
     provider: "pg",
     schema,

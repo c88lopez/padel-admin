@@ -1,12 +1,16 @@
 # Requests for the users REST API (GET/POST /api/users, GET/PATCH/DELETE
 # /api/users/:id). Environments and hosts are set up as described at the top of
-# clubs.http. The key is ADMIN_API_KEY, set as "adminApiKey" in
+# clubs.http. The users API belongs to an organization, so it's called on the
+# organization's host ({{orgHost}}, e.g. default.localhost:3003) and only sees
+# that organization's users and clubs. The key is ADMIN_API_KEY, set as "adminApiKey" in
 # http-client.private.env.json: from .env for local, or for k8s:
 #   kubectl -n padel-admin get secret padel-admin-deps -o jsonpath='{.data.ADMIN_API_KEY}' | base64 -d
 #
 # A user's clubs are an ordered list: send "clubIds" and the response has
 # "clubs" ([{id, name}]). The first club is the user's default, the one they act
-# in after logging in. Every user needs at least one club.
+# in after logging in. Owners and Admins reach every club of the organization,
+# so they have none (their "clubIds" are ignored); every other user needs at
+# least one.
 # PATCH replaces the whole list; clubs the user already had keep their place
 # and new ones go last. PATCH can't change the password or the status.
 #
@@ -24,7 +28,7 @@
 # it at a throwaway user.
 
 ### List all users
-GET {{host}}/api/users
+GET {{orgHost}}/api/users
 Authorization: Bearer {{adminApiKey}}
 
 > {%
@@ -35,7 +39,7 @@ Authorization: Bearer {{adminApiKey}}
 %}
 
 ### Create a user (the email must be unique, so it's timestamped)
-POST {{host}}/api/users
+POST {{orgHost}}/api/users
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -59,7 +63,7 @@ Content-Type: application/json
 %}
 
 ### Create a user with a taken email (fails: no 409 mapping, so it's a 500)
-POST {{host}}/api/users
+POST {{orgHost}}/api/users
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -79,7 +83,7 @@ Content-Type: application/json
 %}
 
 ### Create a user without a club (fails with a 500: every user needs one)
-POST {{host}}/api/users
+POST {{orgHost}}/api/users
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -97,7 +101,7 @@ Content-Type: application/json
 %}
 
 ### Get one user
-GET {{host}}/api/users/{{userId}}
+GET {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 
 > {%
@@ -108,7 +112,7 @@ Authorization: Bearer {{adminApiKey}}
 %}
 
 ### Update a user's name and role (PATCH takes any subset of name, email, role, clubIds)
-PATCH {{host}}/api/users/{{userId}}
+PATCH {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -128,7 +132,7 @@ Content-Type: application/json
 %}
 
 ### Send the removed "clubId" field (400: the body is checked strictly)
-PATCH {{host}}/api/users/{{userId}}
+PATCH {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -143,7 +147,7 @@ Content-Type: application/json
 %}
 
 ### Change a user's email
-PATCH {{host}}/api/users/{{userId}}
+PATCH {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -161,7 +165,7 @@ Content-Type: application/json
 ### Read a user's clubs, to put in userClubIds
 # Adding a user to a club is a PATCH of their whole club list. This logs the
 # current one, to copy into "userClubIds" before adding the new club to it.
-GET {{host}}/api/users/{{userId}}
+GET {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 
 > {%
@@ -180,7 +184,7 @@ Authorization: Bearer {{adminApiKey}}
 < {%
     request.variables.set("clubIds", JSON.stringify([...new Set(JSON.parse(request.environment.get("userClubIds")))]));
 %}
-PATCH {{host}}/api/users/{{userId}}
+PATCH {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 Content-Type: application/json
 
@@ -198,7 +202,7 @@ Content-Type: application/json
 %}
 
 ### Delete a user
-DELETE {{host}}/api/users/{{userId}}
+DELETE {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 
 > {%
@@ -209,7 +213,7 @@ Authorization: Bearer {{adminApiKey}}
 %}
 
 ### Get the deleted user (404)
-GET {{host}}/api/users/{{userId}}
+GET {{orgHost}}/api/users/{{userId}}
 Authorization: Bearer {{adminApiKey}}
 
 > {%

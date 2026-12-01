@@ -30,6 +30,7 @@ import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedSettingsActivitiesRouteImport } from './routes/_authenticated/settings/activities'
 import { Route as AuthenticatedSettingsGeneralRouteImport } from './routes/_authenticated/settings/general'
 import { Route as AuthenticatedSettingsNotificationsRouteImport } from './routes/_authenticated/settings/notifications'
+import { Route as AuthenticatedSettingsOrganizationRouteImport } from './routes/_authenticated/settings/organization'
 import { Route as AuthenticatedSettingsReservationsRouteImport } from './routes/_authenticated/settings/reservations'
 import { Route as AuthenticatedSettingsSpacesRouteImport } from './routes/_authenticated/settings/spaces'
 import { Route as AuthenticatedSettingsUiRouteImport } from './routes/_authenticated/settings/ui'
@@ -37,10 +38,12 @@ import { Route as AuthenticatedSettingsUsersRouteImport } from './routes/_authen
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiUsersIndexRouteImport } from './routes/api/users/index'
 import { Route as ApiUsersIdRouteImport } from './routes/api/users/$id'
-import { Route as ApiPlatformClubsIndexRouteImport } from './routes/api/platform/clubs/index'
-import { Route as ApiPlatformClubsClubIdIndexRouteImport } from './routes/api/platform/clubs/$clubId/index'
-import { Route as ApiPlatformClubsClubIdActivitiesIndexRouteImport } from './routes/api/platform/clubs/$clubId/activities/index'
-import { Route as ApiPlatformClubsClubIdActivitiesTemplateKeyRouteImport } from './routes/api/platform/clubs/$clubId/activities/$templateKey'
+import { Route as ApiPlatformOrganizationsIndexRouteImport } from './routes/api/platform/organizations/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdIndexRouteImport } from './routes/api/platform/organizations/$organizationId/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/$clubId/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/$clubId/activities/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
 
 const AuthenticatedRoute = AuthenticatedRouteImport.update({
   id: '/_authenticated',
@@ -157,6 +160,12 @@ const AuthenticatedSettingsNotificationsRoute =
     path: '/notifications',
     getParentRoute: () => AuthenticatedSettingsRoute,
   } as any)
+const AuthenticatedSettingsOrganizationRoute =
+  AuthenticatedSettingsOrganizationRouteImport.update({
+    id: '/organization',
+    path: '/organization',
+    getParentRoute: () => AuthenticatedSettingsRoute,
+  } as any)
 const AuthenticatedSettingsReservationsRoute =
   AuthenticatedSettingsReservationsRouteImport.update({
     id: '/reservations',
@@ -195,29 +204,46 @@ const ApiUsersIdRoute = ApiUsersIdRouteImport.update({
   path: '/api/users/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPlatformClubsIndexRoute = ApiPlatformClubsIndexRouteImport.update({
-  id: '/api/platform/clubs/',
-  path: '/api/platform/clubs/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPlatformClubsClubIdIndexRoute =
-  ApiPlatformClubsClubIdIndexRouteImport.update({
-    id: '/api/platform/clubs/$clubId/',
-    path: '/api/platform/clubs/$clubId/',
+const ApiPlatformOrganizationsIndexRoute =
+  ApiPlatformOrganizationsIndexRouteImport.update({
+    id: '/api/platform/organizations/',
+    path: '/api/platform/organizations/',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiPlatformClubsClubIdActivitiesIndexRoute =
-  ApiPlatformClubsClubIdActivitiesIndexRouteImport.update({
-    id: '/api/platform/clubs/$clubId/activities/',
-    path: '/api/platform/clubs/$clubId/activities/',
+const ApiPlatformOrganizationsOrganizationIdIndexRoute =
+  ApiPlatformOrganizationsOrganizationIdIndexRouteImport.update({
+    id: '/api/platform/organizations/$organizationId/',
+    path: '/api/platform/organizations/$organizationId/',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiPlatformClubsClubIdActivitiesTemplateKeyRoute =
-  ApiPlatformClubsClubIdActivitiesTemplateKeyRouteImport.update({
-    id: '/api/platform/clubs/$clubId/activities/$templateKey',
-    path: '/api/platform/clubs/$clubId/activities/$templateKey',
+const ApiPlatformOrganizationsOrganizationIdClubsIndexRoute =
+  ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport.update({
+    id: '/api/platform/organizations/$organizationId/clubs/',
+    path: '/api/platform/organizations/$organizationId/clubs/',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute =
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRouteImport.update({
+    id: '/api/platform/organizations/$organizationId/clubs/$clubId/',
+    path: '/api/platform/organizations/$organizationId/clubs/$clubId/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute =
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRouteImport.update(
+    {
+      id: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/',
+      path: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/',
+      getParentRoute: () => rootRouteImport,
+    } as any,
+  )
+const ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute =
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRouteImport.update(
+    {
+      id: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey',
+      path: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey',
+      getParentRoute: () => rootRouteImport,
+    } as any,
+  )
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -237,6 +263,7 @@ export interface FileRoutesByFullPath {
   '/settings/activities': typeof AuthenticatedSettingsActivitiesRoute
   '/settings/general': typeof AuthenticatedSettingsGeneralRoute
   '/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/settings/reservations': typeof AuthenticatedSettingsReservationsRoute
   '/settings/spaces': typeof AuthenticatedSettingsSpacesRoute
   '/settings/ui': typeof AuthenticatedSettingsUiRoute
@@ -247,10 +274,12 @@ export interface FileRoutesByFullPath {
   '/inventory/': typeof AuthenticatedInventoryIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/api/users/': typeof ApiUsersIndexRoute
-  '/api/platform/clubs/': typeof ApiPlatformClubsIndexRoute
-  '/api/platform/clubs/$clubId/': typeof ApiPlatformClubsClubIdIndexRoute
-  '/api/platform/clubs/$clubId/activities/$templateKey': typeof ApiPlatformClubsClubIdActivitiesTemplateKeyRoute
-  '/api/platform/clubs/$clubId/activities/': typeof ApiPlatformClubsClubIdActivitiesIndexRoute
+  '/api/platform/organizations/': typeof ApiPlatformOrganizationsIndexRoute
+  '/api/platform/organizations/$organizationId/': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/activities/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -269,6 +298,7 @@ export interface FileRoutesByTo {
   '/settings/activities': typeof AuthenticatedSettingsActivitiesRoute
   '/settings/general': typeof AuthenticatedSettingsGeneralRoute
   '/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/settings/reservations': typeof AuthenticatedSettingsReservationsRoute
   '/settings/spaces': typeof AuthenticatedSettingsSpacesRoute
   '/settings/ui': typeof AuthenticatedSettingsUiRoute
@@ -279,10 +309,12 @@ export interface FileRoutesByTo {
   '/inventory': typeof AuthenticatedInventoryIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/api/users': typeof ApiUsersIndexRoute
-  '/api/platform/clubs': typeof ApiPlatformClubsIndexRoute
-  '/api/platform/clubs/$clubId': typeof ApiPlatformClubsClubIdIndexRoute
-  '/api/platform/clubs/$clubId/activities/$templateKey': typeof ApiPlatformClubsClubIdActivitiesTemplateKeyRoute
-  '/api/platform/clubs/$clubId/activities': typeof ApiPlatformClubsClubIdActivitiesIndexRoute
+  '/api/platform/organizations': typeof ApiPlatformOrganizationsIndexRoute
+  '/api/platform/organizations/$organizationId': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  '/api/platform/organizations/$organizationId/clubs': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/activities': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -304,6 +336,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/activities': typeof AuthenticatedSettingsActivitiesRoute
   '/_authenticated/settings/general': typeof AuthenticatedSettingsGeneralRoute
   '/_authenticated/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/_authenticated/settings/organization': typeof AuthenticatedSettingsOrganizationRoute
   '/_authenticated/settings/reservations': typeof AuthenticatedSettingsReservationsRoute
   '/_authenticated/settings/spaces': typeof AuthenticatedSettingsSpacesRoute
   '/_authenticated/settings/ui': typeof AuthenticatedSettingsUiRoute
@@ -314,10 +347,12 @@ export interface FileRoutesById {
   '/_authenticated/inventory/': typeof AuthenticatedInventoryIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/api/users/': typeof ApiUsersIndexRoute
-  '/api/platform/clubs/': typeof ApiPlatformClubsIndexRoute
-  '/api/platform/clubs/$clubId/': typeof ApiPlatformClubsClubIdIndexRoute
-  '/api/platform/clubs/$clubId/activities/$templateKey': typeof ApiPlatformClubsClubIdActivitiesTemplateKeyRoute
-  '/api/platform/clubs/$clubId/activities/': typeof ApiPlatformClubsClubIdActivitiesIndexRoute
+  '/api/platform/organizations/': typeof ApiPlatformOrganizationsIndexRoute
+  '/api/platform/organizations/$organizationId/': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
+  '/api/platform/organizations/$organizationId/clubs/$clubId/activities/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -339,6 +374,7 @@ export interface FileRouteTypes {
     | '/settings/activities'
     | '/settings/general'
     | '/settings/notifications'
+    | '/settings/organization'
     | '/settings/reservations'
     | '/settings/spaces'
     | '/settings/ui'
@@ -349,10 +385,12 @@ export interface FileRouteTypes {
     | '/inventory/'
     | '/settings/'
     | '/api/users/'
-    | '/api/platform/clubs/'
-    | '/api/platform/clubs/$clubId/'
-    | '/api/platform/clubs/$clubId/activities/$templateKey'
-    | '/api/platform/clubs/$clubId/activities/'
+    | '/api/platform/organizations/'
+    | '/api/platform/organizations/$organizationId/'
+    | '/api/platform/organizations/$organizationId/clubs/'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -371,6 +409,7 @@ export interface FileRouteTypes {
     | '/settings/activities'
     | '/settings/general'
     | '/settings/notifications'
+    | '/settings/organization'
     | '/settings/reservations'
     | '/settings/spaces'
     | '/settings/ui'
@@ -381,10 +420,12 @@ export interface FileRouteTypes {
     | '/inventory'
     | '/settings'
     | '/api/users'
-    | '/api/platform/clubs'
-    | '/api/platform/clubs/$clubId'
-    | '/api/platform/clubs/$clubId/activities/$templateKey'
-    | '/api/platform/clubs/$clubId/activities'
+    | '/api/platform/organizations'
+    | '/api/platform/organizations/$organizationId'
+    | '/api/platform/organizations/$organizationId/clubs'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/activities'
   id:
     | '__root__'
     | '/_authenticated'
@@ -405,6 +446,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/activities'
     | '/_authenticated/settings/general'
     | '/_authenticated/settings/notifications'
+    | '/_authenticated/settings/organization'
     | '/_authenticated/settings/reservations'
     | '/_authenticated/settings/spaces'
     | '/_authenticated/settings/ui'
@@ -415,10 +457,12 @@ export interface FileRouteTypes {
     | '/_authenticated/inventory/'
     | '/_authenticated/settings/'
     | '/api/users/'
-    | '/api/platform/clubs/'
-    | '/api/platform/clubs/$clubId/'
-    | '/api/platform/clubs/$clubId/activities/$templateKey'
-    | '/api/platform/clubs/$clubId/activities/'
+    | '/api/platform/organizations/'
+    | '/api/platform/organizations/$organizationId/'
+    | '/api/platform/organizations/$organizationId/clubs/'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
+    | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -432,10 +476,12 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiUsersIdRoute: typeof ApiUsersIdRoute
   ApiUsersIndexRoute: typeof ApiUsersIndexRoute
-  ApiPlatformClubsIndexRoute: typeof ApiPlatformClubsIndexRoute
-  ApiPlatformClubsClubIdIndexRoute: typeof ApiPlatformClubsClubIdIndexRoute
-  ApiPlatformClubsClubIdActivitiesTemplateKeyRoute: typeof ApiPlatformClubsClubIdActivitiesTemplateKeyRoute
-  ApiPlatformClubsClubIdActivitiesIndexRoute: typeof ApiPlatformClubsClubIdActivitiesIndexRoute
+  ApiPlatformOrganizationsIndexRoute: typeof ApiPlatformOrganizationsIndexRoute
+  ApiPlatformOrganizationsOrganizationIdIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  ApiPlatformOrganizationsOrganizationIdClubsIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -587,6 +633,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsNotificationsRouteImport
       parentRoute: typeof AuthenticatedSettingsRoute
     }
+    '/_authenticated/settings/organization': {
+      id: '/_authenticated/settings/organization'
+      path: '/organization'
+      fullPath: '/settings/organization'
+      preLoaderRoute: typeof AuthenticatedSettingsOrganizationRouteImport
+      parentRoute: typeof AuthenticatedSettingsRoute
+    }
     '/_authenticated/settings/reservations': {
       id: '/_authenticated/settings/reservations'
       path: '/reservations'
@@ -636,32 +689,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiUsersIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/platform/clubs/': {
-      id: '/api/platform/clubs/'
-      path: '/api/platform/clubs'
-      fullPath: '/api/platform/clubs/'
-      preLoaderRoute: typeof ApiPlatformClubsIndexRouteImport
+    '/api/platform/organizations/': {
+      id: '/api/platform/organizations/'
+      path: '/api/platform/organizations'
+      fullPath: '/api/platform/organizations/'
+      preLoaderRoute: typeof ApiPlatformOrganizationsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/platform/clubs/$clubId/': {
-      id: '/api/platform/clubs/$clubId/'
-      path: '/api/platform/clubs/$clubId'
-      fullPath: '/api/platform/clubs/$clubId/'
-      preLoaderRoute: typeof ApiPlatformClubsClubIdIndexRouteImport
+    '/api/platform/organizations/$organizationId/': {
+      id: '/api/platform/organizations/$organizationId/'
+      path: '/api/platform/organizations/$organizationId'
+      fullPath: '/api/platform/organizations/$organizationId/'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/platform/clubs/$clubId/activities/': {
-      id: '/api/platform/clubs/$clubId/activities/'
-      path: '/api/platform/clubs/$clubId/activities'
-      fullPath: '/api/platform/clubs/$clubId/activities/'
-      preLoaderRoute: typeof ApiPlatformClubsClubIdActivitiesIndexRouteImport
+    '/api/platform/organizations/$organizationId/clubs/': {
+      id: '/api/platform/organizations/$organizationId/clubs/'
+      path: '/api/platform/organizations/$organizationId/clubs'
+      fullPath: '/api/platform/organizations/$organizationId/clubs/'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/platform/clubs/$clubId/activities/$templateKey': {
-      id: '/api/platform/clubs/$clubId/activities/$templateKey'
-      path: '/api/platform/clubs/$clubId/activities/$templateKey'
-      fullPath: '/api/platform/clubs/$clubId/activities/$templateKey'
-      preLoaderRoute: typeof ApiPlatformClubsClubIdActivitiesTemplateKeyRouteImport
+    '/api/platform/organizations/$organizationId/clubs/$clubId/': {
+      id: '/api/platform/organizations/$organizationId/clubs/$clubId/'
+      path: '/api/platform/organizations/$organizationId/clubs/$clubId'
+      fullPath: '/api/platform/organizations/$organizationId/clubs/$clubId/'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/platform/organizations/$organizationId/clubs/$clubId/activities/': {
+      id: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/'
+      path: '/api/platform/organizations/$organizationId/clubs/$clubId/activities'
+      fullPath: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': {
+      id: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
+      path: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
+      fullPath: '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -671,6 +738,7 @@ interface AuthenticatedSettingsRouteChildren {
   AuthenticatedSettingsActivitiesRoute: typeof AuthenticatedSettingsActivitiesRoute
   AuthenticatedSettingsGeneralRoute: typeof AuthenticatedSettingsGeneralRoute
   AuthenticatedSettingsNotificationsRoute: typeof AuthenticatedSettingsNotificationsRoute
+  AuthenticatedSettingsOrganizationRoute: typeof AuthenticatedSettingsOrganizationRoute
   AuthenticatedSettingsReservationsRoute: typeof AuthenticatedSettingsReservationsRoute
   AuthenticatedSettingsSpacesRoute: typeof AuthenticatedSettingsSpacesRoute
   AuthenticatedSettingsUiRoute: typeof AuthenticatedSettingsUiRoute
@@ -683,6 +751,8 @@ const AuthenticatedSettingsRouteChildren: AuthenticatedSettingsRouteChildren = {
   AuthenticatedSettingsGeneralRoute: AuthenticatedSettingsGeneralRoute,
   AuthenticatedSettingsNotificationsRoute:
     AuthenticatedSettingsNotificationsRoute,
+  AuthenticatedSettingsOrganizationRoute:
+    AuthenticatedSettingsOrganizationRoute,
   AuthenticatedSettingsReservationsRoute:
     AuthenticatedSettingsReservationsRoute,
   AuthenticatedSettingsSpacesRoute: AuthenticatedSettingsSpacesRoute,
@@ -737,12 +807,17 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiUsersIdRoute: ApiUsersIdRoute,
   ApiUsersIndexRoute: ApiUsersIndexRoute,
-  ApiPlatformClubsIndexRoute: ApiPlatformClubsIndexRoute,
-  ApiPlatformClubsClubIdIndexRoute: ApiPlatformClubsClubIdIndexRoute,
-  ApiPlatformClubsClubIdActivitiesTemplateKeyRoute:
-    ApiPlatformClubsClubIdActivitiesTemplateKeyRoute,
-  ApiPlatformClubsClubIdActivitiesIndexRoute:
-    ApiPlatformClubsClubIdActivitiesIndexRoute,
+  ApiPlatformOrganizationsIndexRoute: ApiPlatformOrganizationsIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdIndexRoute:
+    ApiPlatformOrganizationsOrganizationIdIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdClubsIndexRoute:
+    ApiPlatformOrganizationsOrganizationIdClubsIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute:
+    ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute:
+    ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute,
+  ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute:
+    ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

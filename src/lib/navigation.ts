@@ -4,6 +4,7 @@
 
 import {
   IconBell,
+  IconBuilding,
   IconBox,
   IconBuildingStore,
   IconCalendar,
@@ -176,6 +177,13 @@ export const NAV_ENTRIES: NavEntry[] = [
     commandGroup: "Configuración",
     commandLabel: "Usuarios",
     keywords: "roles security password usuarios",
+  },
+  {
+    to: "/settings/organization",
+    icon: IconBuilding,
+    commandGroup: "Configuración",
+    commandLabel: "Organización",
+    keywords: "organization company name organización empresa nombre",
   },
   {
     to: "/settings/ui",

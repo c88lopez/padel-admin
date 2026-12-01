@@ -155,6 +155,11 @@ describe("apiErrorResponse", () => {
     await expect(conflict.json()).resolves.toEqual({
       error: "Reservation cannot be deleted",
     })
+
+    const duplicate = apiErrorResponse(
+      new Error("An organization with this slug already exists.")
+    )
+    expect(duplicate.status).toBe(409)
   })
 
   it("falls back to a generic 500 for unknown errors and logs them", async () => {

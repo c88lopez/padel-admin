@@ -36,6 +36,15 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   "Front Desk": ["players:manage", "reservations:manage", "inventory:manage"],
 }
 
+// Roles that reach every active club of their organization. The other roles
+// reach the clubs they're assigned to (club_member).
+const EVERY_CLUB_ROLES: readonly string[] = ["Owner", "Admin"]
+
+/** True when the role reaches every club of its organization. */
+export function reachesEveryClub(role: string | null | undefined): boolean {
+  return !!role && EVERY_CLUB_ROLES.includes(role)
+}
+
 /** True when the given role is allowed to perform the action. */
 export function can(
   role: string | null | undefined,

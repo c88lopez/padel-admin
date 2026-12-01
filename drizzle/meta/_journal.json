@@ -183,6 +183,20 @@
       "when": 1795993544448,
       "tag": "0025_settings_in_db",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796076442749,
+      "tag": "0026_organizations",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796093032004,
+      "tag": "0027_club_policy_organization",
+      "breakpoints": true
     }
   ]
 }

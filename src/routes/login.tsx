@@ -12,11 +12,17 @@ import {
 } from "@/components/ui/card"
 import { authClient } from "@/lib/auth-client"
 import { applyUiSettings, DEFAULT_UI_SETTINGS } from "@/lib/ui-settings"
+import { getOrganizationName } from "@/lib/organizations.functions"
 
-export const Route = createFileRoute("/login")({ component: LoginPage })
+// The host has already picked the organization; the page only names it.
+export const Route = createFileRoute("/login")({
+  loader: () => getOrganizationName(),
+  component: LoginPage,
+})
 
 function LoginPage() {
   const router = useRouter()
+  const organizationName = Route.useLoaderData()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
@@ -54,7 +60,11 @@ function LoginPage() {
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
           <CardTitle className="text-xl">Bienvenido de nuevo</CardTitle>
-          <CardDescription>Inicia sesión en tu cuenta</CardDescription>
+          <CardDescription>
+            {organizationName
+              ? `Inicia sesión en ${organizationName}`
+              : "Inicia sesión en tu cuenta"}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">

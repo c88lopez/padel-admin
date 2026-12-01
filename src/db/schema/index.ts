@@ -1,6 +1,7 @@
 // The Drizzle schema, one module per entity. Import tables from "@/db/schema",
-// not from the individual files. clubIsolation stays out of this barrel so
+// not from the individual files. clubIsolation and organizationIsolation stay out of this barrel so
 // `import * as schema` (src/db/index.ts) only sees tables.
+export * from "./organization"
 export * from "./club"
 export * from "./auth"
 export * from "./club-member"

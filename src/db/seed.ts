@@ -2,7 +2,11 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { eq } from "drizzle-orm"
 import { db } from "@/db"
-import { bypassRlsForProcess } from "@/db/tenant"
+import {
+  bypassRlsForProcess,
+  withClubScope,
+  withOrganizationScope,
+} from "@/db/tenant"
 import * as schema from "@/db/schema"
 import {
   club,
@@ -29,6 +33,13 @@ import { activityProvides } from "@/lib/activities/templates"
 import { createClassSeriesRecord } from "@/lib/class-series.server"
 import type { ClassSeriesInput } from "@/lib/class-series.server"
 import { appErrorPayload } from "@/lib/errors"
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations"
+import {
+  createOrganizationRecord,
+  findActiveOrganizationBySlug,
+} from "@/lib/organizations.server"
+import { createClubRecord } from "@/lib/clubs.server"
+import { reachesEveryClub } from "@/lib/permissions"
 import { isoWeekday } from "@/lib/recurrence"
 import { createPlayerRecord } from "@/lib/players.server"
 import { seedDefaultReservationSettings } from "@/lib/reservation-settings.server"
@@ -42,8 +53,9 @@ import {
   tournamentSeeds,
 } from "@/db/seed-data"
 
-// Seeding writes to several clubs, so it sees past row-level security.
-bypassRlsForProcess()
+// Seeding writes to several clubs, so it sees past row-level security. Its
+// clubs and logins go in the default organization (migration 0026).
+bypassRlsForProcess(DEFAULT_ORGANIZATION_ID)
 
 // Standalone seed: creates an initial admin user through Better Auth so the
 // password is hashed the same way as a real sign-up. Uses a cookie-less auth
@@ -98,16 +110,15 @@ async function seedAdmin() {
       throw err
     }
   }
-  // Ensure the admin always has the Owner role in the Default Club (idempotent).
+  // Ensure the admin is always an Owner (idempotent). Owners reach every club
+  // of the organization, so they need no memberships.
   await db.update(user).set({ role: "Owner" }).where(eq(user.email, email))
-  await ensureMembership(email, DEFAULT_CLUB_ID)
 }
 
-// Demo only: North Branch, a second tenant for multi-club demos and switcher
-// tests, with the admin a member so they can switch between the two clubs.
+// Demo only: North Branch, a second club for multi-club demos and switcher
+// tests. The Owner reaches it without a membership.
 async function seedNorthBranch() {
   await ensureClub(NORTH_CLUB_ID, "North Branch", "north")
-  await ensureMembership(email, NORTH_CLUB_ID)
 }
 
 // Adds the user to a club (their default club when it's their first).
@@ -149,7 +160,8 @@ async function ensureUser(opts: {
       status: opts.status ?? "active",
     })
     .where(eq(user.email, opts.email))
-  await ensureMembership(opts.email, opts.clubId ?? DEFAULT_CLUB_ID)
+  if (!reachesEveryClub(opts.role))
+    await ensureMembership(opts.email, opts.clubId ?? DEFAULT_CLUB_ID)
   return true
 }
 
@@ -374,12 +386,111 @@ async function seedTournaments() {
   console.log(`✓ Seeded ${tournamentSeeds.length} tournaments`)
 }
 
+// Demo only: a second organization (other.<host>) with one club, provisioned
+// the way the platform API does it. Its Owner has the default Owner's email
+// with another password, so e2e covers isolation and the same email in two
+// organizations.
+async function seedOtherOrganization() {
+  if (await findActiveOrganizationBySlug("other")) {
+    console.log("• Organization other already exists, skipping.")
+    return
+  }
+  const { organization: created } = await createOrganizationRecord({
+    slug: "other",
+    name: "Otra organización",
+    owner: { name: "Otra Admin", email, password: "other1234" },
+  })
+  const otherClub = await withOrganizationScope(created.id, () =>
+    createClubRecord({ name: "Other Club", status: "active" })
+  )
+  await withClubScope(otherClub.id, () => seedOtherClubData(otherClub.id))
+  console.log(`✓ Seeded organization other: ${email} / other1234`)
+}
+
+// One row of each kind in Other Club, every name with "Otraorg" in it, so e2e
+// can check none of it shows up in the default organization (and that the
+// pages do list it in its own).
+async function seedOtherClubData(clubId: string) {
+  const day = (offsetDays: number) =>
+    new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10)
+  const courts = await courtIdByNumber(clubId)
+  const court = courts.get(1)
+  const padel = await primaryActivityFor(clubId, "sessions")
+  if (!court || !padel) throw new Error("Other Club has no padel court.")
+
+  await createPlayerRecord(clubId, {
+    fullName: "Olga Otraorg",
+    email: "olga@otraorg.test",
+    phone: "",
+    age: 30,
+    gender: "Female",
+    category: "C6",
+  })
+  await db.insert(reservation).values({
+    player: "Olga Otraorg",
+    bookedBy: "Otra Admin",
+    spaceId: court,
+    date: day(0),
+    startTime: "11:00",
+    durationMinutes: 60,
+    paymentStatus: "paid",
+    clubId,
+  })
+  const [otherCoach] = await db
+    .insert(coach)
+    .values({ name: "Oscar Otraorg", phone: "", clubId })
+    .returning()
+  await db
+    .insert(coachActivity)
+    .values({ coachId: otherCoach.id, activityId: padel.id, clubId })
+  await db.insert(coachClass).values({
+    coachId: otherCoach.id,
+    spaceId: court,
+    activityId: padel.id,
+    date: day(1),
+    startTime: "10:00",
+    durationMinutes: 60,
+    clubId,
+  })
+  const [item] = await db
+    .insert(stockItem)
+    .values({
+      name: "Bolas Otraorg",
+      category: "Drinks",
+      price: 1,
+      stock: 10,
+      lowStockThreshold: 2,
+      clubId,
+    })
+    .returning()
+  const [otherSale] = await db
+    .insert(sale)
+    .values({ date: day(-1), soldBy: "Otra Admin", clubId })
+    .returning()
+  await db.insert(saleItem).values({
+    saleId: otherSale.id,
+    clubId,
+    stockItemId: item.id,
+    name: item.name,
+    quantity: 2,
+    unitPrice: 1,
+  })
+  await db.insert(tournament).values({
+    name: "Torneo Otraorg",
+    date: day(10),
+    category: "C5",
+    format: "elimination",
+    maxTeams: 8,
+    clubId,
+  })
+}
+
 // The default `db:seed` only bootstraps what the app needs to start in a clean
 // state: the Default Club (with its default courts and settings) and its Owner
 // login. No business data.
 //
 // `--demo` (i.e. `bun run db:seed:demo`, used by the E2E suite) adds a second
-// club, team users and sample players/reservations/inventory/coaching.
+// club, a second organization, team users and sample players/reservations/inventory/coaching.
 const includeDemo = process.argv.includes("--demo")
 
 async function main() {
@@ -396,6 +507,7 @@ async function main() {
       await seedInventory()
       await seedCoaching()
       await seedTournaments()
+      await seedOtherOrganization()
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

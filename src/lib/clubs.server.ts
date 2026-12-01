@@ -11,7 +11,9 @@ import { seedDefaultReservationSettings } from "@/lib/reservation-settings.serve
 // Pure data-access helpers for clubs (no auth). Kept in a server-only module so
 // the Postgres driver (`pg`) never leaks into the client bundle. Club
 // provisioning is only reachable through the hidden platform API
-// (src/routes/api/platform/clubs, PLATFORM_API_KEY).
+// (src/routes/api/platform/organizations/$organizationId/clubs,
+// PLATFORM_API_KEY), in the organization it names: these run in the
+// current scope, so they only see that organization's clubs.
 
 // Slug reserved for the Default Club created by migration 0004. It must always
 // exist (it owns the originally-migrated data), so it cannot be deleted.

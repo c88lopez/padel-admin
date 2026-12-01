@@ -18,7 +18,7 @@ The app is currently a functional admin prototype with real Postgres persistence
 
 It runs in the home Kubernetes cluster (the `vandelay-labs` workspace), deployed like the other services there:
 
-- **App**: http://homelab.home.arpa:30084 (LAN only). `make admin-password` prints the Owner's login.
+- **App**: http://default.homelab.home.arpa:30084 (LAN only). Each organization is served on its own subdomain, `<slug>.homelab.home.arpa:30084`; the bare host answers 404. Add each one you use to `/etc/hosts`, next to the `homelab.home.arpa` line. `make admin-password` prints the default organization's Owner login.
 - **Deploys**: every merge to `main` that changes code is released by CI (`v0.x.y`, image `ghcr.io/c88lopez/padel-admin`). Argo CD Image Updater commits the tag to `k8s/kustomization.yaml`, and Argo CD rolls it out, running pending migrations first (`k8s/jobs/migrate.yaml`). Merge with the `release:minor` label for a minor version.
 - **Database**: `padel_admin` on the cluster's shared Postgres (platform repo, `manifests/data/postgres.yaml`), through PgBouncer.
 - **Secrets**: `make secrets` creates `padel-admin-deps` (database URLs, Better Auth and API secrets, the AI Gateway key from `.env`). Generated values are kept on re-runs.
@@ -35,7 +35,7 @@ cp .env.example .env   # add AI_GATEWAY_API_KEY for the assistant
 make dev-setup         # once: the dev, test and e2e databases
 make -C .. tunnel      # the workspace's tunnel, in its own terminal: Postgres on localhost:5432
 make dev-reset         # once (and whenever you want a clean slate): padel_admin_dev with just the logins
-make run               # dev server on http://localhost:3003, on padel_admin_dev
+make run               # dev server on http://default.localhost:3003, on padel_admin_dev
 ```
 
 Development connects as `padel_admin_dev`, a database user that owns only `padel_admin_dev`, `padel_admin_test` and `padel_admin_e2e`, and that Postgres refuses on every other database. Local work never touches the deployed app's data, and your machine never holds its database password.
@@ -58,7 +58,7 @@ The seed (`bun run db:seed`) only bootstraps a clean app: the Default Club (with
 
 - **Club owner**: `admin@club.test` / `admin1234`
 
-The E2E runs use the demo seed (`bun run db:seed:demo`) instead, which adds a second club (North Branch), team members and sample data as test fixtures.
+The E2E runs use the demo seed (`bun run db:seed:demo`) instead, which adds a second club (North Branch), team members and sample data as test fixtures, plus a second organization on `other.localhost` (Other Club, with one row of each kind named `… Otraorg`; the same Owner email with the password `other1234`). `e2e/organizations.spec.ts` uses them to check that neither organization ever shows the other's data. Playwright runs on `http://default.localhost:3100`.
 
 You can override seed credentials with `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, and `SEED_ADMIN_NAME`.
 
@@ -66,7 +66,12 @@ You can override seed credentials with `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`
 
 Most app data is scoped to a club. Each club user belongs to one or more clubs and starts in the first one (their default club), switching to the others from the sidebar. No user reaches beyond their clubs: Owners and Admins only add users to clubs they belong to themselves.
 
-Clubs are created, renamed and deleted only by the app's owners, through the hidden platform API (`GET/POST /api/platform/clubs`, `GET/PATCH/DELETE /api/platform/clubs/:clubId`, `Bearer PLATFORM_API_KEY`, 404 without it). Creating a club also gives it its default activity, spaces and reservation settings. Deleting one removes all of its data, and answers 409 while a member belongs to no other club. Requests are in `httpRequests/api/clubs.http`.
+Organizations and their clubs are created, renamed and deleted only by the app's owners, through the hidden platform API (`Bearer PLATFORM_API_KEY`, 404 without it), on the bare host:
+
+- `GET/POST /api/platform/organizations`, `GET/PATCH /api/platform/organizations/:organizationId`: creating an organization also creates its first Owner (`{ slug, name, owner: { name, email, password } }`). It's then used at `http://<slug>.<host>`.
+- `GET/POST /api/platform/organizations/:organizationId/clubs`, `GET/PATCH/DELETE …/clubs/:clubId`: creating a club also gives it its default activity, spaces and reservation settings. Deleting one removes all of its data, and answers 409 while a member belongs to no other club.
+
+Requests are in `httpRequests/platform/organizations.http` and `httpRequests/api/clubs.http`.
 
 Core tables include:
 

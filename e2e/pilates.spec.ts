@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test"
 import {
   PLATFORM_API_KEY,
+  PLATFORM_CLUBS,
   openDrawer,
   selectOption,
   waitForHydration,
@@ -12,7 +13,7 @@ const NORTH_CLUB_ID = "00000000-0000-0000-0000-000000000002"
 
 test.beforeEach(async ({ page, request, baseURL }) => {
   const res = await request.put(
-    `/api/platform/clubs/${NORTH_CLUB_ID}/activities/pilates`,
+    `${PLATFORM_CLUBS}/${NORTH_CLUB_ID}/activities/pilates`,
     {
       headers: { authorization: `Bearer ${PLATFORM_API_KEY}` },
       data: { active: true },

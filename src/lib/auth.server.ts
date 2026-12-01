@@ -2,13 +2,13 @@ import { getCookie, getRequest } from "@tanstack/react-start/server"
 import { setRequestClub } from "@/db/tenant"
 import { auth } from "@/lib/auth"
 import { chooseActiveClub } from "@/lib/active-club"
-import { listMemberClubIds } from "@/lib/club-members.server"
+import { listAccessibleClubIds } from "@/lib/club-members.server"
 import { can } from "@/lib/permissions"
 import type { Permission } from "@/lib/permissions"
 import { AppError } from "@/lib/errors"
 
-// Cookie that records which club the user is currently acting as. Club users
-// can only pick clubs they belong to.
+// Cookie that records which club the user is currently acting as, among the
+// clubs they reach. Host-only, so each organization has its own.
 export const ACTIVE_CLUB_COOKIE = "active_club_id"
 
 // Server-only auth helpers. Lives in a `.server.ts` module so the server-only
@@ -42,17 +42,18 @@ export async function requirePermission(permission: Permission) {
 
 /**
  * Resolves the club the current request acts within: the club chosen via the
- * active-club cookie when the user belongs to it, otherwise their default club
- * (their first). Null when they belong to none, so every page fails closed.
+ * active-club cookie when the user reaches it, otherwise their default club
+ * (their first). Null when they reach none, so every page fails closed.
  *
  * Also scopes the rest of the request to that club for row-level security
  * (src/db/tenant.ts): club-scoped tables only show its rows from here on.
  */
 export async function resolveActiveClubId(user: {
   id: string
+  role?: string | null
 }): Promise<string | null> {
   const clubId = chooseActiveClub(
-    await listMemberClubIds(user.id),
+    await listAccessibleClubIds(user),
     getCookie(ACTIVE_CLUB_COOKIE)
   )
   if (clubId) setRequestClub(clubId)

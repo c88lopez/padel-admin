@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { club } from "@/db/schema"
 import { requireSession, resolveActiveClubId } from "@/lib/auth.server"
+import { currentOrganizationId } from "@/db/tenant"
 import { buildAiTools } from "@/lib/ai/tools.server"
 
 // `||` (not `??`) so an empty AI_MODEL="" in .env falls back to the default.
@@ -39,7 +40,8 @@ export const Route = createFileRoute("/api/chat")({
       POST: async ({ request }: { request: Request }) => {
         const session = await requireSession()
         const clubId = await resolveActiveClubId(session.user)
-        if (!clubId) {
+        const organizationId = currentOrganizationId()
+        if (!clubId || !organizationId) {
           return new Response("No active club", { status: 400 })
         }
 
@@ -63,6 +65,7 @@ export const Route = createFileRoute("/api/chat")({
           tools: buildAiTools({
             userRole: session.user.role,
             userName: session.user.name,
+            organizationId,
             clubId,
           }),
           toolApproval: {
