@@ -7,6 +7,7 @@
 # id differ per environment and the key is a secret, so set them in
 # http-client.private.env.json (gitignored):
 #   {"k8s": {"platformApiKey": "…", "clubId": "…"}}
+# {{organizationId}} is the club's organization (the default one unless set).
 # For k8s, the key is in the padel-admin-deps Secret:
 #   kubectl -n padel-admin get secret padel-admin-deps -o jsonpath='{.data.PLATFORM_API_KEY}' | base64 -d
 # For local, the dev server only accepts the key you put in .env as
@@ -15,7 +16,7 @@
 # A missing or wrong key answers 404, not 401, so the endpoints stay hidden.
 
 ### List the club's activities and every template
-GET {{host}}/api/platform/clubs/{{clubId}}/activities
+GET {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}/activities
 Authorization: Bearer {{platformApiKey}}
 
 > {%
@@ -27,7 +28,7 @@ Authorization: Bearer {{platformApiKey}}
 %}
 
 ### Enable an activity (creates it on first enable)
-PUT {{host}}/api/platform/clubs/{{clubId}}/activities/{{templateKey}}
+PUT {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}/activities/{{templateKey}}
 Authorization: Bearer {{platformApiKey}}
 Content-Type: application/json
 
@@ -44,7 +45,7 @@ Content-Type: application/json
 %}
 
 ### Disable an activity (409 if it's the club's last active one)
-PUT {{host}}/api/platform/clubs/{{clubId}}/activities/{{templateKey}}
+PUT {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}/activities/{{templateKey}}
 Authorization: Bearer {{platformApiKey}}
 Content-Type: application/json
 

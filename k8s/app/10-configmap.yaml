@@ -7,9 +7,11 @@ metadata:
   namespace: padel-admin
 data:
   APP_ENV: "k8s-local"
-  # Where browsers reach the app: Better Auth builds its callbacks and checks
-  # request origins against it. The node's address and the Service's NodePort.
-  BETTER_AUTH_URL: "http://homelab.home.arpa:30084"
+  # The app's address without an organization: the node's address and the
+  # Service's NodePort. Each organization is a subdomain of it, used at
+  # http://<slug>.homelab.home.arpa:30084 (one /etc/hosts line per slug, e.g.
+  # default.homelab.home.arpa). Better Auth builds its URLs from those hosts.
+  APP_BASE_URL: "http://homelab.home.arpa:30084"
   # Postgres connections per pod, through PgBouncer (max_db_connections 30
   # per database): 5 x the HPA's maxReplicas stays well under it.
   DB_POOL_MAX: "5"

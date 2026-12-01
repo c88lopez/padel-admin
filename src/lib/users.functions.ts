@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, asc, eq, inArray } from "drizzle-orm"
+import { asc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { account, clubMember, user } from "@/db/schema"
+import { account, club, user } from "@/db/schema"
 import { auth } from "@/lib/auth"
 import { requirePermission, resolveActiveClubId } from "@/lib/auth.server"
 import {
@@ -10,6 +10,7 @@ import {
   listMemberClubs,
   setMemberships,
 } from "@/lib/club-members.server"
+import { reachesEveryClub } from "@/lib/permissions"
 import { USER_ROLES } from "@/lib/users"
 import { AppError } from "@/lib/errors"
 import { getAppSettingsRecord } from "@/lib/app-settings.server"
@@ -60,18 +61,19 @@ export const userApiPatchInput = z
   })
   .strict()
 
-// The clubs a user ends up in. Managers (Owner/Admin) may only hand out clubs
-// they belong to themselves (`actorClubIds`), so they can run several but never
-// reach another tenant. The target's clubs outside the manager's reach
-// (`current` minus `actorClubIds`) can't be added or removed from here, so
-// they're always kept. Without `clubIds` the user keeps `current`, or, when
-// that's empty, gets the manager's active club.
+// The clubs a user is assigned to. Owners and Admins reach every club of the
+// organization, so they get none. The other roles need at least one: the
+// given clubs, else the ones they have, else the caller's active club. Only
+// Owner and Admin manage users, so any club of the organization can be
+// assigned; the lookup runs in the organization's scope, so another's clubs
+// aren't found.
 async function resolveClubIds(
-  actorClubIds: string[],
+  role: string,
   activeClubId: string | null,
   clubIds: string[] | undefined,
   current: string[]
 ): Promise<string[]> {
+  if (reachesEveryClub(role)) return []
   let ids = clubIds && clubIds.length > 0 ? [...new Set(clubIds)] : current
   if (ids.length === 0) {
     if (!activeClubId)
@@ -81,33 +83,26 @@ async function resolveClubIds(
       )
     ids = [activeClubId]
   }
-
-  const reachable = new Set(actorClubIds)
-  const kept = new Set(current)
-  if (ids.some((id) => !reachable.has(id) && !kept.has(id))) {
+  const found = await db
+    .select({ id: club.id })
+    .from(club)
+    .where(inArray(club.id, ids))
+  if (found.length !== ids.length) {
     throw new AppError(
       "errors.user.invalidClub",
       "Selección de club no válida."
     )
   }
-  const outOfReach = current.filter((id) => !reachable.has(id))
-  return [...new Set([...ids, ...outOfReach])]
+  return ids
 }
 
-// Ensures a club manager only touches users of the club they're acting in.
-async function assertManageable(
-  activeClubId: string | null,
-  targetId: string
-): Promise<void> {
+// Ensures the user exists in the caller's organization. The query runs in its
+// scope, so another organization's users aren't found.
+async function assertManageable(targetId: string): Promise<void> {
   const rows = await db
-    .select({ userId: clubMember.userId })
-    .from(clubMember)
-    .where(
-      and(
-        eq(clubMember.userId, targetId),
-        eq(clubMember.clubId, activeClubId ?? "")
-      )
-    )
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, targetId))
     .limit(1)
   if (rows.length === 0)
     throw new AppError("errors.user.notFound", "Usuario no encontrado.")
@@ -124,10 +119,9 @@ async function hashPassword(password: string): Promise<string> {
   return ctx.password.hash(password)
 }
 
+// Every user of the organization (the query runs in its scope).
 export const listUsers = createServerFn({ method: "GET" }).handler(async () => {
-  const session = await requirePermission("users:manage")
-  const activeClubId = (await resolveActiveClubId(session.user)) ?? ""
-  // Managers only see the active club's users.
+  await requirePermission("users:manage")
   const rows = await db
     .select({
       id: user.id,
@@ -138,15 +132,6 @@ export const listUsers = createServerFn({ method: "GET" }).handler(async () => {
       createdAt: user.createdAt,
     })
     .from(user)
-    .where(
-      inArray(
-        user.id,
-        db
-          .select({ userId: clubMember.userId })
-          .from(clubMember)
-          .where(eq(clubMember.clubId, activeClubId))
-      )
-    )
     .orderBy(asc(user.createdAt))
   const clubs = await listMemberClubs(rows.map((r) => r.id))
   return rows.map((r) => ({ ...r, clubs: clubs.get(r.id) ?? [] }))
@@ -163,7 +148,7 @@ export const createUser = createServerFn({ method: "POST" })
     )
     if (policyError) throw new AppError("errors.user.weakPassword", policyError)
     const clubIds = await resolveClubIds(
-      await listMemberClubIds(session.user.id),
+      data.role,
       activeClubId,
       data.clubIds,
       []
@@ -211,10 +196,10 @@ export const updateUser = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await requirePermission("users:manage")
     const activeClubId = await resolveActiveClubId(session.user)
-    await assertManageable(activeClubId, data.id)
+    await assertManageable(data.id)
 
     const clubIds = await resolveClubIds(
-      await listMemberClubIds(session.user.id),
+      data.role,
       activeClubId,
       data.clubIds,
       await listMemberClubIds(data.id)
@@ -250,7 +235,7 @@ export const resetUserPassword = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const session = await requirePermission("users:manage")
     const activeClubId = await resolveActiveClubId(session.user)
-    await assertManageable(activeClubId, data.id)
+    await assertManageable(data.id)
     const tempPassword = generateTempPassword(
       await passwordPolicy(activeClubId)
     )
@@ -275,7 +260,7 @@ export const setUserArchived = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const session = await requirePermission("users:manage")
-    await assertManageable(await resolveActiveClubId(session.user), data.id)
+    await assertManageable(data.id)
     if (data.archived && data.id === session.user.id) {
       throw new AppError(
         "errors.user.cannotArchiveSelf",
@@ -296,7 +281,7 @@ export const deleteUser = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
   .handler(async ({ data }) => {
     const session = await requirePermission("users:manage")
-    await assertManageable(await resolveActiveClubId(session.user), data.id)
+    await assertManageable(data.id)
     if (data.id === session.user.id) {
       throw new AppError(
         "errors.user.cannotDeleteSelf",

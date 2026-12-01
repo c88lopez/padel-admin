@@ -10,6 +10,7 @@ import {
   activity,
   classSeries,
   club,
+  clubMember,
   clubReservationSettings,
   clubSettings,
   customerActivityProfile,
@@ -25,6 +26,7 @@ import {
   user,
 } from "@/db/schema"
 import { bypassRlsForProcess } from "@/db/tenant"
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations"
 import { DEFAULT_RESERVATION_SETTINGS } from "@/lib/reservation-settings"
 import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
 import { findOverlap } from "@/lib/reservation-overlap"
@@ -45,11 +47,12 @@ const TEST_URL = process.env.DATABASE_URL_TEST
 if (TEST_URL) process.env.DATABASE_URL = TEST_URL
 
 // Fixtures and the helpers under test act on several clubs, so they see past
-// row-level security: the direct connection with a session setting, the app's
-// `@/db` through the process scope. The "row-level security" block checks the
+// row-level security: the direct connection with session settings, the app's
+// `@/db` through the process scope. Both put new rows in the default
+// organization (migration 0026). The "row-level security" block checks the
 // policies themselves, without either.
-const BYPASS_RLS = "-c app.bypass_rls=on"
-bypassRlsForProcess()
+const BYPASS_RLS = `-c app.bypass_rls=on -c app.organization_id=${DEFAULT_ORGANIZATION_ID}`
+bypassRlsForProcess(DEFAULT_ORGANIZATION_ID)
 
 // Default club seeded by migration 0004; all domain rows are scoped to it.
 const CLUB_ID = "00000000-0000-0000-0000-000000000001"
@@ -636,18 +639,58 @@ describe.skipIf(!TEST_URL)("database integration", () => {
   // Exercises the real club-scoping in spaces.server.ts: every query is filtered
   // by clubId, so one club must never read or mutate another club's rows.
   describe("row-level security", () => {
-    // Tables that aren't club data: the tenant itself and Better Auth's
-    // identity tables (see drizzle/CLAUDE.md).
-    const WITHOUT_CLUB_ID = [
+    // Scoped to the organization instead of a club: clubs, memberships (they
+    // have club_id, but are read before a request knows its club) and Better
+    // Auth's identity tables (see drizzle/CLAUDE.md).
+    const ORGANIZATION_SCOPED = [
       "account",
       "club",
+      "club_member",
       "session",
       "user",
       "verification",
     ]
-    // Plus memberships: they have club_id, but are read before a request
-    // knows its club.
-    const NOT_CLUB_SCOPED = [...WITHOUT_CLUB_ID, "club_member"]
+    // The tenant root, read by slug before a request has a scope.
+    const UNSCOPED = ["organization"]
+    const NOT_CLUB_SCOPED = [...ORGANIZATION_SCOPED, ...UNSCOPED]
+
+    async function tablesWithout(column: string) {
+      const { rows } = await plain.query<{ table_name: string }>(
+        `
+        SELECT t.table_name FROM information_schema.tables t
+        WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+          AND NOT EXISTS (
+            SELECT 1 FROM information_schema.columns c
+            WHERE c.table_schema = 'public' AND c.table_name = t.table_name
+              AND c.column_name = $1 AND c.is_nullable = 'NO'
+          )
+        ORDER BY t.table_name
+      `,
+        [column]
+      )
+      return rows.map((r) => r.table_name)
+    }
+
+    async function securityOf(tables: { in?: string[]; notIn?: string[] }) {
+      const names = (list: string[]) => list.map((t) => `'${t}'`).join(", ")
+      const { rows } = await plain.query<{
+        relname: string
+        relrowsecurity: boolean
+        relforcerowsecurity: boolean
+        policies: string[]
+      }>(`
+        SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+          coalesce(array_agg(p.policyname) FILTER (WHERE p.policyname IS NOT NULL), '{}')::text[] AS policies
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+        LEFT JOIN pg_policies p ON p.schemaname = 'public' AND p.tablename = c.relname
+        WHERE c.relkind = 'r'
+          ${tables.in ? `AND c.relname IN (${names(tables.in)})` : ""}
+          ${tables.notIn ? `AND c.relname NOT IN (${names(tables.notIn)})` : ""}
+        GROUP BY c.relname, c.relrowsecurity, c.relforcerowsecurity
+      `)
+      return rows
+    }
 
     // A connection with no RLS setting, like the app's before a request knows
     // its club.
@@ -688,36 +731,35 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(rows[0]).toEqual({ rolsuper: false, rolbypassrls: false })
     })
 
-    it("gives every table but the tenancy ones a club_id", async () => {
-      const { rows } = await plain.query<{ table_name: string }>(`
-        SELECT t.table_name FROM information_schema.tables t
-        WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
-          AND NOT EXISTS (
-            SELECT 1 FROM information_schema.columns c
-            WHERE c.table_schema = 'public' AND c.table_name = t.table_name
-              AND c.column_name = 'club_id' AND c.is_nullable = 'NO'
-          )
-        ORDER BY t.table_name
-      `)
-      expect(rows.map((r) => r.table_name)).toEqual(WITHOUT_CLUB_ID)
+    it("gives every table a club_id or an organization_id, but the organization", async () => {
+      const withoutClub = await tablesWithout("club_id")
+      const withoutOrganization = new Set(
+        await tablesWithout("organization_id")
+      )
+      expect(withoutClub.filter((t) => withoutOrganization.has(t))).toEqual(
+        UNSCOPED
+      )
+      // Every organization-scoped table has organization_id, club_member too.
+      expect(
+        ORGANIZATION_SCOPED.filter((t) => withoutOrganization.has(t))
+      ).toEqual([])
+    })
+
+    it("enables, forces and has the organization policy on the organization tables", async () => {
+      const rows = await securityOf({ in: ORGANIZATION_SCOPED })
+      expect(rows.map((r) => r.relname).sort()).toEqual(ORGANIZATION_SCOPED)
+      for (const row of rows) {
+        expect(row).toEqual({
+          relname: row.relname,
+          relrowsecurity: true,
+          relforcerowsecurity: true,
+          policies: ["organization_isolation"],
+        })
+      }
     })
 
     it("enables, forces and has the club policy on every club table", async () => {
-      const { rows } = await plain.query<{
-        relname: string
-        relrowsecurity: boolean
-        relforcerowsecurity: boolean
-        policies: string[]
-      }>(`
-        SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
-          coalesce(array_agg(p.policyname) FILTER (WHERE p.policyname IS NOT NULL), '{}')::text[] AS policies
-        FROM pg_class c
-        JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
-        LEFT JOIN pg_policies p ON p.schemaname = 'public' AND p.tablename = c.relname
-        WHERE c.relkind = 'r'
-          AND c.relname NOT IN (${NOT_CLUB_SCOPED.map((t) => `'${t}'`).join(", ")})
-        GROUP BY c.relname, c.relrowsecurity, c.relforcerowsecurity
-      `)
+      const rows = await securityOf({ notIn: NOT_CLUB_SCOPED })
       expect(rows.length).toBeGreaterThan(0)
       for (const row of rows) {
         expect(row).toEqual({
@@ -727,6 +769,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           policies: ["club_isolation"],
         })
       }
+    })
+
+    it("checks the club's organization in every club policy", async () => {
+      // One expression everywhere (clubIsolation()), with the EXISTS on club.
+      const { rows } = await plain.query<{ qual: string; with_check: string }>(
+        `SELECT DISTINCT qual, with_check FROM pg_policies
+         WHERE schemaname = 'public' AND policyname = 'club_isolation'`
+      )
+      expect(rows).toHaveLength(1)
+      expect(rows[0].qual).toBe(rows[0].with_check)
+      expect(rows[0].qual).toMatch(/EXISTS[\s\S]*FROM club/)
     })
 
     it("shows no club rows without a club", async () => {
@@ -790,6 +843,502 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(
         (await appDb.select({ id: player.id }).from(player)).length
       ).toBeGreaterThanOrEqual(2)
+    })
+  })
+
+  describe("organizations", () => {
+    // A second organization with its own club, next to the default one.
+    const ORG_B_ID = "00000000-0000-0000-0000-00000000a0b2"
+    const ORG_B_CLUB_ID = "00000000-0000-0000-0000-0000000000c3"
+
+    beforeAll(async () => {
+      await db
+        .insert(schema.organization)
+        .values({ id: ORG_B_ID, slug: "other", name: "Other" })
+        .onConflictDoNothing()
+      await db
+        .insert(club)
+        .values({
+          id: ORG_B_CLUB_ID,
+          organizationId: ORG_B_ID,
+          name: "Other Club",
+          slug: "default",
+        })
+        .onConflictDoNothing()
+    })
+
+    afterAll(async () => {
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, ORG_B_ID))
+    })
+
+    function userIn(organizationId: string, email: string) {
+      return {
+        id: randomUUID(),
+        organizationId,
+        name: "Org User",
+        email,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }
+    }
+
+    it("puts the existing data in the default organization", async () => {
+      const [row] = await db
+        .select()
+        .from(schema.organization)
+        .where(eq(schema.organization.id, DEFAULT_ORGANIZATION_ID))
+      expect(row).toMatchObject({ slug: "default", status: "active" })
+      const [defaultClub] = await db
+        .select({ organizationId: club.organizationId })
+        .from(club)
+        .where(eq(club.id, CLUB_ID))
+      expect(defaultClub.organizationId).toBe(DEFAULT_ORGANIZATION_ID)
+    })
+
+    it("keeps emails and club slugs unique per organization only", async () => {
+      await db
+        .insert(user)
+        .values([
+          userIn(DEFAULT_ORGANIZATION_ID, "same@test.dev"),
+          userIn(ORG_B_ID, "same@test.dev"),
+        ])
+      await expect(
+        db.insert(user).values(userIn(ORG_B_ID, "same@test.dev"))
+      ).rejects.toThrow()
+      // ORG_B's club reuses the default club's slug.
+      expect(
+        await db
+          .select({ id: club.id })
+          .from(club)
+          .where(eq(club.slug, "default"))
+      ).toHaveLength(2)
+    })
+
+    it("shows and writes only the scoped organization's rows through the app's db", async () => {
+      const { createScopedDb } = await import("@/db")
+      const { withOrganizationScope } = await import("@/db/tenant")
+      const mine = userIn(DEFAULT_ORGANIZATION_ID, "mine@test.dev")
+      const theirs = userIn(ORG_B_ID, "theirs@test.dev")
+      await db.insert(user).values([mine, theirs])
+      const scopedDb = createScopedDb(new Pool({ connectionString: TEST_URL }))
+      try {
+        const users = await withOrganizationScope(ORG_B_ID, () =>
+          scopedDb.select({ id: user.id }).from(user)
+        )
+        expect(users.map((r) => r.id)).toEqual([theirs.id])
+        const clubs = await withOrganizationScope(ORG_B_ID, () =>
+          scopedDb.select({ id: club.id }).from(club)
+        )
+        expect(clubs.map((r) => r.id)).toEqual([ORG_B_CLUB_ID])
+
+        // An insert that names no organization lands in the scoped one.
+        const [created] = await withOrganizationScope(ORG_B_ID, () =>
+          scopedDb
+            .insert(user)
+            .values({
+              ...userIn(ORG_B_ID, "new@test.dev"),
+              organizationId: undefined,
+            })
+            .returning({ organizationId: user.organizationId })
+        )
+        expect(created.organizationId).toBe(ORG_B_ID)
+
+        // Another organization's rows can't be written or touched.
+        await expect(
+          withOrganizationScope(ORG_B_ID, () =>
+            scopedDb
+              .insert(user)
+              .values(userIn(DEFAULT_ORGANIZATION_ID, "x@test.dev"))
+          )
+        ).rejects.toThrow()
+        const updated = await withOrganizationScope(ORG_B_ID, () =>
+          scopedDb
+            .update(user)
+            .set({ name: "Hijacked" })
+            .where(eq(user.id, mine.id))
+            .returning()
+        )
+        expect(updated).toHaveLength(0)
+      } finally {
+        await scopedDb.$client.end()
+      }
+    })
+
+    it("refuses an insert outside any scope, even on a reused connection", async () => {
+      const plain = new Pool({ connectionString: TEST_URL, max: 1 })
+      // The policy or the NOT NULL, whichever Postgres checks first; never the
+      // FK, which is what stops '' without the nullif in the default.
+      const REFUSED =
+        /row-level security|null value in column "organization_id"/
+      const insert = () =>
+        plain.query(
+          `INSERT INTO "user" (id, name, email, email_verified, updated_at) VALUES ($1, 'X', $2, false, now())`,
+          [randomUUID(), `${randomUUID()}@test.dev`]
+        )
+      try {
+        await expect(insert()).rejects.toThrow(REFUSED)
+        // A transaction-local setting leaves '' behind on the connection.
+        await plain.query(
+          `BEGIN; SELECT set_config('app.organization_id', '${ORG_B_ID}', true); COMMIT`
+        )
+        await expect(insert()).rejects.toThrow(REFUSED)
+      } finally {
+        await plain.end()
+      }
+    })
+
+    it("only enters a club of the current organization", async () => {
+      const { withClubScope, withOrganizationScope } =
+        await import("@/db/tenant")
+      const { db: appDb } = await import("@/db")
+      const seen = await withOrganizationScope(ORG_B_ID, () =>
+        withClubScope(ORG_B_CLUB_ID, () =>
+          appDb.execute<{ org: string; club: string }>(
+            sql`select current_setting('app.organization_id', true) as org, current_setting('app.club_id', true) as club`
+          )
+        )
+      )
+      expect(seen.rows[0]).toEqual({ org: ORG_B_ID, club: ORG_B_CLUB_ID })
+      await expect(
+        withOrganizationScope(ORG_B_ID, () =>
+          withClubScope(CLUB_ID, async () => "entered")
+        )
+      ).rejects.toThrow(/not found/)
+    })
+
+    // Every table with club data, read straight from the catalog so a new one
+    // is covered too. club_member has club_id but the organization's policy.
+    async function clubTables(client: Pick<Pool, "query">) {
+      const { rows } = await client.query<{ table_name: string }>(`
+        SELECT c.table_name FROM information_schema.columns c
+        JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'public' AND c.column_name = 'club_id'
+          AND t.table_type = 'BASE TABLE' AND c.table_name <> 'club_member'
+        ORDER BY c.table_name
+      `)
+      return rows.map((r) => r.table_name)
+    }
+
+    it("hides every club table's rows when the club belongs to another organization", async () => {
+      // The default club has data in every table the suite has filled; a
+      // player makes sure at least one row is there.
+      await db.insert(player).values({
+        fullName: "Default Org Player",
+        email: `${randomUUID()}@test.dev`,
+        phone: "",
+        age: 30,
+        gender: "Female",
+        clubId: CLUB_ID,
+      })
+      // A connection without the bypass, like the app's.
+      const plain = new Pool({ connectionString: TEST_URL, max: 1 })
+      const client = await plain.connect()
+      // Row counts per table, in one query, as `organizationId` naming the
+      // default organization's club.
+      const countsIn = async (
+        organizationId: string | null,
+        tables: string[]
+      ) => {
+        await client.query("BEGIN")
+        try {
+          await client.query(
+            "SELECT set_config('app.organization_id', $1, true), set_config('app.club_id', $2, true)",
+            [organizationId ?? "", CLUB_ID]
+          )
+          const { rows } = await client.query<{ t: string; n: number }>(
+            tables
+              .map((t) => `SELECT '${t}' AS t, count(*)::int AS n FROM "${t}"`)
+              .join(" UNION ALL ")
+          )
+          return Object.fromEntries(rows.map((r) => [r.t, r.n]))
+        } finally {
+          await client.query("ROLLBACK")
+        }
+      }
+      try {
+        const tables = await clubTables(client)
+        expect(tables.length).toBeGreaterThan(10)
+        const none = Object.fromEntries(tables.map((t) => [t, 0]))
+        // Sanity: the club's own organization sees its player.
+        const own = await countsIn(DEFAULT_ORGANIZATION_ID, tables)
+        expect(own.player).toBeGreaterThan(0)
+        // Another organization naming this club, or no organization at all.
+        expect(await countsIn(ORG_B_ID, tables)).toEqual(none)
+        expect(await countsIn(null, tables)).toEqual(none)
+
+        // Nor can it write there.
+        await client.query("BEGIN")
+        try {
+          await client.query(
+            "SELECT set_config('app.organization_id', $1, true), set_config('app.club_id', $2, true)",
+            [ORG_B_ID, CLUB_ID]
+          )
+          await expect(
+            client.query(
+              "INSERT INTO player (id, full_name, email, phone, age, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 30, 'Male', $2, now())",
+              [randomUUID(), CLUB_ID]
+            )
+          ).rejects.toThrow(/row-level security/)
+        } finally {
+          await client.query("ROLLBACK")
+        }
+      } finally {
+        client.release()
+        await plain.end()
+      }
+    })
+
+    it("never makes another organization's club active, even if a cookie or a membership names it", async () => {
+      const { listAccessibleClubIds } =
+        await import("@/lib/club-members.server")
+      const { withOrganizationScope } = await import("@/db/tenant")
+      const { chooseActiveClub } = await import("@/lib/active-club")
+      const manager = userIn(ORG_B_ID, `${randomUUID()}@test.dev`)
+      await db.insert(user).values({ ...manager, role: "Manager" })
+      // A membership row that points across organizations (it can't be made
+      // through the app) still doesn't reach the club: clubs are read under
+      // the organization's policy.
+      await db.insert(clubMember).values([
+        { userId: manager.id, clubId: ORG_B_CLUB_ID, organizationId: ORG_B_ID },
+        { userId: manager.id, clubId: CLUB_ID, organizationId: ORG_B_ID },
+      ])
+      for (const someone of [
+        { id: manager.id, role: "Manager" },
+        { id: randomUUID(), role: "Owner" },
+      ]) {
+        const ids = await withOrganizationScope(ORG_B_ID, () =>
+          listAccessibleClubIds(someone)
+        )
+        expect(ids).toEqual([ORG_B_CLUB_ID])
+        // The active_club_id cookie naming the default organization's club.
+        expect(chooseActiveClub(ids, CLUB_ID)).toBe(ORG_B_CLUB_ID)
+      }
+    })
+  })
+
+  describe("club access (club-members.server, users.server)", () => {
+    const OTHER_ORG_ID = "00000000-0000-0000-0000-00000000a0c3"
+    const OTHER_ORG_CLUB_ID = "00000000-0000-0000-0000-0000000000c4"
+    const INACTIVE_CLUB_ID = "00000000-0000-0000-0000-0000000000c5"
+
+    beforeAll(async () => {
+      await db
+        .insert(schema.organization)
+        .values({ id: OTHER_ORG_ID, slug: "elsewhere", name: "Elsewhere" })
+        .onConflictDoNothing()
+      await db
+        .insert(club)
+        .values([
+          {
+            id: OTHER_ORG_CLUB_ID,
+            organizationId: OTHER_ORG_ID,
+            name: "Elsewhere Club",
+            slug: "elsewhere",
+          },
+          {
+            id: INACTIVE_CLUB_ID,
+            name: "Closed Club",
+            slug: "closed",
+            status: "inactive",
+          },
+        ])
+        .onConflictDoNothing()
+    })
+
+    afterAll(async () => {
+      await db.delete(club).where(eq(club.id, INACTIVE_CLUB_ID))
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, OTHER_ORG_ID))
+    })
+
+    // In the default organization's scope, as a request on its host would be.
+    async function inDefaultOrganization<T>(fn: () => Promise<T>) {
+      const { withOrganizationScope } = await import("@/db/tenant")
+      return withOrganizationScope(DEFAULT_ORGANIZATION_ID, fn)
+    }
+
+    it("gives Owner and Admin every active club of their organization", async () => {
+      const { listAccessibleClubIds } =
+        await import("@/lib/club-members.server")
+      for (const role of ["Owner", "Admin"]) {
+        const ids = await inDefaultOrganization(() =>
+          listAccessibleClubIds({ id: randomUUID(), role })
+        )
+        expect(ids).toContain(CLUB_ID)
+        expect(ids).toContain(CLUB_B_ID)
+        expect(ids).not.toContain(INACTIVE_CLUB_ID)
+        expect(ids).not.toContain(OTHER_ORG_CLUB_ID)
+      }
+    })
+
+    it("gives the other roles only their assigned clubs", async () => {
+      const { listAccessibleClubIds, setMemberships } =
+        await import("@/lib/club-members.server")
+      const id = randomUUID()
+      await db.insert(user).values({
+        id,
+        name: "Manager",
+        email: "manager@test.dev",
+        emailVerified: true,
+        role: "Manager",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      await setMemberships(id, [CLUB_B_ID])
+      expect(
+        await inDefaultOrganization(() =>
+          listAccessibleClubIds({ id, role: "Manager" })
+        )
+      ).toEqual([CLUB_B_ID])
+    })
+
+    it("assigns clubs only to the roles below Admin", async () => {
+      const { createUserRecord, updateUserRecord } =
+        await import("@/lib/users.server")
+      const admin = await inDefaultOrganization(() =>
+        createUserRecord({
+          name: "Admin",
+          email: "admin-clubs@test.dev",
+          role: "Admin",
+          password: "secret-password",
+          clubIds: [CLUB_ID],
+        })
+      )
+      expect(admin.clubs).toEqual([])
+
+      // Demoted, they need a club again.
+      await expect(
+        inDefaultOrganization(() =>
+          updateUserRecord({ id: admin.id, role: "Manager" })
+        )
+      ).rejects.toThrow(/at least one club/)
+      const manager = await inDefaultOrganization(() =>
+        updateUserRecord({
+          id: admin.id,
+          role: "Manager",
+          clubIds: [CLUB_B_ID],
+        })
+      )
+      expect(manager.clubs.map((c) => c.id)).toEqual([CLUB_B_ID])
+
+      // Promoted, their memberships go.
+      const owner = await inDefaultOrganization(() =>
+        updateUserRecord({ id: admin.id, role: "Owner" })
+      )
+      expect(owner.clubs).toEqual([])
+    })
+
+    it("refuses another organization's club", async () => {
+      const { createUserRecord } = await import("@/lib/users.server")
+      await expect(
+        inDefaultOrganization(() =>
+          createUserRecord({
+            name: "Smuggled",
+            email: "smuggled-club@test.dev",
+            role: "Manager",
+            password: "secret-password",
+            clubIds: [OTHER_ORG_CLUB_ID],
+          })
+        )
+      ).rejects.toThrow(/not found/)
+    })
+  })
+
+  describe("platform organizations (organizations.server)", () => {
+    const SLUGS = ["acme", "acme-two"]
+
+    afterAll(async () => {
+      for (const slug of SLUGS) {
+        await db
+          .delete(schema.organization)
+          .where(eq(schema.organization.slug, slug))
+      }
+    })
+
+    it("creates an organization with its first Owner, apart from the others", async () => {
+      const { createOrganizationRecord, inOrganization } =
+        await import("@/lib/organizations.server")
+      const { listUserRecords } = await import("@/lib/users.server")
+      const { listClubRecords, createClubRecord, getClubRecord } =
+        await import("@/lib/clubs.server")
+      // The same email as a user of the default organization.
+      await db.insert(user).values({
+        id: randomUUID(),
+        name: "Elsewhere",
+        email: "owner@acme.test",
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+
+      const { organization, owner } = await createOrganizationRecord({
+        slug: "acme",
+        name: "Acme",
+        owner: {
+          name: "Acme Owner",
+          email: "owner@acme.test",
+          password: "secret-password",
+        },
+      })
+      expect(organization).toMatchObject({ slug: "acme", status: "active" })
+      expect(owner).toMatchObject({ role: "Owner", clubs: [] })
+
+      // Its users and clubs are its own.
+      const users = await inOrganization(organization.id, () =>
+        listUserRecords()
+      )
+      expect(users.map((u) => u.id)).toEqual([owner.id])
+      expect(
+        await inOrganization(organization.id, () => listClubRecords())
+      ).toEqual([])
+      const created = await inOrganization(organization.id, () =>
+        createClubRecord({ name: "Acme Centro", status: "active" })
+      )
+      expect(
+        (await inOrganization(organization.id, () => listClubRecords())).map(
+          (c) => c.id
+        )
+      ).toEqual([created.id])
+      // Another organization's club isn't found from here.
+      expect(
+        await inOrganization(organization.id, () => getClubRecord(CLUB_ID))
+      ).toBeNull()
+    })
+
+    it("refuses a taken slug, on create and on rename", async () => {
+      const { createOrganizationRecord, updateOrganizationRecord } =
+        await import("@/lib/organizations.server")
+      const owner = {
+        name: "Owner",
+        email: "owner@two.test",
+        password: "secret-password",
+      }
+      await expect(
+        createOrganizationRecord({ slug: "default", name: "Dup", owner })
+      ).rejects.toThrow(/already exists/)
+      const { organization } = await createOrganizationRecord({
+        slug: "acme-two",
+        name: "Two",
+        owner,
+      })
+      await expect(
+        updateOrganizationRecord(organization.id, { slug: "default" })
+      ).rejects.toThrow(/already exists/)
+      expect(
+        await updateOrganizationRecord(organization.id, { name: "Dos" })
+      ).toMatchObject({ slug: "acme-two", name: "Dos" })
+    })
+
+    it("refuses an unknown organization", async () => {
+      const { inOrganization } = await import("@/lib/organizations.server")
+      await expect(
+        inOrganization(randomUUID(), async () => "entered")
+      ).rejects.toThrow(/not found/)
     })
   })
 
@@ -2520,9 +3069,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     // A weekday a few days out: comfortably inside the advance window and on an
     // open day (default hours close only on Sunday).
     function futureOpenDate(daysAhead = 5): string {
+      // All in UTC, like the ISO date it returns: a local weekday can be
+      // another day in UTC late in the evening.
       const d = new Date()
-      d.setDate(d.getDate() + daysAhead)
-      if (d.getDay() === 0) d.setDate(d.getDate() + 1)
+      d.setUTCDate(d.getUTCDate() + daysAhead)
+      if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1)
       return d.toISOString().slice(0, 10)
     }
 

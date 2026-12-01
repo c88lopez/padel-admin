@@ -2,7 +2,7 @@ import { tool } from "ai"
 import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { withClubScope } from "@/db/tenant"
+import { withClubScope, withOrganizationScope } from "@/db/tenant"
 import {
   space,
   customerActivityProfile,
@@ -30,6 +30,7 @@ import { logger } from "@/lib/logger.server"
 export interface AiToolContext {
   userRole: string | null | undefined
   userName: string
+  organizationId: string
   clubId: string
 }
 
@@ -46,8 +47,13 @@ function readableError(error: unknown): string {
 }
 
 // Tools run while the response streams, after the request's own scope may be
-// gone, so each execute sets the club for row-level security itself.
+// gone, so each execute sets the organization and club for row-level security
+// itself.
 export function buildAiTools(ctx: AiToolContext) {
+  const inClub = <T>(fn: () => PromiseLike<T>) =>
+    withOrganizationScope(ctx.organizationId, () =>
+      withClubScope(ctx.clubId, fn)
+    )
   return {
     searchPlayers: tool({
       description:
@@ -78,7 +84,7 @@ export function buildAiTools(ctx: AiToolContext) {
           .describe("Only players that have a non-empty phone number"),
       }),
       execute: async ({ minAge, maxAge, gender, categories, hasPhone }) =>
-        withClubScope(ctx.clubId, async () => {
+        inClub(async () => {
           try {
             // Ignore out-of-range age bounds: models sometimes pass sentinel
             // values (e.g. ±Number.MAX_SAFE_INTEGER) to mean "no limit", which
@@ -137,7 +143,7 @@ export function buildAiTools(ctx: AiToolContext) {
         category: z.string().min(1),
       }),
       execute: async (data) =>
-        withClubScope(ctx.clubId, async () => {
+        inClub(async () => {
           try {
             if (!can(ctx.userRole, "players:manage")) {
               return { ok: false as const, error: "forbidden" }
@@ -175,7 +181,7 @@ export function buildAiTools(ctx: AiToolContext) {
         durationMinutes,
         paymentStatus,
       }) =>
-        withClubScope(ctx.clubId, async () => {
+        inClub(async () => {
           try {
             if (!can(ctx.userRole, "reservations:manage")) {
               return { ok: false as const, error: "forbidden" }
@@ -277,7 +283,7 @@ export function buildAiTools(ctx: AiToolContext) {
           .max(500),
       }),
       execute: async ({ items }) =>
-        withClubScope(ctx.clubId, async () => {
+        inClub(async () => {
           try {
             if (!can(ctx.userRole, "inventory:manage")) {
               return { ok: false as const, error: "forbidden" }

@@ -44,7 +44,7 @@ dev-reset: ## empty padel_admin_dev and reseed it clean (logins only); also the 
 # Migrates first, so a branch's new migrations are in place before its code
 # runs. Only on padel_admin_dev: the deployed database gets them on deploy.
 run: export DATABASE_URL = $(LOCAL_DATABASE_URL)
-run: ## the dev server on :3003 against padel_admin_dev, after applying pending migrations (needs make tunnel)
+run: ## the dev server on http://default.localhost:3003 against padel_admin_dev, after applying pending migrations (needs make tunnel)
 	bun run db:migrate
 	bun run dev
 

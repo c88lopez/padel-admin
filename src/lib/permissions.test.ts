@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { can, PERMISSIONS } from "./permissions"
+import { can, PERMISSIONS, reachesEveryClub } from "./permissions"
 
 describe("can", () => {
   it("grants Owner and Admin full access", () => {
@@ -46,5 +46,26 @@ describe("can", () => {
       expect(can("Super Admin", permission)).toBe(false)
     }
     expect(PERMISSIONS).not.toContain("clubs:manage")
+  })
+})
+
+describe("reachesEveryClub", () => {
+  it("is true for Owner and Admin", () => {
+    expect(reachesEveryClub("Owner")).toBe(true)
+    expect(reachesEveryClub("Admin")).toBe(true)
+  })
+
+  it("is false for the assigned-club roles and unknown values", () => {
+    for (const role of [
+      "Manager",
+      "Coach",
+      "Front Desk",
+      "owner",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(reachesEveryClub(role)).toBe(false)
+    }
   })
 })

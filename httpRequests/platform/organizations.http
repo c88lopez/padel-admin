@@ -1,0 +1,54 @@
+# Requests for the hidden platform API's organization endpoints (app owners
+# only): GET/POST /api/platform/organizations, GET/PATCH
+# /api/platform/organizations/:organizationId. Environments, hosts and the key
+# are set up as described at the top of activities.http.
+#
+# An organization is a customer, used at http://<slug>.<host> (in the cluster,
+# add <slug>.homelab.home.arpa to /etc/hosts first). Creating one also creates
+# its first Owner, the only way in. It starts without clubs: create them with
+# ../api/clubs.http, setting {{organizationId}} to the id this returns.
+
+### List every organization
+GET {{host}}/api/platform/organizations
+Authorization: Bearer {{platformApiKey}}
+
+### Create an organization with its first Owner
+POST {{host}}/api/platform/organizations
+Authorization: Bearer {{platformApiKey}}
+Content-Type: application/json
+
+{
+  "slug": "{{organizationSlug}}",
+  "name": "{{organizationName}}",
+  "owner": {
+    "name": "{{ownerName}}",
+    "email": "{{ownerEmail}}",
+    "password": "{{ownerPassword}}"
+  }
+}
+
+> {%
+  client.log("organizationId: " + response.body.organization.id)
+%}
+
+### Fetch one organization
+GET {{host}}/api/platform/organizations/{{organizationId}}
+Authorization: Bearer {{platformApiKey}}
+
+### Rename an organization
+PATCH {{host}}/api/platform/organizations/{{organizationId}}
+Authorization: Bearer {{platformApiKey}}
+Content-Type: application/json
+
+{
+  "name": "Mi organización"
+}
+
+### Deactivate an organization (its host answers 404)
+PATCH {{host}}/api/platform/organizations/{{organizationId}}
+Authorization: Bearer {{platformApiKey}}
+Content-Type: application/json
+
+{
+  "status": "inactive"
+}

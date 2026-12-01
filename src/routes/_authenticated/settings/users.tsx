@@ -41,6 +41,7 @@ import {
 import { NewUserDrawer, USER_ROLES } from "@/components/new-user-drawer"
 import type { UserRole } from "@/components/new-user-drawer"
 import { roleLabel } from "@/lib/users"
+import { reachesEveryClub } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { clampNumber } from "@/lib/app-settings"
 import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
@@ -73,7 +74,7 @@ interface User {
   email: string
   role: UserRole
   status: string
-  // Default club first.
+  // Default club first. Empty for Owner and Admin, who reach every club.
   clubs: { id: string; name: string }[]
 }
 
@@ -363,6 +364,19 @@ function buildColumns(clubs: ClubOption[]): ColumnDef<User>[] {
           {roleLabel(row.getValue<UserRole>("role"))}
         </Badge>
       ),
+    },
+    {
+      id: "clubs",
+      header: "Clubes",
+      enableSorting: false,
+      cell: ({ row }) =>
+        reachesEveryClub(row.original.role) ? (
+          <span className="text-muted-foreground">Todos los clubes</span>
+        ) : (
+          <span className="text-muted-foreground">
+            {row.original.clubs.map((c) => c.name).join(", ")}
+          </span>
+        ),
     },
     {
       accessorKey: "status",

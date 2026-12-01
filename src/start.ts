@@ -1,13 +1,21 @@
 import { createCsrfMiddleware, createStart } from "@tanstack/react-start"
+import { needsCsrfCheck } from "@/lib/csrf"
 import { metricsRequestMiddleware } from "@/lib/metrics-middleware"
 import { requestLogMiddleware } from "@/lib/request-log-middleware"
 import { tenantScopeMiddleware } from "@/lib/tenant-scope-middleware"
 
-// Rejects cross-site calls to server functions (403) by checking
-// Sec-Fetch-Site, then Origin, then Referer against the request's own origin.
-// Page renders and server routes (e.g. Better Auth's /api/auth) are skipped.
+// Rejects cross-origin calls (403) by checking Sec-Fetch-Site, then Origin,
+// then Referer against the request's own origin: every server function, and
+// every unsafe request that carries a cookie (src/lib/csrf.ts). Another
+// organization's subdomain is cross-origin, though it's the same site.
 const csrfMiddleware = createCsrfMiddleware({
-  filter: (ctx) => ctx.handlerType === "serverFn",
+  filter: ({ handlerType, request }) =>
+    needsCsrfCheck({
+      handlerType,
+      method: request.method,
+      pathname: new URL(request.url).pathname,
+      hasCookie: request.headers.has("cookie"),
+    }),
 })
 
 // Global Start instance. Registers the Prometheus and request-log middlewares,

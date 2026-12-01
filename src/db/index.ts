@@ -1,8 +1,14 @@
+import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import type { NodePgDatabase } from "drizzle-orm/node-postgres"
 import { Pool } from "pg"
 import * as schema from "./schema"
-import { currentScope, scopePoolQueries, scopeStatement } from "./tenant"
+import {
+  currentScope,
+  registerClubOrganizationLookup,
+  scopePoolQueries,
+  scopeStatement,
+} from "./tenant"
 
 type Database = NodePgDatabase<typeof schema> & { $client: Pool }
 
@@ -33,5 +39,14 @@ export const pool = new Pool({
 })
 
 export const db = createScopedDb(pool)
+
+registerClubOrganizationLookup(async (clubId) => {
+  const rows = await db
+    .select({ organizationId: schema.club.organizationId })
+    .from(schema.club)
+    .where(eq(schema.club.id, clubId))
+    .limit(1)
+  return rows[0]?.organizationId ?? null
+})
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]

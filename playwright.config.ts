@@ -4,8 +4,12 @@ import { PLATFORM_API_KEY } from "./e2e/helpers"
 // E2E runs on its own port + database so it never touches your dev server (3003)
 // or dev DB. The app reads `DATABASE_URL` from the environment (injected below),
 // which wins over `.env`, so the E2E server talks to a disposable database.
+// The app serves each organization on its own subdomain of APP_BASE_URL's host
+// (the bare host is a 404), so the suite runs in the default organization.
+// Chromium and Node both resolve *.localhost to loopback.
 const PORT = 3100
-const baseURL = `http://localhost:${PORT}`
+const APP_BASE_URL = `http://localhost:${PORT}`
+const baseURL = `http://default.localhost:${PORT}`
 
 // CI sets DATABASE_URL to its throwaway Postgres service. Locally it's only
 // E2E_DATABASE_URL (`make test-e2e` sets it to the cluster's padel_admin_e2e,
@@ -64,7 +68,8 @@ export default defineConfig({
   ],
   webServer: {
     command: "bun run build && node .output/server/index.mjs",
-    url: baseURL,
+    // The probes answer on any host.
+    url: `${APP_BASE_URL}/api/healthz`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
     stdout: "pipe",
@@ -72,7 +77,7 @@ export default defineConfig({
     env: {
       PORT: String(PORT),
       DATABASE_URL,
-      BETTER_AUTH_URL: baseURL,
+      APP_BASE_URL,
       BETTER_AUTH_SECRET,
       PLATFORM_API_KEY,
     },

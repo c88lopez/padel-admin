@@ -1,16 +1,56 @@
 import { and, asc, eq, inArray, notInArray } from "drizzle-orm"
 import { db } from "@/db"
 import { club, clubMember } from "@/db/schema"
+import { reachesEveryClub } from "@/lib/permissions"
 
-// Data access for the clubs a user belongs to (club_member rows). A user's clubs
-// are an ordered list: the earliest membership is their default club.
+// Data access for the clubs a user reaches. Owners and Admins reach every
+// active club of their organization; the other roles reach the clubs they're
+// assigned to (club_member rows). Both are ordered lists whose first club is
+// the user's default. Queries run in the request's organization, so they never
+// see another's clubs.
+
+const membershipOrder = [asc(clubMember.createdAt), asc(clubMember.clubId)]
 
 export interface MemberClub {
   id: string
   name: string
 }
 
-const membershipOrder = [asc(clubMember.createdAt), asc(clubMember.clubId)]
+export interface AccessibleClub extends MemberClub {
+  accent: string
+}
+
+/**
+ * The clubs a user can act in, default club first: every active club of the
+ * organization for Owner and Admin (oldest first), otherwise their assigned
+ * clubs in membership order.
+ */
+export async function listAccessibleClubs(user: {
+  id: string
+  role?: string | null
+}): Promise<AccessibleClub[]> {
+  const columns = { id: club.id, name: club.name, accent: club.accent }
+  if (reachesEveryClub(user.role)) {
+    return db
+      .select(columns)
+      .from(club)
+      .where(eq(club.status, "active"))
+      .orderBy(asc(club.createdAt), asc(club.id))
+  }
+  return db
+    .select(columns)
+    .from(clubMember)
+    .innerJoin(club, eq(club.id, clubMember.clubId))
+    .where(eq(clubMember.userId, user.id))
+    .orderBy(...membershipOrder)
+}
+
+export async function listAccessibleClubIds(user: {
+  id: string
+  role?: string | null
+}): Promise<string[]> {
+  return (await listAccessibleClubs(user)).map((c) => c.id)
+}
 
 /** The user's club ids, default club first. */
 export async function listMemberClubIds(userId: string): Promise<string[]> {

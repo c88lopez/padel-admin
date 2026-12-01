@@ -1,6 +1,9 @@
 # Requests for the clubs endpoints of the hidden platform API (GET/POST
-# /api/platform/clubs, GET/PATCH/DELETE /api/platform/clubs/:clubId), for the
-# app's owners only. Pick an environment from the selector at the top of the
+# /api/platform/organizations/:organizationId/clubs, GET/PATCH/DELETE
+# …/clubs/:clubId), for the app's owners only. Clubs belong to an
+# organization: {{organizationId}} defaults to the default one (migration
+# 0026); organizations themselves are in ../platform/organizations.http. The
+# platform API answers on the bare host, without an organization. Pick an environment from the selector at the top of the
 # editor: "local" (make tunnel, then make run, against padel_admin_dev) or "k8s"
 # (the cluster's NodePort, against the real database).
 #
@@ -19,8 +22,8 @@
 # 409 while one of its members belongs to no other club: move them to another
 # club or delete them first. Requests for the club's users are in users.http.
 
-### List all clubs
-GET {{host}}/api/platform/clubs
+### List the organization's clubs
+GET {{host}}/api/platform/organizations/{{organizationId}}/clubs
 Authorization: Bearer {{platformApiKey}}
 
 > {%
@@ -31,7 +34,7 @@ Authorization: Bearer {{platformApiKey}}
 %}
 
 ### Create a club (also seeds its default activity, spaces and reservation rules)
-POST {{host}}/api/platform/clubs
+POST {{host}}/api/platform/organizations/{{organizationId}}/clubs
 Authorization: Bearer {{platformApiKey}}
 Content-Type: application/json
 
@@ -50,7 +53,7 @@ Content-Type: application/json
 %}
 
 ### Get one club
-GET {{host}}/api/platform/clubs/{{clubId}}
+GET {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}
 Authorization: Bearer {{platformApiKey}}
 
 > {%
@@ -61,7 +64,7 @@ Authorization: Bearer {{platformApiKey}}
 %}
 
 ### Rename a club (PATCH takes any subset of name and status)
-PATCH {{host}}/api/platform/clubs/{{clubId}}
+PATCH {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}
 Authorization: Bearer {{platformApiKey}}
 Content-Type: application/json
 
@@ -77,7 +80,7 @@ Content-Type: application/json
 %}
 
 ### Deactivate a club
-PATCH {{host}}/api/platform/clubs/{{clubId}}
+PATCH {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}
 Authorization: Bearer {{platformApiKey}}
 Content-Type: application/json
 
@@ -93,7 +96,7 @@ Content-Type: application/json
 %}
 
 ### Delete a club (409 for the Default Club, and while a member has no other club)
-DELETE {{host}}/api/platform/clubs/{{clubId}}
+DELETE {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}
 Authorization: Bearer {{platformApiKey}}
 
 > {%
@@ -104,7 +107,7 @@ Authorization: Bearer {{platformApiKey}}
 %}
 
 ### Get the deleted club (404)
-GET {{host}}/api/platform/clubs/{{clubId}}
+GET {{host}}/api/platform/organizations/{{organizationId}}/clubs/{{clubId}}
 Authorization: Bearer {{platformApiKey}}
 
 > {%
@@ -114,7 +117,7 @@ Authorization: Bearer {{platformApiKey}}
 %}
 
 ### Without the platform key (404, as if the API didn't exist)
-GET {{host}}/api/platform/clubs
+GET {{host}}/api/platform/organizations/{{organizationId}}/clubs
 
 > {%
     client.test("returns 404", () => {

@@ -37,6 +37,7 @@ import { ROLE_DESCRIPTIONS, USER_ROLES, roleLabel } from "@/lib/users"
 import type { UserRole } from "@/lib/users"
 import { passwordPolicyError, useAppSettings } from "@/lib/app-settings"
 import { errorMessage } from "@/lib/errors"
+import { reachesEveryClub } from "@/lib/permissions"
 
 export { ROLE_DESCRIPTIONS, USER_ROLES }
 export type { UserRole }
@@ -60,7 +61,10 @@ export interface UserFormData {
 interface Props {
   trigger?: React.ReactNode
   user?: UserFormData
-  /** When true, show the club multi-select so the user can be assigned clubs. */
+  /**
+   * When true, users below Admin get the club multi-select. Owner and Admin
+   * reach every club of the organization, so they're never assigned any.
+   */
   canAssignClubs?: boolean
   /** Clubs available for assignment. */
   clubs?: { id: string; name: string }[]
@@ -104,12 +108,12 @@ export function NewUserDrawer({
             if (message) ctx.addIssue({ code: "custom", message })
           }),
         })
-    // Every user must belong to at least one club.
+    // Every user below Admin must be assigned at least one club.
     if (!canAssignClubs) return obj
-    return obj.refine((v) => (v.clubIds?.length ?? 0) > 0, {
-      message: "Selecciona un club",
-      path: ["clubIds"],
-    })
+    return obj.refine(
+      (v) => reachesEveryClub(v.role) || (v.clubIds?.length ?? 0) > 0,
+      { message: "Selecciona un club", path: ["clubIds"] }
+    )
   }, [isEditing, security, canAssignClubs])
 
   // New users start at the configured default role (Settings → Users → Security).
@@ -133,9 +137,15 @@ export function NewUserDrawer({
     }
   }, [open, user])
 
+  const everyClub = reachesEveryClub(form.watch("role"))
+
   function onSubmit(values: FormInput) {
+    const data = {
+      ...values,
+      clubIds: reachesEveryClub(values.role) ? [] : values.clubIds,
+    } as UserFormData
     run({
-      action: () => onSave?.(values as UserFormData) ?? Promise.resolve(),
+      action: () => onSave?.(data) ?? Promise.resolve(),
       onSuccess: () => {
         toast.success(isEditing ? "Usuario actualizado" : "Usuario creado", {
           description: `${values.name} se ha guardado correctamente.`,
@@ -230,7 +240,16 @@ export function NewUserDrawer({
               )}
             />
 
-            {canAssignClubs && (
+            {canAssignClubs && everyClub && (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-medium">Clubes</p>
+                <p className="text-sm text-muted-foreground">
+                  Acceso a todos los clubes
+                </p>
+              </div>
+            )}
+
+            {canAssignClubs && !everyClub && (
               <FormField
                 control={form.control}
                 name="clubIds"

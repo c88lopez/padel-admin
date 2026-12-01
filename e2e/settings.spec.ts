@@ -197,7 +197,7 @@ test("admin can create, edit, archive, and delete a user", async ({ page }) => {
   ).toHaveCount(0)
 })
 
-test("an Owner manages only their own clubs' users", async ({ page }) => {
+test("an Owner assigns any club of their organization", async ({ page }) => {
   await page.goto("/settings/users")
   await waitForHydration(page)
 
@@ -205,7 +205,8 @@ test("an Owner manages only their own clubs' users", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Clubes" })).toHaveCount(0)
 
   const dialog = await openDrawer(page, "Nuevo usuario")
-  await dialog.getByRole("combobox").click()
+  const role = dialog.getByRole("combobox")
+  await role.click()
   await expect(page.getByRole("option")).toHaveText([
     "Owner",
     "Admin",
@@ -213,11 +214,18 @@ test("an Owner manages only their own clubs' users", async ({ page }) => {
     "Entrenador",
     "Recepcionista",
   ])
-  await page.keyboard.press("Escape")
 
-  // The seeded Owner belongs to the Default Club and North Branch only.
-  await expect(dialog.locator("button[aria-pressed]")).toHaveText([
-    "Default Club",
-    "North Branch",
-  ])
+  // Owner and Admin reach every club, so they get no club picker.
+  await page.getByRole("option", { name: "Admin", exact: true }).click()
+  await expect(dialog.getByText("Acceso a todos los clubes")).toBeVisible()
+  await expect(dialog.locator("button[aria-pressed]")).toHaveCount(0)
+
+  // Below Admin, the picker offers the organization's clubs (the platform API
+  // spec may be adding its own meanwhile), never another organization's.
+  await role.click()
+  await page.getByRole("option", { name: "Manager", exact: true }).click()
+  const clubs = dialog.locator("button[aria-pressed]")
+  await expect(clubs.filter({ hasText: "Default Club" })).toHaveCount(1)
+  await expect(clubs.filter({ hasText: "North Branch" })).toHaveCount(1)
+  await expect(clubs.filter({ hasText: "Other Club" })).toHaveCount(0)
 })

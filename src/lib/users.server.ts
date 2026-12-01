@@ -8,12 +8,13 @@ import {
   setMemberships,
 } from "@/lib/club-members.server"
 import type { MemberClub } from "@/lib/club-members.server"
+import { reachesEveryClub } from "@/lib/permissions"
 
 // Pure data-access helpers for users (no auth). Kept in a server-only module so
 // the Postgres driver (`pg`) never leaks into the client bundle. Used by the
 // REST routes under src/routes/api/users (API-key/session via
-// requireApiAccess). These helpers aren't scoped to a club — the route layer is
-// responsible for authz.
+// requireApiAccess). They run in the request's organization, so they only see
+// its users and clubs; the route layer is responsible for authz.
 
 export interface UserRecord {
   id: string
@@ -21,7 +22,8 @@ export interface UserRecord {
   email: string
   role: string
   status: string
-  // The clubs the user belongs to, default club first. Never empty.
+  // The clubs the user is assigned to, default club first. Empty for Owner
+  // and Admin, who reach every club of the organization.
   clubs: MemberClub[]
   createdAt: Date
 }
@@ -41,12 +43,15 @@ export interface UserPatch {
   clubIds?: string[]
 }
 
-// The clubs a user ends up in: at least one existing club. Without `clubIds`,
-// the user keeps `current`.
+// The clubs a user is assigned to: none for Owner and Admin, who reach every
+// club, otherwise at least one existing club. Without `clubIds`, the user
+// keeps `current`.
 async function resolveClubIds(
+  role: string,
   clubIds: string[] | undefined,
   current: string[]
 ): Promise<string[]> {
+  if (reachesEveryClub(role)) return []
   const ids = clubIds !== undefined ? [...new Set(clubIds)] : current
   if (ids.length === 0) {
     throw new Error("A user needs at least one club.")
@@ -101,7 +106,7 @@ export async function getUserRecord(id: string): Promise<UserRecord | null> {
 }
 
 export async function createUserRecord(data: UserInput): Promise<UserRecord> {
-  const clubIds = await resolveClubIds(data.clubIds, [])
+  const clubIds = await resolveClubIds(data.role, data.clubIds, [])
 
   const existing = await db
     .select({ id: user.id })
@@ -144,11 +149,12 @@ export async function updateUserRecord(
   data: { id: string } & UserPatch
 ): Promise<UserRecord> {
   const current = await db
-    .select({ id: user.id })
+    .select({ id: user.id, role: user.role })
     .from(user)
     .where(eq(user.id, data.id))
     .limit(1)
   if (current.length === 0) throw new Error("User not found.")
+  const role = data.role ?? current[0].role
 
   if (data.email !== undefined) {
     const clash = await db
@@ -166,9 +172,10 @@ export async function updateUserRecord(
   if (data.email !== undefined) set.email = data.email
   if (data.role !== undefined) set.role = data.role
 
-  // Recompute the user's clubs only when they change.
-  if (data.clubIds !== undefined) {
+  // Recompute the user's clubs only when they or the role change.
+  if (data.clubIds !== undefined || data.role !== undefined) {
     const clubIds = await resolveClubIds(
+      role,
       data.clubIds,
       await listMemberClubIds(data.id)
     )
