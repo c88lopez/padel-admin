@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { asc, eq, sql } from "drizzle-orm"
 import { z } from "zod"
+import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
 import {
   classSeries,
@@ -42,7 +43,7 @@ const classInput = z.object({
   coachId: z.string().min(1),
   spaceId: z.string().min(1),
   date: isoDate,
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  startTime: z.string().regex(TIME_OF_DAY_RE),
   durationMinutes: z.coerce.number().int().min(15).max(360),
   // See ClassInput (classes.server.ts).
   capacity: z.coerce.number().int().min(1).max(500).nullable().optional(),

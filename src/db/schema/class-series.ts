@@ -1,4 +1,5 @@
 import { utcNow } from "./timestamps"
+import { timeOfDay } from "./time-of-day"
 import {
   pgTable,
   text,
@@ -42,7 +43,7 @@ export const classSeries = pgTable(
     spaceId: text("space_id")
       .notNull()
       .references(() => space.id, { onDelete: "restrict" }),
-    startTime: text("start_time").notNull(),
+    startTime: timeOfDay("start_time").notNull(),
     durationMinutes: integer("duration_minutes").notNull(),
     capacity: integer("capacity"),
     frequency: text("frequency").$type<Frequency>().notNull(),
