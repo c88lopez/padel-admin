@@ -9,7 +9,8 @@ import {
 } from "drizzle-orm/pg-core"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
-import { stockItem } from "./stock-item"
+import { clubProduct } from "./club-product"
+import { product } from "./product"
 
 export const sale = pgTable(
   "sale",
@@ -43,14 +44,19 @@ export const saleItem = pgTable(
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),
-    // Snapshot the product name/price so the sale record stays accurate even if
-    // the underlying stock item is later renamed or deleted.
-    stockItemId: text("stock_item_id").references(() => stockItem.id, {
+    clubProductId: text("club_product_id").references(() => clubProduct.id, {
       onDelete: "set null",
     }),
+    // For stats by category.
+    productId: text("product_id").references(() => product.id, {
+      onDelete: "set null",
+    }),
+    // Snapshots taken when the sale is made, so later renames and price or
+    // cost changes don't rewrite past sales.
     name: text("name").notNull(),
     quantity: integer("quantity").notNull(),
     unitPrice: doublePrecision("unit_price").notNull(),
+    unitCost: doublePrecision("unit_cost"),
   },
   () => [clubIsolation()]
 )

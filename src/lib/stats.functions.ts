@@ -8,7 +8,7 @@ import {
   reservation,
   sale,
   saleItem,
-  stockItem,
+  product,
 } from "@/db/schema"
 import { currentClubId } from "@/lib/auth.server"
 import { activityIdsProviding } from "@/lib/spaces.server"
@@ -127,11 +127,11 @@ export const getSalesStats = createServerFn({ method: "GET" }).handler(
         name: saleItem.name,
         quantity: saleItem.quantity,
         unitPrice: saleItem.unitPrice,
-        category: stockItem.category,
+        category: product.category,
       })
       .from(saleItem)
       .innerJoin(sale, eq(saleItem.saleId, sale.id))
-      .leftJoin(stockItem, eq(saleItem.stockItemId, stockItem.id))
+      .leftJoin(product, eq(saleItem.productId, product.id))
       .where(and(eq(sale.clubId, clubId), inArray(sale.date, weekDates)))
 
     const products = topProducts(lines, 5)

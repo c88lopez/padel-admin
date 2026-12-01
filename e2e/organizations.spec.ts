@@ -4,6 +4,7 @@ import {
   PLATFORM_API_KEY,
   SIGNED_OUT_STATE,
   loginAs,
+  openDrawer,
   organizationOrigin,
   saving,
   waitForHydration,
@@ -119,6 +120,18 @@ async function expectNoneOf(page: Page, origin: string, markers: string[]) {
   }
 }
 
+// The add-product drawer's catalog search finds nothing named `name`: the
+// other organization's products never show in this one's catalog.
+async function expectCatalogLacks(page: Page, origin: string, name: string) {
+  await page.goto(`${origin}/inventory`)
+  await waitForHydration(page)
+  const dialog = await openDrawer(page, "Agregar producto")
+  await dialog.getByLabel("Buscar en el catálogo").fill(name)
+  await expect(
+    dialog.getByText("Ningún producto del catálogo coincide.")
+  ).toBeVisible()
+}
+
 // Other Club's id, through the platform API (it's generated at seed time).
 async function otherClubId(page: Page): Promise<string> {
   const headers = { authorization: `Bearer ${PLATFORM_API_KEY}` }
@@ -199,6 +212,7 @@ test("the default organization never shows the other's data", async ({
   const origin = baseURL ?? ""
   await expectOnlyOwnRows(page, origin, "mine")
   await expectNoneOf(page, origin, OTHER_MARKERS)
+  await expectCatalogLacks(page, origin, "Bolas Otraorg")
 })
 
 test("a club cookie naming another organization's club is ignored", async ({
@@ -260,6 +274,7 @@ test.describe("another organization", () => {
     await loginAs(page, OWNER_EMAIL, OTHER_PASSWORD, other)
     await expectOnlyOwnRows(page, other, "theirs")
     await expectNoneOf(page, other, DEFAULT_MARKERS)
+    await expectCatalogLacks(page, other, "Water Bottle")
 
     // Not even when its club cookie names the default organization's club.
     await page

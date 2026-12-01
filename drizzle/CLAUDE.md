@@ -13,6 +13,7 @@ The tables scoped to the organization instead of a club:
 | `club` | The club tenant itself. |
 | `club_member` | Links users to clubs. It has `club_id`, but it's read to find out a request's club, before one is known. |
 | `user`, `session`, `account`, `verification` | Better Auth's identity tables. A user belongs to one organization and can reach several of its clubs. |
+| `product` | The catalog is shared by the organization's clubs; each club's price and stock are in `club_product`. |
 
 `organization` itself is the only table with neither: the request's host picks it by slug, before anything is scoped.
 
@@ -47,7 +48,7 @@ What RLS protects against: a query that forgets its `club_id` filter, or a join 
 ## Where the organization and club come from
 
 - **Requests:** `tenantScopeMiddleware` (`src/start.ts`) finds the organization from the host (`<slug>.<APP_BASE_URL host>`, `src/lib/organizations.ts`) and scopes the request to it, or answers 404. The probes, `/api/metrics` and `/api/platform/*` run without one. `resolveActiveClubId` (`src/lib/auth.server.ts`, which `currentClubId` and `requireClubId` call) adds the active club. Server functions get the scope automatically by going through those helpers.
-- **A club named explicitly:** wrap the work in `withClubScope(clubId, fn)`. It looks up the club's organization in the current scope, so inside an organization only its own clubs are found. This covers creating a club (`createClubRecord`) and inventory imports from the user's other clubs.
+- **A club named explicitly:** wrap the work in `withClubScope(clubId, fn)`. It looks up the club's organization in the current scope, so inside an organization only its own clubs are found. This covers creating a club (`createClubRecord`).
 - **Work outside the request's async context:** the AI tools run while the response streams, after it's gone, so they capture the organization and club in the chat route and enter `withOrganizationScope(organizationId, () => withClubScope(clubId, fn))`.
 - **An organization named explicitly** (the platform API, scripts): `withOrganizationScope(organizationId, fn)`.
 - **Scripts and tests acting on every club:** `bypassRlsForProcess(organizationId?)` (seed, reset, the integration suite) or `withRlsBypass(fn)`. The organization, when given, only fills the `organization_id` default on inserts: the seed and tests use the default organization (`DEFAULT_ORGANIZATION_ID`, created by migration 0026). Raw `pg` pools that skip `@/db` (`migrate.ts`, the integration suite's own pool) connect with `options: "-c app.bypass_rls=on"` (the suite adds `-c app.organization_id=…`). Only do that on direct connections, never through PgBouncer. Never bypass in app code.

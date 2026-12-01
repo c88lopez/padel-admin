@@ -1,75 +1,84 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, asc, eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { stockItem } from "@/db/schema"
+import { clubProduct } from "@/db/schema"
 import {
   currentClubId,
   requireClubId,
-  requirePermission,
-  resolveActiveClubId,
+  requireOrganizationId,
 } from "@/lib/auth.server"
-import { AppError } from "@/lib/errors"
-import { listImportableStockItems as listImportable } from "@/lib/inventory.server"
+import {
+  addClubProductRecord,
+  listClubProductRows,
+  searchCatalog,
+  updateClubProductRecord,
+  updateProductRecord,
+} from "@/lib/products.server"
 
-const stockItemInput = z.object({
-  name: z.string().min(1),
-  category: z.string().min(1),
-  price: z.coerce.number().positive(),
+const optionalMoney = z.coerce.number().min(0).nullable().optional()
+
+const productFields = z.object({
+  name: z.string().trim().min(1),
+  category: z.string().trim().min(1),
+  cost: optionalMoney,
+  price: optionalMoney,
+})
+
+const clubFields = z.object({
+  price: optionalMoney,
   stock: z.coerce.number().int().min(0),
   lowStockThreshold: z.coerce.number().int().min(0),
 })
 
-export const listStockItems = createServerFn({ method: "GET" }).handler(
+const addInput = z.union([
+  clubFields.extend({ productId: z.string().min(1) }),
+  clubFields.extend({ product: productFields }),
+])
+
+export const listClubProducts = createServerFn({ method: "GET" }).handler(
   async () => {
     const clubId = await currentClubId()
-    return db
-      .select()
-      .from(stockItem)
-      .where(eq(stockItem.clubId, clubId))
-      .orderBy(asc(stockItem.name))
+    return listClubProductRows(requireOrganizationId(), clubId)
   }
 )
 
-// Items from the caller's other clubs that the new-item drawer can copy. The
-// clubs come from the caller's own memberships, never from the client.
-export const listImportableStockItems = createServerFn({
-  method: "GET",
-}).handler(async () => {
-  const session = await requirePermission("inventory:manage")
-  const clubId = await resolveActiveClubId(session.user)
-  if (!clubId)
-    throw new AppError(
-      "errors.clubContextRequired",
-      "Esta acción requiere un club activo."
-    )
-  return listImportable(session.user.id, clubId)
-})
-
-export const createStockItem = createServerFn({ method: "POST" })
-  .validator((data: unknown) => stockItemInput.parse(data))
-  .handler(async ({ data }) => {
-    const clubId = await requireClubId("inventory:manage")
-    const [created] = await db
-      .insert(stockItem)
-      .values({ ...data, clubId })
-      .returning()
-    return created
-  })
-
-export const updateStockItem = createServerFn({ method: "POST" })
+// The organization's catalog minus what the club already carries, for the add
+// drawer.
+export const searchProducts = createServerFn({ method: "GET" })
   .validator((data: unknown) =>
-    stockItemInput.extend({ id: z.string().min(1) }).parse(data)
+    z.object({ query: z.string().max(100).default("") }).parse(data)
   )
   .handler(async ({ data }) => {
     const clubId = await requireClubId("inventory:manage")
-    const { id, ...values } = data
-    const [updated] = await db
-      .update(stockItem)
-      .set(values)
-      .where(and(eq(stockItem.id, id), eq(stockItem.clubId, clubId)))
-      .returning()
-    return updated
+    return searchCatalog(requireOrganizationId(), clubId, data.query)
+  })
+
+export const addClubProduct = createServerFn({ method: "POST" })
+  .validator((data: unknown) => addInput.parse(data))
+  .handler(async ({ data }) => {
+    const clubId = await requireClubId("inventory:manage")
+    return addClubProductRecord(requireOrganizationId(), clubId, data)
+  })
+
+export const updateClubProduct = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    clubFields.extend({ id: z.string().min(1) }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    const clubId = await requireClubId("inventory:manage")
+    const { id, ...fields } = data
+    return updateClubProductRecord(clubId, id, fields)
+  })
+
+export const updateProduct = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    productFields.extend({ id: z.string().min(1) }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    const clubId = await requireClubId("inventory:manage")
+    const { id, ...fields } = data
+    return updateProductRecord(requireOrganizationId(), clubId, id, fields)
   })
 
 export const setStockLevel = createServerFn({ method: "POST" })
@@ -81,19 +90,21 @@ export const setStockLevel = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const clubId = await requireClubId("inventory:manage")
     const [updated] = await db
-      .update(stockItem)
+      .update(clubProduct)
       .set({ stock: data.stock })
-      .where(and(eq(stockItem.id, data.id), eq(stockItem.clubId, clubId)))
+      .where(and(eq(clubProduct.id, data.id), eq(clubProduct.clubId, clubId)))
       .returning()
     return updated
   })
 
-export const deleteStockItem = createServerFn({ method: "POST" })
+// Removes the product from the club. The catalog keeps it: other clubs may
+// carry it.
+export const removeClubProduct = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
   .handler(async ({ data }) => {
     const clubId = await requireClubId("inventory:manage")
     await db
-      .delete(stockItem)
-      .where(and(eq(stockItem.id, data.id), eq(stockItem.clubId, clubId)))
+      .delete(clubProduct)
+      .where(and(eq(clubProduct.id, data.id), eq(clubProduct.clubId, clubId)))
     return { id: data.id }
   })

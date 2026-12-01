@@ -13,7 +13,7 @@ import {
 } from "@/components/assistant-panel"
 import { getSession } from "@/lib/auth.functions"
 import { getClubContext } from "@/lib/clubs.functions"
-import { listStockItems } from "@/lib/inventory.functions"
+import { listClubProducts } from "@/lib/inventory.functions"
 import { getAppSettings } from "@/lib/app-settings.functions"
 import { applyUiSettings } from "@/lib/ui-settings"
 import { useUiSettings } from "@/hooks/use-ui-settings"
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_authenticated")({
     return { user: session.user }
   },
   loader: async () => ({
-    stockItems: await listStockItems(),
+    products: await listClubProducts(),
     clubContext: await getClubContext(),
     appSettings: await getAppSettings(),
   }),
@@ -36,7 +36,7 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   const { user } = Route.useRouteContext()
-  const { stockItems, clubContext } = Route.useLoaderData()
+  const { products, clubContext } = Route.useLoaderData()
 
   // The server renders the saved UI before first paint (see __root.tsx); this
   // keeps <html> in step on client-side changes: a club switch or a new
@@ -58,7 +58,7 @@ function AuthenticatedLayout() {
               <CommandPalette activities={clubContext.activities} />
               <div className="ml-auto flex items-center gap-3">
                 <AssistantTrigger />
-                <NotificationsDrawer stockItems={stockItems} />
+                <NotificationsDrawer products={products} />
               </div>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">

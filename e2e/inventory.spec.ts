@@ -9,31 +9,56 @@ import {
   openRowMenu,
 } from "./helpers"
 
-// Creates a stock item through the drawer and returns its unique name. `stock`
-// and `threshold` let callers create low-stock (stock <= threshold) items.
+// Adds a new catalog product to the club through the drawer and returns its
+// unique name. `price` is the product's default price; `clubPrice` the club's
+// own. `stock` and `threshold` let callers create low-stock items.
 async function createItem(
   page: Page,
   {
     price = 9.5,
+    clubPrice,
     stock = 25,
     threshold = 5,
-  }: { price?: number; stock?: number; threshold?: number } = {}
+  }: {
+    price?: number
+    clubPrice?: number
+    stock?: number
+    threshold?: number
+  } = {}
 ): Promise<string> {
   const name = `E2E Item ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
-  const dialog = await openDrawer(page, "Nuevo artículo")
-  await dialog.getByLabel("Nombre del producto").fill(name)
+  const dialog = await openDrawer(page, "Agregar producto")
+  await dialog.getByLabel("Buscar en el catálogo").fill(name)
+  await dialog.getByRole("button", { name: "Crear producto nuevo" }).click()
+  await expect(dialog.getByLabel("Nombre del producto")).toHaveValue(name)
   await selectOption(page, dialog, "Categoría", "Bebidas")
-  // The price label includes the currency symbol, e.g. "Price ($)".
-  await dialog.getByLabel(/^Precio/).fill(String(price))
+  // The price labels include the currency symbol, e.g. "Precio por defecto ($)".
+  await dialog.getByLabel(/^Precio por defecto/).fill(String(price))
+  if (clubPrice !== undefined)
+    await dialog.getByLabel(/^Precio en este club/).fill(String(clubPrice))
   await dialog.getByLabel("Stock", { exact: true }).fill(String(stock))
   await dialog.getByLabel("Umbral de stock bajo").fill(String(threshold))
-  await dialog.getByRole("button", { name: "Agregar artículo" }).click()
+  await dialog.getByRole("button", { name: "Agregar producto" }).click()
   // Toasts can briefly overlap when creating several items in a row.
-  await expect(page.getByText("Artículo creado").first()).toBeVisible()
+  await expect(page.getByText("Producto agregado").first()).toBeVisible()
   // Wait for the drawer to finish closing so a follow-up create can't click the
   // still-animating one.
   await expect(dialog).toBeHidden()
   return name
+}
+
+// Records a sale of one product, today.
+async function sell(page: Page, name: string, quantity: number) {
+  await page.goto("/inventory/sales-log")
+  await waitForHydration(page)
+  const dialog = await openDrawer(page, "Nueva venta")
+  await pickCalendarDay(page, dialog, await dateKeyAhead(page, 0, false))
+  // The product option text is "{name} ({stock} en stock)": match by name.
+  await dialog.getByLabel("Producto").click()
+  await page.getByRole("option", { name: new RegExp(name) }).click()
+  await dialog.getByLabel("Cant.").fill(String(quantity))
+  await dialog.getByRole("button", { name: "Registrar venta" }).click()
+  await expect(page.getByText("Venta registrada")).toBeVisible()
 }
 
 // Opens /inventory fresh and filters to a unique product (the table paginates at
@@ -45,7 +70,7 @@ async function findRow(page: Page, name: string): Promise<Locator> {
   return page.getByRole("row", { name: new RegExp(name) })
 }
 
-test("creates a stock item", async ({ page }) => {
+test("adds a new product to the club", async ({ page }) => {
   await page.goto("/inventory")
   await waitForHydration(page)
   const name = await createItem(page)
@@ -54,7 +79,7 @@ test("creates a stock item", async ({ page }) => {
   await expect(page.getByRole("cell", { name, exact: true })).toBeVisible()
 })
 
-test("edits a stock item", async ({ page }) => {
+test("edits a product", async ({ page }) => {
   await page.goto("/inventory")
   await waitForHydration(page)
   const name = await createItem(page)
@@ -67,7 +92,7 @@ test("edits a stock item", async ({ page }) => {
   const updated = `${name} edited`
   await dialog.getByLabel("Nombre del producto").fill(updated)
   await dialog.getByRole("button", { name: "Guardar cambios" }).click()
-  await expect(page.getByText("Artículo actualizado")).toBeVisible()
+  await expect(page.getByText("Producto actualizado")).toBeVisible()
 
   await findRow(page, updated)
   await expect(
@@ -75,22 +100,72 @@ test("edits a stock item", async ({ page }) => {
   ).toBeVisible()
 })
 
-test("deletes a stock item", async ({ page }) => {
+test("removes a product from the club, keeping it in the catalog", async ({
+  page,
+}) => {
   await page.goto("/inventory")
   await waitForHydration(page)
   const name = await createItem(page)
 
   const row = await findRow(page, name)
   await openRowMenu(page, row)
-  await page.getByRole("menuitem", { name: "Eliminar" }).click()
+  await page.getByRole("menuitem", { name: "Quitar del club" }).click()
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Eliminar" })
+    .getByRole("button", { name: "Quitar del club" })
     .click()
-  await expect(page.getByText("Artículo eliminado")).toBeVisible()
+  await expect(page.getByText("Producto quitado del club")).toBeVisible()
 
   await findRow(page, name)
   await expect(page.getByRole("cell", { name, exact: true })).toHaveCount(0)
+
+  // The catalog still has it, so it can be added back.
+  const dialog = await openDrawer(page, "Agregar producto")
+  await dialog.getByLabel("Buscar en el catálogo").fill(name)
+  await dialog.getByRole("button", { name: new RegExp(name) }).click()
+  await dialog.getByLabel("Umbral de stock bajo").fill("1")
+  await dialog.getByRole("button", { name: "Agregar producto" }).click()
+  await expect(page.getByText("Producto agregado")).toBeVisible()
+  await findRow(page, name)
+  await expect(page.getByRole("cell", { name, exact: true })).toBeVisible()
+})
+
+test("sells at the club's price, and a later price change keeps the sale", async ({
+  page,
+}) => {
+  await page.goto("/inventory")
+  await waitForHydration(page)
+  const name = await createItem(page, { price: 4, clubPrice: 6 })
+
+  let row = await findRow(page, name)
+  await expect(row).toContainText("$6.00")
+  await expect(row).not.toContainText("por defecto")
+
+  await sell(page, name, 1)
+  await page.goto("/inventory/sales-log")
+  await waitForHydration(page)
+  await page.getByPlaceholder("Buscar ventas...").fill(name)
+  const sale = page.getByRole("row", { name: /1 artículo/ })
+  await expect(sale).toContainText("$6.00")
+
+  // Back to the default price.
+  row = await findRow(page, name)
+  await openRowMenu(page, row)
+  await page.getByRole("menuitem", { name: "Editar" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel(/^Precio en este club/).fill("")
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click()
+  await expect(page.getByText("Producto actualizado")).toBeVisible()
+  row = await findRow(page, name)
+  await expect(row).toContainText("$4.00")
+  await expect(row).toContainText("por defecto")
+
+  await page.goto("/inventory/sales-log")
+  await waitForHydration(page)
+  await page.getByPlaceholder("Buscar ventas...").fill(name)
+  await expect(page.getByRole("row", { name: /1 artículo/ })).toContainText(
+    "$6.00"
+  )
 })
 
 test("flags an item below its low-stock threshold", async ({ page }) => {
@@ -110,17 +185,7 @@ test("records a sale in the sales log", async ({ page }) => {
   await page.goto("/inventory")
   await waitForHydration(page)
   const name = await createItem(page, { stock: 25, threshold: 5 })
-
-  await page.goto("/inventory/sales-log")
-  await waitForHydration(page)
-  const dialog = await openDrawer(page, "Nueva venta")
-  await pickCalendarDay(page, dialog, await dateKeyAhead(page, 0, false))
-  // The product option text is "{name} ({stock} in stock)" — match by name.
-  await dialog.getByLabel("Producto").click()
-  await page.getByRole("option", { name: new RegExp(name) }).click()
-  await dialog.getByLabel("Cant.").fill("2")
-  await dialog.getByRole("button", { name: "Registrar venta" }).click()
-  await expect(page.getByText("Venta registrada")).toBeVisible()
+  await sell(page, name, 2)
 
   // Stock should have decremented from 25 to 23.
   const row = await findRow(page, name)

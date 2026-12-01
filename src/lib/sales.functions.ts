@@ -1,14 +1,14 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { desc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { sale, saleItem, stockItem } from "@/db/schema"
+import { sale, saleItem } from "@/db/schema"
 import {
   currentClubId,
   requirePermission,
   resolveActiveClubId,
 } from "@/lib/auth.server"
-import { aggregateQuantities, findStockShortages } from "@/lib/inventory"
+import { createSaleRecord } from "@/lib/sales.server"
 import type { SaleLineItem } from "@/lib/sales"
 import { AppError } from "@/lib/errors"
 
@@ -17,9 +17,8 @@ const saleInput = z.object({
   items: z
     .array(
       z.object({
-        stockItemId: z.string().min(1),
+        clubProductId: z.string().min(1),
         quantity: z.coerce.number().int().positive(),
-        unitPrice: z.coerce.number().positive(),
       })
     )
     .min(1),
@@ -79,55 +78,5 @@ export const createSale = createServerFn({ method: "POST" })
         "errors.clubContextRequired",
         "Esta acción requiere un club activo."
       )
-
-    return db.transaction(async (tx) => {
-      const ids = [...new Set(data.items.map((i) => i.stockItemId))]
-      const levels = await tx
-        .select({
-          id: stockItem.id,
-          name: stockItem.name,
-          stock: stockItem.stock,
-        })
-        .from(stockItem)
-        .where(and(inArray(stockItem.id, ids), eq(stockItem.clubId, clubId)))
-
-      const shortages = findStockShortages(data.items, levels)
-      if (shortages.length > 0) {
-        const detail = shortages
-          .map((s) => `${s.name} (${s.requested}/${s.available})`)
-          .join(", ")
-        throw new AppError(
-          "errors.sale.insufficientStock",
-          `Stock insuficiente: ${detail}`
-        )
-      }
-
-      const nameById = new Map(levels.map((l) => [l.id, l.name]))
-      const [createdSale] = await tx
-        .insert(sale)
-        .values({ date: data.date, soldBy: session.user.name, clubId })
-        .returning()
-
-      await tx.insert(saleItem).values(
-        data.items.map((i) => ({
-          saleId: createdSale.id,
-          clubId,
-          stockItemId: i.stockItemId,
-          name: nameById.get(i.stockItemId) ?? "",
-          quantity: i.quantity,
-          unitPrice: i.unitPrice,
-        }))
-      )
-
-      // Decrement stock for each distinct product sold.
-      const soldQty = aggregateQuantities(data.items)
-      for (const [id, qty] of soldQty) {
-        await tx
-          .update(stockItem)
-          .set({ stock: sql`${stockItem.stock} - ${qty}` })
-          .where(inArray(stockItem.id, [id]))
-      }
-
-      return createdSale
-    })
+    return createSaleRecord(clubId, session.user.name, data)
   })

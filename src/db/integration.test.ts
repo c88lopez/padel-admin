@@ -22,7 +22,8 @@ import {
   reservation,
   sale,
   saleItem,
-  stockItem,
+  clubProduct,
+  product,
   user,
 } from "@/db/schema"
 import { bypassRlsForProcess } from "@/db/tenant"
@@ -30,7 +31,6 @@ import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations"
 import { DEFAULT_RESERVATION_SETTINGS } from "@/lib/reservation-settings"
 import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
 import { findOverlap } from "@/lib/reservation-overlap"
-import { findStockShortages } from "@/lib/inventory"
 import { classStatus } from "@/lib/classes"
 import type { RecurrenceRule } from "@/lib/recurrence"
 import type { ClassSeriesEdit } from "@/lib/class-series-edit.server"
@@ -130,7 +130,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
   beforeEach(async () => {
     await db.delete(saleItem)
     await db.delete(sale)
-    await db.delete(stockItem)
+    await db.delete(clubProduct)
+    await db.delete(product)
     await db.delete(coachClass)
     await db.delete(coach)
     await db.delete(reservation)
@@ -385,158 +386,262 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
   })
 
-  describe("inventory", () => {
-    it("supports stock item create / list / update / delete", async () => {
-      const [created] = await db
-        .insert(stockItem)
-        .values({
-          name: "Test Drink",
+  describe("inventory (products.server, sales.server)", () => {
+    const ORG = DEFAULT_ORGANIZATION_ID
+
+    async function addNew(
+      clubId: string,
+      name: string,
+      opts: {
+        price?: number | null
+        clubPrice?: number | null
+        stock?: number
+      } = {}
+    ) {
+      const { addClubProductRecord } = await import("@/lib/products.server")
+      return addClubProductRecord(ORG, clubId, {
+        product: {
+          name,
           category: "Drinks",
-          price: 2.5,
-          stock: 30,
-          clubId: CLUB_ID,
-        })
-        .returning()
-      expect(created.id).toBeTruthy()
-      expect(created.price).toBe(2.5)
-
-      await db
-        .update(stockItem)
-        .set({ stock: 25 })
-        .where(eq(stockItem.id, created.id))
-      const [updated] = await db
-        .select()
-        .from(stockItem)
-        .where(eq(stockItem.id, created.id))
-      expect(updated.stock).toBe(25)
-
-      await db.delete(stockItem).where(eq(stockItem.id, created.id))
-      expect(await db.select().from(stockItem)).toHaveLength(0)
-    })
-
-    it("decrements stock when a sale is recorded and cascades item deletes", async () => {
-      const [drink] = await db
-        .insert(stockItem)
-        .values({
-          name: "Energy Drink",
-          category: "Drinks",
-          price: 2.5,
-          stock: 10,
-          clubId: CLUB_ID,
-        })
-        .returning()
-
-      const [createdSale] = await db
-        .insert(sale)
-        .values({ date: "2026-02-01", soldBy: "Front Desk", clubId: CLUB_ID })
-        .returning()
-      await db.insert(saleItem).values({
-        saleId: createdSale.id,
-        clubId: CLUB_ID,
-        stockItemId: drink.id,
-        name: drink.name,
-        quantity: 3,
-        unitPrice: 2.5,
+          cost: 0.4,
+          price: opts.price ?? null,
+        },
+        price: opts.clubPrice ?? null,
+        stock: opts.stock ?? 10,
+        lowStockThreshold: 2,
       })
-      await db
-        .update(stockItem)
-        .set({ stock: sql`${stockItem.stock} - ${3}` })
-        .where(eq(stockItem.id, drink.id))
-
-      const [afterSale] = await db
-        .select()
-        .from(stockItem)
-        .where(eq(stockItem.id, drink.id))
-      expect(afterSale.stock).toBe(7)
-
-      // Deleting the sale cascades to its line items.
-      await db.delete(sale).where(eq(sale.id, createdSale.id))
-      expect(await db.select().from(saleItem)).toHaveLength(0)
-    })
-
-    it("detects shortages against live stock levels", async () => {
-      const [racket] = await db
-        .insert(stockItem)
-        .values({
-          name: "Padel Racket (Pro)",
-          category: "Equipment",
-          price: 149.99,
-          stock: 2,
-          clubId: CLUB_ID,
-        })
-        .returning()
-
-      const levels = await db
-        .select({
-          id: stockItem.id,
-          name: stockItem.name,
-          stock: stockItem.stock,
-        })
-        .from(stockItem)
-
-      expect(
-        findStockShortages([{ stockItemId: racket.id, quantity: 2 }], levels)
-      ).toEqual([])
-      expect(
-        findStockShortages([{ stockItemId: racket.id, quantity: 3 }], levels)
-      ).toHaveLength(1)
-    })
-  })
-
-  describe("importable stock items (inventory.server)", () => {
-    async function userIn(email: string, clubIds: string[]) {
-      const { setMemberships } = await import("@/lib/club-members.server")
-      const id = randomUUID()
-      await db.insert(user).values({
-        id,
-        name: "Inventory User",
-        email,
-        emailVerified: true,
-        role: "Manager",
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      await setMemberships(id, clubIds)
-      return id
     }
 
-    beforeEach(async () => {
-      await db.insert(stockItem).values([
-        { name: "Agua", category: "Drinks", price: 1, clubId: CLUB_ID },
+    it("shares one product between two clubs, each with its own price", async () => {
+      const { listClubProductRows } = await import("@/lib/products.server")
+      const a = await addNew(CLUB_ID, "Agua", { price: 1 })
+      // Another spelling of the same name reuses the product.
+      const b = await addNew(CLUB_B_ID, "  agua ", { clubPrice: 1.5 })
+      expect(b.productId).toBe(a.productId)
+      expect(await db.select().from(product)).toHaveLength(1)
+
+      const [inA] = await listClubProductRows(ORG, CLUB_ID)
+      const [inB] = await listClubProductRows(ORG, CLUB_B_ID)
+      expect(inA).toMatchObject({
+        name: "Agua",
+        defaultPrice: 1,
+        price: null,
+        effectivePrice: 1,
+      })
+      expect(inB).toMatchObject({ price: 1.5, effectivePrice: 1.5 })
+    })
+
+    it("refuses adding a product the club already carries", async () => {
+      const { addClubProductRecord } = await import("@/lib/products.server")
+      const row = await addNew(CLUB_ID, "Grip", { price: 4 })
+      await expect(
+        addClubProductRecord(ORG, CLUB_ID, {
+          productId: row.productId,
+          stock: 1,
+          lowStockThreshold: 1,
+        })
+      ).rejects.toThrow("errors.product.alreadyInClub")
+    })
+
+    it("snapshots the effective price and cost on a sale, and decrements stock", async () => {
+      const { createSaleRecord } = await import("@/lib/sales.server")
+      const { updateClubProductRecord, updateProductRecord } =
+        await import("@/lib/products.server")
+      const row = await addNew(CLUB_ID, "Energy Drink", {
+        price: 2,
+        clubPrice: 2.5,
+      })
+
+      const created = await createSaleRecord(CLUB_ID, "Front Desk", {
+        date: "2026-02-01",
+        items: [{ clubProductId: row.id, quantity: 3 }],
+      })
+      const [line] = await db
+        .select()
+        .from(saleItem)
+        .where(eq(saleItem.saleId, created.id))
+      expect(line).toMatchObject({
+        clubProductId: row.id,
+        productId: row.productId,
+        name: "Energy Drink",
+        quantity: 3,
+        unitPrice: 2.5,
+        unitCost: 0.4,
+      })
+      const [after] = await db
+        .select()
+        .from(clubProduct)
+        .where(eq(clubProduct.id, row.id))
+      expect(after.stock).toBe(7)
+
+      // Later price, cost and name changes leave the sale alone.
+      await updateClubProductRecord(CLUB_ID, row.id, {
+        price: 3,
+        stock: 7,
+        lowStockThreshold: 2,
+      })
+      await updateProductRecord(ORG, CLUB_ID, row.productId, {
+        name: "Energy Drink XL",
+        category: "Drinks",
+        cost: 0.9,
+        price: 2,
+      })
+      const [unchanged] = await db
+        .select()
+        .from(saleItem)
+        .where(eq(saleItem.saleId, created.id))
+      expect(unchanged).toMatchObject({
+        name: "Energy Drink",
+        unitPrice: 2.5,
+        unitCost: 0.4,
+      })
+    })
+
+    it("refuses selling a product without a price, or more than the stock", async () => {
+      const { createSaleRecord } = await import("@/lib/sales.server")
+      const unpriced = await addNew(CLUB_ID, "Mystery")
+      await expect(
+        createSaleRecord(CLUB_ID, "Front Desk", {
+          date: "2026-02-01",
+          items: [{ clubProductId: unpriced.id, quantity: 1 }],
+        })
+      ).rejects.toThrow("errors.sale.missingPrice")
+
+      const racket = await addNew(CLUB_ID, "Racket", { price: 100, stock: 2 })
+      await expect(
+        createSaleRecord(CLUB_ID, "Front Desk", {
+          date: "2026-02-01",
+          items: [
+            { clubProductId: racket.id, quantity: 2 },
+            { clubProductId: racket.id, quantity: 1 },
+          ],
+        })
+      ).rejects.toThrow("errors.sale.insufficientStock")
+      expect(await db.select().from(sale)).toHaveLength(0)
+      const [kept] = await db
+        .select()
+        .from(clubProduct)
+        .where(eq(clubProduct.id, racket.id))
+      expect(kept.stock).toBe(2)
+    })
+
+    it("doesn't sell another club's product", async () => {
+      const { createSaleRecord } = await import("@/lib/sales.server")
+      const theirs = await addNew(CLUB_B_ID, "Towel", { price: 9 })
+      await expect(
+        createSaleRecord(CLUB_ID, "Front Desk", {
+          date: "2026-02-01",
+          items: [{ clubProductId: theirs.id, quantity: 1 }],
+        })
+      ).rejects.toThrow("errors.sale.insufficientStock")
+    })
+
+    it("keeps the catalog product when a club removes it", async () => {
+      const { createSaleRecord } = await import("@/lib/sales.server")
+      const row = await addNew(CLUB_ID, "Socks", { price: 5 })
+      const created = await createSaleRecord(CLUB_ID, "Front Desk", {
+        date: "2026-02-01",
+        items: [{ clubProductId: row.id, quantity: 1 }],
+      })
+      await db.delete(clubProduct).where(eq(clubProduct.id, row.id))
+
+      expect(await db.select().from(product)).toHaveLength(1)
+      const [line] = await db
+        .select()
+        .from(saleItem)
+        .where(eq(saleItem.saleId, created.id))
+      expect(line).toMatchObject({
+        clubProductId: null,
+        productId: row.productId,
+      })
+      // Nor can a product a club carries be deleted from the catalog.
+      await addNew(CLUB_B_ID, "Socks")
+      await expect(
+        db.delete(product).where(eq(product.id, row.productId))
+      ).rejects.toThrow()
+    })
+
+    it("edits shared fields only for a carried product, without duplicate names", async () => {
+      const { updateProductRecord } = await import("@/lib/products.server")
+      const water = await addNew(CLUB_ID, "Water", { price: 1 })
+      await addNew(CLUB_ID, "Juice", { price: 2 })
+      const towel = await addNew(CLUB_B_ID, "Towel", { price: 9 })
+
+      await expect(
+        updateProductRecord(ORG, CLUB_ID, water.productId, {
+          name: " JUICE ",
+          category: "Drinks",
+        })
+      ).rejects.toThrow("errors.product.duplicateName")
+      await expect(
+        updateProductRecord(ORG, CLUB_ID, towel.productId, {
+          name: "Hijacked",
+          category: "Drinks",
+        })
+      ).rejects.toThrow("errors.product.notInClub")
+
+      const renamed = await updateProductRecord(ORG, CLUB_ID, water.productId, {
+        name: "Water (500ml)",
+        category: "Drinks",
+        cost: null,
+        price: 1.2,
+      })
+      expect(renamed).toMatchObject({ name: "Water (500ml)", price: 1.2 })
+    })
+
+    it("bulk-loads rows into the catalog and the club (the AI tool)", async () => {
+      const { bulkLoadClubProducts, listClubProductRows } =
+        await import("@/lib/products.server")
+      await addNew(CLUB_B_ID, "Grip", { price: 4 })
+
+      const result = await bulkLoadClubProducts(ORG, CLUB_ID, [
         {
-          name: "Grip",
+          name: "grip",
           category: "Accessories",
           price: 4.5,
-          stock: 30,
-          lowStockThreshold: 6,
-          clubId: CLUB_B_ID,
+          stock: 3,
+          lowStockThreshold: 1,
+        },
+        {
+          name: "Balls",
+          category: "Equipment",
+          price: 7,
+          stock: 20,
+          lowStockThreshold: 5,
         },
       ])
-    })
+      expect(result).toEqual({ loaded: 2, createdProducts: 1 })
 
-    it("lists the other clubs' items, without the active club's", async () => {
-      const { listImportableStockItems } =
-        await import("@/lib/inventory.server")
-      const id = await userIn("both@test.dev", [CLUB_ID, CLUB_B_ID])
-
-      const clubs = await listImportableStockItems(id, CLUB_ID)
-      expect(clubs).toHaveLength(1)
-      expect(clubs[0]).toMatchObject({ id: CLUB_B_ID, name: "Second Club" })
-      expect(clubs[0].items).toEqual([
+      const rows = await listClubProductRows(ORG, CLUB_ID)
+      expect(rows).toEqual([
+        expect.objectContaining({
+          name: "Balls",
+          price: null,
+          effectivePrice: 7,
+        }),
+        // The existing product keeps its default; the club gets an override.
         expect.objectContaining({
           name: "Grip",
-          category: "Accessories",
+          defaultPrice: 4,
           price: 4.5,
-          lowStockThreshold: 6,
+          stock: 3,
         }),
       ])
-    })
 
-    it("never reads a club the user doesn't belong to", async () => {
-      const { listImportableStockItems } =
-        await import("@/lib/inventory.server")
-      const id = await userIn("only-a@test.dev", [CLUB_ID])
-      expect(await listImportableStockItems(id, CLUB_ID)).toEqual([])
+      // Loading again updates the club's rows instead of duplicating them.
+      await bulkLoadClubProducts(ORG, CLUB_ID, [
+        {
+          name: "Balls",
+          category: "Equipment",
+          price: 7,
+          stock: 8,
+          lowStockThreshold: 5,
+        },
+      ])
+      const balls = (await listClubProductRows(ORG, CLUB_ID)).find(
+        (r) => r.name === "Balls"
+      )
+      expect(balls?.stock).toBe(8)
     })
   })
 
@@ -640,12 +745,13 @@ describe.skipIf(!TEST_URL)("database integration", () => {
   // by clubId, so one club must never read or mutate another club's rows.
   describe("row-level security", () => {
     // Scoped to the organization instead of a club: clubs, memberships (they
-    // have club_id, but are read before a request knows its club) and Better
-    // Auth's identity tables (see drizzle/CLAUDE.md).
+    // have club_id, but are read before a request knows its club), Better
+    // Auth's identity tables and the product catalog (see drizzle/CLAUDE.md).
     const ORGANIZATION_SCOPED = [
       "account",
       "club",
       "club_member",
+      "product",
       "session",
       "user",
       "verification",
@@ -1117,6 +1223,86 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         // The active_club_id cookie naming the default organization's club.
         expect(chooseActiveClub(ids, CLUB_ID)).toBe(ORG_B_CLUB_ID)
       }
+    })
+
+    it("keeps each organization's product catalog to itself", async () => {
+      const { withClubScope, withOrganizationScope } =
+        await import("@/db/tenant")
+      const { addClubProductRecord, searchCatalog } =
+        await import("@/lib/products.server")
+      const inOrgB = <T>(fn: () => Promise<T>) =>
+        withOrganizationScope(ORG_B_ID, () => withClubScope(ORG_B_CLUB_ID, fn))
+      const mine = await addClubProductRecord(
+        DEFAULT_ORGANIZATION_ID,
+        CLUB_ID,
+        {
+          product: { name: "Agua", category: "Drinks", price: 1 },
+          stock: 1,
+          lowStockThreshold: 1,
+        }
+      )
+
+      // The other organization doesn't see it, even without its own filter.
+      expect(
+        await inOrgB(() => searchCatalog(ORG_B_ID, ORG_B_CLUB_ID, ""))
+      ).toEqual([])
+      const { db: appDb } = await import("@/db")
+      expect(
+        await inOrgB(() => appDb.select({ id: product.id }).from(product))
+      ).toEqual([])
+
+      // A product with the same name there is a separate row.
+      const theirs = await inOrgB(() =>
+        addClubProductRecord(ORG_B_ID, ORG_B_CLUB_ID, {
+          product: { name: "Agua", category: "Drinks", price: 2 },
+          stock: 1,
+          lowStockThreshold: 1,
+        })
+      )
+      expect(theirs.productId).not.toBe(mine.productId)
+
+      // Naming the first organization's product id fails, though the FK
+      // alone would accept it.
+      await expect(
+        inOrgB(() =>
+          addClubProductRecord(ORG_B_ID, ORG_B_CLUB_ID, {
+            productId: mine.productId,
+            stock: 1,
+            lowStockThreshold: 1,
+          })
+        )
+      ).rejects.toThrow("errors.product.notFound")
+
+      await db.delete(clubProduct)
+      await db.delete(product)
+    })
+
+    it("deletes an organization with its products and its clubs' rows", async () => {
+      const orgId = randomUUID()
+      const clubId = randomUUID()
+      await db
+        .insert(schema.organization)
+        .values({ id: orgId, slug: "gone", name: "Gone" })
+      await db.insert(club).values({
+        id: clubId,
+        organizationId: orgId,
+        name: "Gone",
+        slug: "gone",
+      })
+      const [p] = await db
+        .insert(product)
+        .values({ organizationId: orgId, name: "Gone", category: "Drinks" })
+        .returning()
+      await db
+        .insert(clubProduct)
+        .values({ clubId, productId: p.id, stock: 1, lowStockThreshold: 1 })
+
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, orgId))
+      expect(
+        await db.select().from(product).where(eq(product.id, p.id))
+      ).toHaveLength(0)
     })
   })
 
