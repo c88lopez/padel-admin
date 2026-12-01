@@ -1,6 +1,8 @@
 import { tool } from "ai"
 import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm"
 import { z } from "zod"
+import { GENDERS } from "@/lib/players"
+import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
 import { withClubScope, withOrganizationScope } from "@/db/tenant"
@@ -75,7 +77,7 @@ export function buildAiTools(ctx: AiToolContext) {
           .describe(
             "Maximum age, inclusive. Omit entirely for no upper bound."
           ),
-        gender: z.enum(["Male", "Female"]).optional(),
+        gender: z.enum(GENDERS).optional(),
         categories: z
           .array(z.string())
           .optional()
@@ -141,7 +143,7 @@ export function buildAiTools(ctx: AiToolContext) {
         email: z.string().email(),
         phone: z.string().min(1),
         age: z.number().int().min(5).max(99),
-        gender: z.enum(["Male", "Female"]),
+        gender: z.enum(GENDERS),
         category: z.string().min(1),
       }),
       execute: async (data) =>
@@ -173,7 +175,7 @@ export function buildAiTools(ctx: AiToolContext) {
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         startTime: z.string().regex(TIME_OF_DAY_RE),
         durationMinutes: z.number().int().min(15).max(360).default(90),
-        paymentStatus: z.enum(["paid", "partial", "unpaid"]).default("unpaid"),
+        paymentStatus: z.enum(PAYMENT_STATUSES).default("unpaid"),
       }),
       execute: async ({
         courtNumber,

@@ -1,5 +1,6 @@
 import type { NewCoach, NewTournament } from "@/db/schema"
 import type { PlayerData } from "@/lib/players.server"
+import type { PaymentStatus } from "@/lib/reservations"
 
 // Initial player roster used to seed an empty database. Mirrors the data that
 // previously lived inline in the Players route.
@@ -175,7 +176,7 @@ export interface ReservationSeed {
   bookedBy: string
   startTime: string
   durationMinutes: number
-  paymentStatus: string
+  paymentStatus: PaymentStatus
 }
 
 export const reservationSeeds: ReservationSeed[] = [

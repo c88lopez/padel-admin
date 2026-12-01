@@ -402,10 +402,7 @@ function buildColumns(clubs: ClubOption[]): ColumnDef<User>[] {
 function UsersSettingsPage() {
   const router = useRouter()
   const { users: rawUsers, clubs } = Route.useLoaderData()
-  const users: User[] = rawUsers.map((u) => ({
-    ...u,
-    role: u.role as UserRole,
-  }))
+  const users: User[] = rawUsers
 
   const columns = useMemo(() => buildColumns(clubs), [clubs])
 

@@ -53,6 +53,7 @@ import {
   classSeeds,
   tournamentSeeds,
 } from "@/db/seed-data"
+import type { UserRole, UserStatus } from "@/lib/users"
 
 // Seeding writes to several clubs, so it sees past row-level security. Its
 // clubs and logins go in the default organization (migration 0026).
@@ -141,8 +142,8 @@ async function ensureUser(opts: {
   email: string
   name: string
   password: string
-  role: string
-  status?: string
+  role: UserRole
+  status?: UserStatus
   clubId?: string
 }) {
   const existing = await db
@@ -167,7 +168,7 @@ async function ensureUser(opts: {
 }
 
 async function seedTeam() {
-  const team = [
+  const team: Omit<Parameters<typeof ensureUser>[0], "password">[] = [
     { name: "Ana Martínez", email: "ana@padelclub.com", role: "Admin" },
     { name: "Diego Ruiz", email: "diego@padelclub.com", role: "Manager" },
     { name: "Laura Fernández", email: "laura@padelclub.com", role: "Coach" },

@@ -9,6 +9,7 @@ import {
 } from "@/lib/club-members.server"
 import type { MemberClub } from "@/lib/club-members.server"
 import { reachesEveryClub } from "@/lib/permissions"
+import type { UserRole } from "@/lib/users"
 
 // Pure data-access helpers for users (no auth). Kept in a server-only module so
 // the Postgres driver (`pg`) never leaks into the client bundle. Used by the
@@ -31,7 +32,7 @@ export interface UserRecord {
 export interface UserInput {
   name: string
   email: string
-  role: string
+  role: UserRole
   password: string
   clubIds?: string[]
 }
@@ -39,7 +40,7 @@ export interface UserInput {
 export interface UserPatch {
   name?: string
   email?: string
-  role?: string
+  role?: UserRole
   clubIds?: string[]
 }
 

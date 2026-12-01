@@ -1,6 +1,9 @@
 import { pgTable, text, timestamp, boolean, unique } from "drizzle-orm/pg-core"
 import { organizationId, organizationIsolation } from "./organization-isolation"
 import { utcNow } from "./timestamps"
+import { oneOf } from "./checks"
+import { USER_ROLES, USER_STATUSES } from "@/lib/users"
+import type { UserRole, UserStatus } from "@/lib/users"
 
 // Better Auth core tables. These match the schema Better Auth's drizzle adapter
 // expects for email/password auth, plus organization_id: every identity row
@@ -22,8 +25,8 @@ export const user = pgTable(
       .notNull(),
     image: text("image"),
     // App-specific fields (declared as Better Auth additionalFields in auth.ts).
-    role: text("role").notNull().default("Front Desk"),
-    status: text("status").notNull().default("active"),
+    role: text("role").$type<UserRole>().notNull().default("Front Desk"),
+    status: text("status").$type<UserStatus>().notNull().default("active"),
     // UI preferences (src/lib/ui-settings.ts). Per user, not per club: they
     // follow the person across their clubs.
     theme: text("theme").notNull().default("light"),
@@ -36,6 +39,8 @@ export const user = pgTable(
   (t) => [
     unique("user_organization_id_email_unique").on(t.organizationId, t.email),
     organizationIsolation(),
+    oneOf("user_role_check", t.role, USER_ROLES),
+    oneOf("user_status_check", t.status, USER_STATUSES),
   ]
 )
 

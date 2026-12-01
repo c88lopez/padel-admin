@@ -3,6 +3,9 @@ import { activity } from "./activity"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { utcNow } from "./timestamps"
+import { oneOf } from "./checks"
+import { GENDERS } from "@/lib/players"
+import type { Gender } from "@/lib/players"
 
 export const player = pgTable(
   "player",
@@ -14,14 +17,14 @@ export const player = pgTable(
     email: text("email").notNull(),
     phone: text("phone").notNull(),
     age: integer("age").notNull(),
-    gender: text("gender").notNull(),
+    gender: text("gender").$type<Gender>().notNull(),
     // The padel level lives in customer_activity_profile.
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
-  () => [clubIsolation()]
+  (t) => [clubIsolation(), oneOf("player_gender_check", t.gender, GENDERS)]
 )
 
 export type Player = typeof player.$inferSelect

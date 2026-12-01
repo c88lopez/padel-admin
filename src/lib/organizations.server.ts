@@ -3,7 +3,7 @@ import { z } from "zod"
 import { db } from "@/db"
 import { withOrganizationScope } from "@/db/tenant"
 import { organization } from "@/db/schema"
-import { ORGANIZATION_SLUG } from "@/lib/organizations"
+import { ORGANIZATION_SLUG, TENANT_STATUSES } from "@/lib/organizations"
 import { createUserRecord } from "@/lib/users.server"
 import type { UserRecord } from "@/lib/users.server"
 
@@ -55,7 +55,7 @@ export const organizationPatchInput = z
   .object({
     slug: slugInput,
     name: z.string().trim().min(1),
-    status: z.enum(["active", "inactive"]),
+    status: z.enum(TENANT_STATUSES),
   })
   .partial()
 
