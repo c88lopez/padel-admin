@@ -19,6 +19,11 @@ describe("isOptionalMoney", () => {
     expect(isOptionalMoney("-1")).toBe(false)
     expect(isOptionalMoney("abc")).toBe(false)
   })
+
+  it("accepts up to the largest amount the database holds", () => {
+    expect(isOptionalMoney("99999999.99")).toBe(true)
+    expect(isOptionalMoney("100000000")).toBe(false)
+  })
 })
 
 describe("moneyValue / parseOptionalMoney", () => {

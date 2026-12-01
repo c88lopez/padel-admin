@@ -8,6 +8,7 @@ import {
   requireClubId,
   requireOrganizationId,
 } from "@/lib/auth.server"
+import { MAX_MONEY } from "@/lib/money"
 import {
   addClubProductRecord,
   listClubProductRows,
@@ -16,7 +17,12 @@ import {
   updateProductRecord,
 } from "@/lib/products.server"
 
-const optionalMoney = z.coerce.number().min(0).nullable().optional()
+const optionalMoney = z.coerce
+  .number()
+  .min(0)
+  .max(MAX_MONEY)
+  .nullable()
+  .optional()
 
 const productFields = z.object({
   name: z.string().trim().min(1),

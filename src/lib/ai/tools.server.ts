@@ -24,6 +24,7 @@ import {
 import { AppError } from "@/lib/errors"
 import { bulkLoadClubProducts } from "@/lib/products.server"
 import { logger } from "@/lib/logger.server"
+import { MAX_MONEY } from "@/lib/money"
 
 // Context captured once per request in the chat route and closed over by the
 // tools, so they never depend on async request context during streaming.
@@ -274,7 +275,7 @@ export function buildAiTools(ctx: AiToolContext) {
             z.object({
               name: z.string().min(1),
               category: z.string().min(1),
-              price: z.number().positive(),
+              price: z.number().positive().max(MAX_MONEY),
               stock: z.number().int().min(0).default(0),
               lowStockThreshold: z.number().int().min(0).default(10),
             })

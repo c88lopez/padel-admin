@@ -1,10 +1,10 @@
 import { utcNow } from "./timestamps"
+import { money } from "./money"
 import {
   pgTable,
   text,
   timestamp,
   integer,
-  doublePrecision,
   uniqueIndex,
 } from "drizzle-orm/pg-core"
 import { club } from "./club"
@@ -25,7 +25,7 @@ export const clubProduct = pgTable(
       .notNull()
       .references(() => product.id),
     // The club's price override. NULL means the product's default price.
-    price: doublePrecision("price"),
+    price: money("price"),
     stock: integer("stock").notNull().default(0),
     // Per-item low-stock threshold: items at or below this are flagged.
     lowStockThreshold: integer("low_stock_threshold").notNull().default(10),
