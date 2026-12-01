@@ -3,7 +3,8 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { z } from "zod"
 import type { ColumnDef } from "@tanstack/react-table"
 import { IconPlus } from "@tabler/icons-react"
-import { differenceInYears, parseISO } from "date-fns"
+import { parseISO } from "date-fns"
+import { ageOn } from "@/lib/birth-date"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
@@ -72,7 +73,7 @@ function CoachActions({
           id: coach.id,
           name: coach.name,
           phone: coach.phone,
-          birthday: coach.birthday ? parseISO(coach.birthday) : undefined,
+          birthDate: coach.birthDate ? parseISO(coach.birthDate) : undefined,
           activityIds: coach.activityIds,
         }}
         activities={activities}
@@ -120,12 +121,12 @@ function buildColumns(
       enableSorting: false,
     },
     {
-      accessorKey: "birthday",
-      header: "Cumpleaños",
+      accessorKey: "birthDate",
+      header: "Fecha de nacimiento",
       cell: ({ row }) => {
-        const birthday = row.getValue<string | null>("birthday")
-        return birthday
-          ? parseISO(birthday).toLocaleDateString("en-GB", {
+        const birthDate = row.getValue<string | null>("birthDate")
+        return birthDate
+          ? parseISO(birthDate).toLocaleDateString("en-GB", {
               day: "2-digit",
               month: "short",
               year: "numeric",
@@ -137,11 +138,8 @@ function buildColumns(
       id: "age",
       header: "Edad",
       cell: ({ row }) =>
-        row.original.birthday
-          ? `${differenceInYears(
-              new Date(),
-              parseISO(row.original.birthday)
-            )} años`
+        row.original.birthDate
+          ? `${ageOn(row.original.birthDate, new Date())} años`
           : "—",
     },
   ]

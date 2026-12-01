@@ -34,7 +34,9 @@ import type { LevelScale } from "@/lib/activities/levels"
 import { activityProvides } from "@/lib/activities/templates"
 import { useCustomerView } from "@/hooks/use-customer-view"
 import type { CustomerView } from "@/hooks/use-customer-view"
+import { parseISO } from "date-fns"
 import { AppError } from "@/lib/errors"
+import { ageOn } from "@/lib/birth-date"
 
 // `?activity=<id>` picks whose customers to list (padel players, pilates
 // students); without it, the club's first active activity.
@@ -116,6 +118,7 @@ function PlayerActions({
         view={view}
         player={{
           ...player,
+          birthDate: player.birthDate ? parseISO(player.birthDate) : undefined,
           category: player.category ?? "",
         }}
         open={editOpen}
@@ -172,8 +175,12 @@ function buildColumns(view: CustomerView): ColumnDef<Player>[] {
       enableSorting: false,
     },
     {
-      accessorKey: "age",
+      id: "age",
       header: "Edad",
+      accessorFn: (p) =>
+        p.birthDate ? ageOn(p.birthDate, new Date()) : undefined,
+      sortUndefined: "last",
+      cell: ({ getValue }) => getValue<number | undefined>() ?? "—",
     },
     {
       id: "actions",

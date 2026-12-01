@@ -2,6 +2,7 @@ import { tool } from "ai"
 import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { GENDERS } from "@/lib/players"
+import { ageOn, birthDateRange, isValidBirthDate } from "@/lib/birth-date"
 import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
@@ -68,7 +69,7 @@ export function buildAiTools(ctx: AiToolContext) {
           .int()
           .optional()
           .describe(
-            "Minimum age, inclusive. Omit entirely for no lower bound."
+            "Minimum age, inclusive. Omit entirely for no lower bound. Age filters only match players with a birth date on file."
           ),
         maxAge: z
           .number()
@@ -91,15 +92,18 @@ export function buildAiTools(ctx: AiToolContext) {
         inClub(async () => {
           try {
             // Ignore out-of-range age bounds: models sometimes pass sentinel
-            // values (e.g. ±Number.MAX_SAFE_INTEGER) to mean "no limit", which
-            // overflow the integer `age` column and fail the query.
+            // values (e.g. ±Number.MAX_SAFE_INTEGER) to mean "no limit".
             const inAgeRange = (n: number) => n >= 0 && n <= 150
+            const today = new Date()
+            const { earliest, latest } = birthDateRange(
+              today,
+              minAge != null && inAgeRange(minAge) ? minAge : undefined,
+              maxAge != null && inAgeRange(maxAge) ? maxAge : undefined
+            )
             const activityId = (await levelsActivityId(ctx.clubId)) ?? null
             const conds = [eq(player.clubId, ctx.clubId)]
-            if (minAge != null && inAgeRange(minAge))
-              conds.push(gte(player.age, minAge))
-            if (maxAge != null && inAgeRange(maxAge))
-              conds.push(lte(player.age, maxAge))
+            if (latest) conds.push(lte(player.birthDate, latest))
+            if (earliest) conds.push(gte(player.birthDate, earliest))
             if (gender) conds.push(eq(player.gender, gender))
             if (categories && categories.length > 0)
               conds.push(inArray(customerActivityProfile.level, categories))
@@ -111,7 +115,7 @@ export function buildAiTools(ctx: AiToolContext) {
                 fullName: player.fullName,
                 email: player.email,
                 phone: player.phone,
-                age: player.age,
+                birthDate: player.birthDate,
                 gender: player.gender,
                 category: customerActivityProfile.level,
               })
@@ -127,7 +131,14 @@ export function buildAiTools(ctx: AiToolContext) {
               .orderBy(asc(player.fullName))
               .limit(100)
 
-            return { ok: true as const, count: rows.length, players: rows }
+            return {
+              ok: true as const,
+              count: rows.length,
+              players: rows.map(({ birthDate, ...row }) => ({
+                ...row,
+                age: birthDate ? ageOn(birthDate, today) : null,
+              })),
+            }
           } catch (error) {
             logger.error({ err: error }, "ai searchPlayers failed")
             return { ok: false as const, error: readableError(error) }
@@ -142,7 +153,10 @@ export function buildAiTools(ctx: AiToolContext) {
         fullName: z.string().min(1),
         email: z.string().email(),
         phone: z.string().min(1),
-        age: z.number().int().min(5).max(99),
+        birthDate: z
+          .string()
+          .optional()
+          .describe("Birth date as YYYY-MM-DD. Omit when unknown."),
         gender: z.enum(GENDERS),
         category: z.string().min(1),
       }),
@@ -152,6 +166,11 @@ export function buildAiTools(ctx: AiToolContext) {
             if (!can(ctx.userRole, "players:manage")) {
               return { ok: false as const, error: "forbidden" }
             }
+            if (data.birthDate && !isValidBirthDate(data.birthDate, new Date()))
+              return {
+                ok: false as const,
+                error: "Invalid birth date: use a real YYYY-MM-DD in the past.",
+              }
             const created = await createPlayerRecord(ctx.clubId, data)
             return {
               ok: true as const,

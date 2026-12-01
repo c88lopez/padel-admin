@@ -9,14 +9,12 @@ import {
   listCoachRecords,
   updateCoachRecord,
 } from "@/lib/coaches.server"
+import { birthDateInput } from "@/lib/birth-date"
 
 const coachInput = z.object({
   name: z.string().min(1),
   phone: z.string().min(1),
-  birthday: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullish(),
+  birthDate: birthDateInput,
   // See CoachInput (coaches.server.ts).
   activityIds: z.array(z.string().min(1)).max(20).optional(),
 })

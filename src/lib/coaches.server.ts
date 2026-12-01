@@ -18,7 +18,7 @@ export interface CoachRecord extends Coach {
 export interface CoachInput {
   name: string
   phone: string
-  birthday?: string | null
+  birthDate?: string | null
   // Omitted: the club's only activity with classes (create) or unchanged
   // (update).
   activityIds?: string[]
@@ -95,7 +95,7 @@ export async function createCoachRecord(
       .values({
         name: data.name,
         phone: data.phone,
-        birthday: data.birthday ?? null,
+        birthDate: data.birthDate ?? null,
         clubId,
       })
       .returning()
@@ -125,7 +125,7 @@ export async function updateCoachRecord(
       .set({
         name: data.name,
         phone: data.phone,
-        birthday: data.birthday ?? null,
+        birthDate: data.birthDate ?? null,
       })
       .where(and(eq(coach.id, data.id), eq(coach.clubId, clubId)))
       .returning()

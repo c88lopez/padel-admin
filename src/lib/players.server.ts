@@ -24,7 +24,7 @@ export interface PlayerData {
   fullName: string
   email: string
   phone: string
-  age: number
+  birthDate?: string | null
   gender: Gender
   // The level, for activities that have levels; ignored otherwise.
   category: string | null

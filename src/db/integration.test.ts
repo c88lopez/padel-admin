@@ -147,7 +147,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           fullName: "Test Player",
           email: "tp@test.dev",
           phone: "+54 9 11 5000 0000",
-          age: 30,
           gender: "Male",
           clubId: CLUB_ID,
         })
@@ -156,12 +155,16 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
       expect(await db.select().from(player)).toHaveLength(1)
 
-      await db.update(player).set({ age: 31 }).where(eq(player.id, created.id))
+      expect(created.birthDate).toBeNull()
+      await db
+        .update(player)
+        .set({ birthDate: "1995-04-20" })
+        .where(eq(player.id, created.id))
       const [updated] = await db
         .select()
         .from(player)
         .where(eq(player.id, created.id))
-      expect(updated.age).toBe(31)
+      expect(updated.birthDate).toBe("1995-04-20")
 
       await db.delete(player).where(eq(player.id, created.id))
       expect(await db.select().from(player)).toHaveLength(0)
@@ -173,7 +176,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           fullName: "Test Player",
           email: "tp@test.dev",
           phone: "+54 9 11 5000 0000",
-          age: 30,
           gender: sql`'Other'`,
           clubId: CLUB_ID,
         })
@@ -684,7 +686,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .values({
           name: "Test Coach",
           phone: "+54 9 11 5000 0000",
-          birthday: "1990-01-01",
+          birthDate: "1990-01-01",
           clubId: CLUB_ID,
         })
         .returning()
@@ -704,7 +706,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(await db.select().from(coach)).toHaveLength(0)
     })
 
-    it("allows a coach without a birthday", async () => {
+    it("allows a coach without a birth date", async () => {
       const [created] = await db
         .insert(coach)
         .values({
@@ -713,7 +715,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           clubId: CLUB_ID,
         })
         .returning()
-      expect(created.birthday).toBeNull()
+      expect(created.birthDate).toBeNull()
     })
 
     it("nulls a class's coach when the coach is deleted", async () => {
@@ -722,7 +724,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .values({
           name: "Temp Coach",
           phone: "+54 9 11 5000 0001",
-          birthday: "1991-02-02",
+          birthDate: "1991-02-02",
           clubId: CLUB_ID,
         })
         .returning()
@@ -849,7 +851,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           fullName,
           email: `${randomUUID()}@test.dev`,
           phone: "",
-          age: 30,
           gender: "Female",
           clubId,
         })
@@ -926,7 +927,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(rows).toHaveLength(0)
       await expect(
         plain.query(
-          "INSERT INTO player (id, full_name, email, phone, age, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 30, 'Male', $2, now())",
+          "INSERT INTO player (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
           [randomUUID(), CLUB_ID]
         )
       ).rejects.toThrow(/row-level security/)
@@ -960,7 +961,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
               fullName: "Smuggled",
               email: "smuggled@test.dev",
               phone: "",
-              age: 30,
               gender: "Male",
               clubId: CLUB_B_ID,
             })
@@ -1168,7 +1168,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         fullName: "Default Org Player",
         email: `${randomUUID()}@test.dev`,
         phone: "",
-        age: 30,
         gender: "Female",
         clubId: CLUB_ID,
       })
@@ -1217,7 +1216,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           )
           await expect(
             client.query(
-              "INSERT INTO player (id, full_name, email, phone, age, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 30, 'Male', $2, now())",
+              "INSERT INTO player (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
               [randomUUID(), CLUB_ID]
             )
           ).rejects.toThrow(/row-level security/)
@@ -1652,7 +1651,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .values({
           name: "Class Coach",
           phone: "+54 9 11 5000 0002",
-          birthday: "1990-01-01",
+          birthDate: "1990-01-01",
           clubId,
         })
         .returning()
@@ -1732,7 +1731,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             fullName: `Customer ${i + 1}`,
             email: `c${i + 1}@example.com`,
             phone: "600000000",
-            age: 30,
             gender: "Female" as const,
             clubId,
           }))
@@ -2971,7 +2969,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     const base = {
       email: "p@example.com",
       phone: "600000000",
-      age: 30,
       gender: "Male" as const,
     }
 
@@ -3161,7 +3158,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     const person = {
       email: "c@example.com",
       phone: "600000000",
-      age: 30,
       gender: "Female" as const,
     }
 

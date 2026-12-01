@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, integer, unique } from "drizzle-orm/pg-core"
+import { pgTable, text, timestamp, date, unique } from "drizzle-orm/pg-core"
 import { activity } from "./activity"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
@@ -16,7 +16,7 @@ export const player = pgTable(
     fullName: text("full_name").notNull(),
     email: text("email").notNull(),
     phone: text("phone").notNull(),
-    age: integer("age").notNull(),
+    birthDate: date("birth_date"),
     gender: text("gender").$type<Gender>().notNull(),
     // The padel level lives in customer_activity_profile.
     clubId: text("club_id")

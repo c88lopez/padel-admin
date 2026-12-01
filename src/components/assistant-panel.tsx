@@ -106,7 +106,7 @@ interface PlayerRow {
   id: string
   fullName: string
   phone: string
-  age: number
+  age: number | null
   gender: string
   category: string
 }
@@ -142,7 +142,7 @@ function PlayersResult({ output }: { output: unknown }) {
             {players.map((p) => (
               <TableRow key={p.id}>
                 <TableCell>{p.fullName}</TableCell>
-                <TableCell>{p.age}</TableCell>
+                <TableCell>{p.age ?? "—"}</TableCell>
                 <TableCell>{p.category}</TableCell>
                 <TableCell>{p.phone}</TableCell>
               </TableRow>
