@@ -23,7 +23,7 @@ export const product = pgTable(
     updatedAt: timestamp("updated_at").default(utcNow).notNull(),
   },
   (t) => [
-    uniqueIndex("product_organization_name_idx").on(
+    uniqueIndex("product_organization_id_name_unique").on(
       t.organizationId,
       sql`lower(btrim(${t.name}))`
     ),
