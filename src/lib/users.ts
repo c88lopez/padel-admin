@@ -37,3 +37,9 @@ export function roleLabel(role: string): string {
     ? ROLE_LABELS[role as keyof typeof ROLE_LABELS]
     : role
 }
+
+/** Who did something: the user, and their name as a display snapshot. */
+export interface Actor {
+  userId: string
+  name: string
+}

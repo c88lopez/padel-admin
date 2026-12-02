@@ -239,6 +239,13 @@
       "when": 1796172432163,
       "tag": "0033_unique_index_names",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796178949646,
+      "tag": "0034_staff_user_ids",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { clubProduct, product, sale, saleItem } from "@/db/schema"
+import { clubProduct, product, sale, saleItem, user } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import {
   aggregateQuantities,
@@ -8,6 +8,53 @@ import {
   findStockShortages,
 } from "@/lib/inventory"
 import type { SaleLine } from "@/lib/inventory"
+import type { SaleLineItem } from "@/lib/sales"
+import type { Actor } from "@/lib/users"
+
+export interface SaleRecord {
+  id: string
+  date: string
+  soldBy: string
+  items: SaleLineItem[]
+}
+
+/**
+ * The club's sales, newest first. "Sold by" is the user's current name, or
+ * the name saved at sale time once the user is gone.
+ */
+export async function listSaleRecords(clubId: string): Promise<SaleRecord[]> {
+  const sales = await db
+    .select({
+      id: sale.id,
+      date: sale.date,
+      soldBy: sql<string>`coalesce(${user.name}, ${sale.soldBy})`,
+    })
+    .from(sale)
+    .leftJoin(user, eq(sale.soldByUserId, user.id))
+    .where(eq(sale.clubId, clubId))
+    .orderBy(desc(sale.date), desc(sale.createdAt))
+  const saleIds = sales.map((s) => s.id)
+  const lines =
+    saleIds.length > 0
+      ? await db
+          .select()
+          .from(saleItem)
+          .where(inArray(saleItem.saleId, saleIds))
+      : []
+
+  const linesBySale = new Map<string, SaleLineItem[]>()
+  for (const line of lines) {
+    const arr = linesBySale.get(line.saleId) ?? []
+    arr.push({
+      item: line.name,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+    })
+    linesBySale.set(line.saleId, arr)
+  }
+
+  return sales.map((s) => ({ ...s, items: linesBySale.get(s.id) ?? [] }))
+}
 
 export interface SaleInput {
   date: string
@@ -21,7 +68,7 @@ export interface SaleInput {
  */
 export function createSaleRecord(
   clubId: string,
-  soldBy: string,
+  soldBy: Actor,
   data: SaleInput
 ) {
   return db.transaction(async (tx) => {
@@ -67,7 +114,12 @@ export function createSaleRecord(
 
     const [createdSale] = await tx
       .insert(sale)
-      .values({ date: data.date, soldBy: soldBy, clubId })
+      .values({
+        date: data.date,
+        soldBy: soldBy.name,
+        soldByUserId: soldBy.userId,
+        clubId,
+      })
       .returning()
 
     await tx.insert(saleItem).values(

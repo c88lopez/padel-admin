@@ -14,6 +14,7 @@ import {
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { player } from "./player"
+import { user } from "./auth"
 import { space } from "./space"
 
 export const reservation = pgTable(
@@ -31,7 +32,11 @@ export const reservation = pgTable(
     customerId: text("customer_id").references(() => player.id, {
       onDelete: "set null",
     }),
+    // Display snapshot of who booked it, kept for when the user is deleted.
     bookedBy: text("booked_by").notNull(),
+    bookedByUserId: text("booked_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     date: date("date").notNull(),
     startTime: timeOfDay("start_time").notNull(),
     durationMinutes: integer("duration_minutes").notNull(),

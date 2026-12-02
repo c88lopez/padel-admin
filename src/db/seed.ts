@@ -191,6 +191,19 @@ async function seedTeam() {
   )
 }
 
+// Seeded bookings and sales name who made them; link the user when the name is
+// exactly one user of the club's organization, like migration 0034 did.
+async function staffIdsByName(clubId: string) {
+  const rows = await db
+    .select({ id: user.id, name: user.name })
+    .from(user)
+    .innerJoin(club, eq(club.organizationId, user.organizationId))
+    .where(eq(club.id, clubId))
+  const ids = new Map<string, string | null>()
+  for (const r of rows) ids.set(r.name, ids.has(r.name) ? null : r.id)
+  return (staffName: string) => ids.get(staffName) ?? null
+}
+
 async function seedPlayerRoster() {
   const existing = await db.select({ id: player.id }).from(player).limit(1)
   if (existing.length > 0) {
@@ -215,11 +228,18 @@ async function seedReservationSchedule() {
   }
   const today = new Date().toISOString().slice(0, 10)
   const courts = await courtIdByNumber(DEFAULT_CLUB_ID)
+  const staffId = await staffIdsByName(DEFAULT_CLUB_ID)
   await db.insert(reservation).values(
     reservationSeeds.map(({ court: courtNumber, ...r }) => {
       const spaceId = courts.get(courtNumber)
       if (!spaceId) throw new Error(`No court #${courtNumber} to seed.`)
-      return { ...r, spaceId, date: today, clubId: DEFAULT_CLUB_ID }
+      return {
+        ...r,
+        bookedByUserId: staffId(r.bookedBy),
+        spaceId,
+        date: today,
+        clubId: DEFAULT_CLUB_ID,
+      }
     })
   )
   console.log(`✓ Seeded ${reservationSeeds.length} reservations for ${today}`)
@@ -261,6 +281,7 @@ async function seedInventory() {
     .returning()
   const rowByProduct = new Map(rows.map((r) => [r.productId, r.id]))
   console.log(`✓ Seeded ${rows.length} products`)
+  const staffId = await staffIdsByName(DEFAULT_CLUB_ID)
 
   for (const seed of saleSeeds) {
     const date = new Date(Date.now() - seed.daysAgo * 86_400_000)
@@ -268,7 +289,12 @@ async function seedInventory() {
       .slice(0, 10)
     const [createdSale] = await db
       .insert(sale)
-      .values({ date, soldBy: "Club Admin", clubId: DEFAULT_CLUB_ID })
+      .values({
+        date,
+        soldBy: name,
+        soldByUserId: staffId(name),
+        clubId: DEFAULT_CLUB_ID,
+      })
       .returning()
     await db.insert(saleItem).values(
       seed.items.map((line) => {
@@ -444,6 +470,7 @@ async function seedOtherClubData(clubId: string) {
   const courts = await courtIdByNumber(clubId)
   const court = courts.get(1)
   const padel = await primaryActivityFor(clubId, "sessions")
+  const staffId = await staffIdsByName(clubId)
   if (!court || !padel) throw new Error("Other Club has no padel court.")
 
   await createPlayerRecord(clubId, {
@@ -456,6 +483,7 @@ async function seedOtherClubData(clubId: string) {
   await db.insert(reservation).values({
     player: "Olga Otraorg",
     bookedBy: "Otra Admin",
+    bookedByUserId: staffId("Otra Admin"),
     spaceId: court,
     date: day(0),
     startTime: "11:00",
@@ -495,7 +523,12 @@ async function seedOtherClubData(clubId: string) {
     .returning()
   const [otherSale] = await db
     .insert(sale)
-    .values({ date: day(-1), soldBy: "Otra Admin", clubId })
+    .values({
+      date: day(-1),
+      soldBy: "Otra Admin",
+      soldByUserId: staffId("Otra Admin"),
+      clubId,
+    })
     .returning()
   await db.insert(saleItem).values({
     saleId: otherSale.id,
