@@ -2,8 +2,8 @@ import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { NewPlayerDrawer } from "./new-player-drawer"
-import { createPlayer, updatePlayer } from "@/lib/players.functions"
+import { NewCustomerDrawer } from "./new-customer-drawer"
+import { createCustomer, updateCustomer } from "@/lib/customers.functions"
 import { NO_LEVELS } from "@/lib/activities/levels"
 import { getTemplate } from "@/lib/activities/templates"
 import type { CustomerView } from "@/hooks/use-customer-view"
@@ -23,9 +23,9 @@ vi.mock("@/components/ui/drawer", () => {
   }
 })
 
-vi.mock("@/lib/players.functions", () => ({
-  createPlayer: vi.fn(() => Promise.resolve({})),
-  updatePlayer: vi.fn(() => Promise.resolve({})),
+vi.mock("@/lib/customers.functions", () => ({
+  createCustomer: vi.fn(() => Promise.resolve({})),
+  updateCustomer: vi.fn(() => Promise.resolve({})),
 }))
 
 vi.mock("sonner", () => ({
@@ -49,8 +49,8 @@ function viewFor(templateKey: "padel" | "pilates"): CustomerView {
 
 const padel = viewFor("padel")
 
-const existingPlayer = {
-  id: "player-1",
+const existingCustomer = {
+  id: "customer-1",
   fullName: "John Smith",
   email: "john@example.com",
   phone: "+54 9 11 5000 0000",
@@ -59,26 +59,26 @@ const existingPlayer = {
   category: "C4",
 }
 
-describe("NewPlayerDrawer", () => {
+describe("NewCustomerDrawer", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it("validates required fields before creating", async () => {
     const user = userEvent.setup()
-    render(<NewPlayerDrawer view={padel} open onOpenChange={vi.fn()} />)
+    render(<NewCustomerDrawer view={padel} open onOpenChange={vi.fn()} />)
 
     await user.click(screen.getByRole("button", { name: "Agregar jugador" }))
 
     expect(
       await screen.findByText("El nombre completo es obligatorio")
     ).toBeInTheDocument()
-    expect(createPlayer).not.toHaveBeenCalled()
+    expect(createCustomer).not.toHaveBeenCalled()
   })
 
   it("keeps category disabled until a gender is chosen and scopes its options", async () => {
     const user = userEvent.setup()
-    render(<NewPlayerDrawer view={padel} open onOpenChange={vi.fn()} />)
+    render(<NewCustomerDrawer view={padel} open onOpenChange={vi.fn()} />)
 
     const [genderTrigger, categoryTrigger] = screen.getAllByRole("combobox")
     expect(categoryTrigger).toBeDisabled()
@@ -90,16 +90,16 @@ describe("NewPlayerDrawer", () => {
     expect(enabledCategory).toBeEnabled()
 
     await user.click(enabledCategory)
-    // Female players get the D-series categories, not the male C-series.
+    // Female customers get the D-series categories, not the male C-series.
     expect(
       await screen.findByRole("option", { name: "D8" })
     ).toBeInTheDocument()
     expect(screen.queryByRole("option", { name: "C8" })).not.toBeInTheDocument()
   })
 
-  it("creates a player without a birth date (sends null)", async () => {
+  it("creates a customer without a birth date (sends null)", async () => {
     const user = userEvent.setup()
-    render(<NewPlayerDrawer view={padel} open onOpenChange={vi.fn()} />)
+    render(<NewCustomerDrawer view={padel} open onOpenChange={vi.fn()} />)
 
     await user.type(screen.getByLabelText("Nombre completo"), "Jane Doe")
     await user.type(
@@ -119,7 +119,7 @@ describe("NewPlayerDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Agregar jugador" }))
 
     await waitFor(() =>
-      expect(createPlayer).toHaveBeenCalledWith({
+      expect(createCustomer).toHaveBeenCalledWith({
         data: {
           fullName: "Jane Doe",
           email: "jane@example.com",
@@ -136,10 +136,10 @@ describe("NewPlayerDrawer", () => {
   it("pre-fills fields when editing and saves the birth date as YYYY-MM-DD", async () => {
     const user = userEvent.setup()
     render(
-      <NewPlayerDrawer
+      <NewCustomerDrawer
         view={padel}
         open
-        player={existingPlayer}
+        customer={existingCustomer}
         onOpenChange={vi.fn()}
       />
     )
@@ -152,9 +152,9 @@ describe("NewPlayerDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Guardar cambios" }))
 
     await waitFor(() =>
-      expect(updatePlayer).toHaveBeenCalledWith({
+      expect(updateCustomer).toHaveBeenCalledWith({
         data: {
-          id: "player-1",
+          id: "customer-1",
           fullName: "John Smith",
           email: "john@example.com",
           phone: "+54 9 11 5000 0000",
@@ -165,13 +165,17 @@ describe("NewPlayerDrawer", () => {
         },
       })
     )
-    expect(createPlayer).not.toHaveBeenCalled()
+    expect(createCustomer).not.toHaveBeenCalled()
   })
 
   it("names pilates customers students and asks for no level", async () => {
     const user = userEvent.setup()
     render(
-      <NewPlayerDrawer view={viewFor("pilates")} open onOpenChange={vi.fn()} />
+      <NewCustomerDrawer
+        view={viewFor("pilates")}
+        open
+        onOpenChange={vi.fn()}
+      />
     )
 
     expect(screen.getByText("Nuevo alumno")).toBeInTheDocument()
@@ -188,7 +192,7 @@ describe("NewPlayerDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Agregar alumno" }))
 
     await waitFor(() =>
-      expect(createPlayer).toHaveBeenCalledWith({
+      expect(createCustomer).toHaveBeenCalledWith({
         data: {
           fullName: "Lucía Pérez",
           email: "lucia@example.com",

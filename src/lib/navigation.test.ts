@@ -103,12 +103,12 @@ describe("sidebarCustomerItems", () => {
     ])
     expect(items).toEqual([
       expect.objectContaining({
-        to: "/players",
+        to: "/customers",
         label: "Jugadores",
         search: { activity: "padel-id" },
       }),
       expect.objectContaining({
-        to: "/players",
+        to: "/customers",
         label: "Alumnos",
         search: { activity: "pilates-id" },
       }),
@@ -161,7 +161,7 @@ describe("commandItems", () => {
     const routes = commandItems(NO_BLOCKS).map((i) => i.to)
     expect(routes).not.toContain("/reservations")
     expect(routes).not.toContain("/tournaments")
-    expect(routes).toContain("/players")
+    expect(routes).toContain("/customers")
   })
 })
 
@@ -174,14 +174,14 @@ describe("activeSidebarItem", () => {
     icon,
     label: "Panel",
   }
-  const padelPlayers = {
-    to: "/players",
+  const padelCustomers = {
+    to: "/customers",
     icon,
     label: "Jugadores",
     search: { activity: "padel" },
   }
-  const pilatesPlayers = {
-    to: "/players",
+  const pilatesCustomers = {
+    to: "/customers",
     icon,
     label: "Alumnos",
     search: { activity: "pilates" },
@@ -189,7 +189,7 @@ describe("activeSidebarItem", () => {
   const groups = [
     { key: "general", items: [dashboard] },
     { key: "inventory", items: [inventoryDashboard, stock] },
-    { key: "customers", items: [padelPlayers, pilatesPlayers] },
+    { key: "customers", items: [padelCustomers, pilatesCustomers] },
   ]
 
   it("matches the path exactly, not as a prefix", () => {
@@ -201,13 +201,15 @@ describe("activeSidebarItem", () => {
   })
 
   it("picks the item for the URL's activity", () => {
-    expect(activeSidebarItem(groups, "/players", "pilates")).toBe(
-      pilatesPlayers
+    expect(activeSidebarItem(groups, "/customers", "pilates")).toBe(
+      pilatesCustomers
     )
   })
 
   it("falls back to the first activity's item without one", () => {
-    expect(activeSidebarItem(groups, "/players", undefined)).toBe(padelPlayers)
+    expect(activeSidebarItem(groups, "/customers", undefined)).toBe(
+      padelCustomers
+    )
   })
 
   it("returns undefined for pages outside the sidebar", () => {

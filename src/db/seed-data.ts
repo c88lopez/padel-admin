@@ -1,10 +1,10 @@
 import type { NewCoach, NewTournament } from "@/db/schema"
-import type { PlayerData } from "@/lib/players.server"
+import type { CustomerData } from "@/lib/customers.server"
 import type { PaymentStatus } from "@/lib/reservations"
 
-// Initial player roster used to seed an empty database. Mirrors the data that
-// previously lived inline in the Players route.
-export const seedPlayers: PlayerData[] = [
+// Initial customer roster used to seed an empty database. Mirrors the data that
+// previously lived inline in the Customers route.
+export const seedCustomers: CustomerData[] = [
   {
     fullName: "Carlos López",
     email: "carlos.lopez@email.com",
@@ -172,7 +172,7 @@ export const seedPlayers: PlayerData[] = [
 // court number, mapped to a court id at seed time.
 export interface ReservationSeed {
   court: number
-  player: string
+  customerName: string
   bookedBy: string
   startTime: string
   durationMinutes: number
@@ -182,7 +182,7 @@ export interface ReservationSeed {
 export const reservationSeeds: ReservationSeed[] = [
   {
     court: 1,
-    player: "Maria García",
+    customerName: "Maria García",
     bookedBy: "Admin",
     startTime: "09:00",
     durationMinutes: 90,
@@ -190,7 +190,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 3,
-    player: "Carlos López",
+    customerName: "Carlos López",
     bookedBy: "Carlos López",
     startTime: "10:00",
     durationMinutes: 60,
@@ -198,7 +198,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 2,
-    player: "Ana Martínez",
+    customerName: "Ana Martínez",
     bookedBy: "Admin",
     startTime: "11:00",
     durationMinutes: 90,
@@ -206,7 +206,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 1,
-    player: "Pedro Sánchez",
+    customerName: "Pedro Sánchez",
     bookedBy: "Pedro Sánchez",
     startTime: "12:00",
     durationMinutes: 90,
@@ -214,7 +214,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 4,
-    player: "Laura Fernández",
+    customerName: "Laura Fernández",
     bookedBy: "Admin",
     startTime: "16:00",
     durationMinutes: 90,
@@ -222,7 +222,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 2,
-    player: "Diego Ruiz",
+    customerName: "Diego Ruiz",
     bookedBy: "Diego Ruiz",
     startTime: "18:00",
     durationMinutes: 90,
@@ -230,7 +230,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 4,
-    player: "Sofía Torres",
+    customerName: "Sofía Torres",
     bookedBy: "Admin",
     startTime: "08:00",
     durationMinutes: 90,
@@ -238,7 +238,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 2,
-    player: "Javier Moreno",
+    customerName: "Javier Moreno",
     bookedBy: "Javier Moreno",
     startTime: "09:30",
     durationMinutes: 90,
@@ -246,7 +246,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 3,
-    player: "Isabel Jiménez",
+    customerName: "Isabel Jiménez",
     bookedBy: "Admin",
     startTime: "13:00",
     durationMinutes: 90,
@@ -254,7 +254,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 1,
-    player: "Miguel Álvarez",
+    customerName: "Miguel Álvarez",
     bookedBy: "Miguel Álvarez",
     startTime: "15:00",
     durationMinutes: 90,
@@ -262,7 +262,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 4,
-    player: "Elena Romero",
+    customerName: "Elena Romero",
     bookedBy: "Admin",
     startTime: "17:30",
     durationMinutes: 90,
@@ -270,7 +270,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 2,
-    player: "Antonio Díaz",
+    customerName: "Antonio Díaz",
     bookedBy: "Antonio Díaz",
     startTime: "19:30",
     durationMinutes: 90,
@@ -278,7 +278,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 3,
-    player: "Carmen López",
+    customerName: "Carmen López",
     bookedBy: "Admin",
     startTime: "11:00",
     durationMinutes: 90,
@@ -286,7 +286,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 4,
-    player: "Francisco Pérez",
+    customerName: "Francisco Pérez",
     bookedBy: "Francisco Pérez",
     startTime: "14:00",
     durationMinutes: 90,
@@ -294,7 +294,7 @@ export const reservationSeeds: ReservationSeed[] = [
   },
   {
     court: 3,
-    player: "Lucía González",
+    customerName: "Lucía González",
     bookedBy: "Admin",
     startTime: "20:00",
     durationMinutes: 90,

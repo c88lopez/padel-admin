@@ -303,17 +303,17 @@ function ReservationSettingsPage() {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="maxConcurrentPerPlayer">
+              <Label htmlFor="maxConcurrentPerCustomer">
                 Máx. de reservas activas por jugador
               </Label>
               <Input
-                id="maxConcurrentPerPlayer"
+                id="maxConcurrentPerCustomer"
                 type="number"
                 min={1}
-                value={reservations.maxConcurrentPerPlayer}
+                value={reservations.maxConcurrentPerCustomer}
                 onChange={(e) =>
                   updateLocal({
-                    maxConcurrentPerPlayer: clampNumber(e.target.value, 1),
+                    maxConcurrentPerCustomer: clampNumber(e.target.value, 1),
                   })
                 }
                 onBlur={flush}

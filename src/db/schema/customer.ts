@@ -4,11 +4,11 @@ import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { utcNow } from "./timestamps"
 import { oneOf } from "./checks"
-import { GENDERS } from "@/lib/players"
-import type { Gender } from "@/lib/players"
+import { GENDERS } from "@/lib/customers"
+import type { Gender } from "@/lib/customers"
 
-export const player = pgTable(
-  "player",
+export const customer = pgTable(
+  "customer",
   {
     id: text("id")
       .primaryKey()
@@ -24,11 +24,11 @@ export const player = pgTable(
       .references(() => club.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
-  (t) => [clubIsolation(), oneOf("player_gender_check", t.gender, GENDERS)]
+  (t) => [clubIsolation(), oneOf("customer_gender_check", t.gender, GENDERS)]
 )
 
-export type Player = typeof player.$inferSelect
-export type NewPlayer = typeof player.$inferInsert
+export type Customer = typeof customer.$inferSelect
+export type NewCustomer = typeof customer.$inferInsert
 
 // Activity-specific data for a customer (one shared customer list per club).
 // Holds e.g. the padel level; activities without levels need no row.
@@ -43,7 +43,7 @@ export const customerActivityProfile = pgTable(
       .references(() => club.id, { onDelete: "cascade" }),
     customerId: text("customer_id")
       .notNull()
-      .references(() => player.id, { onDelete: "cascade" }),
+      .references(() => customer.id, { onDelete: "cascade" }),
     activityId: text("activity_id")
       .notNull()
       .references(() => activity.id, { onDelete: "cascade" }),

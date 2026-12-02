@@ -53,7 +53,7 @@ import { errorMessage } from "@/lib/errors"
 
 function makeSchema() {
   return z.object({
-    player: z.string().min(1, "El jugador es obligatorio"),
+    customerName: z.string().min(1, "El jugador es obligatorio"),
     spaceId: z.string().min(1, "El espacio es obligatorio"),
     date: z.date({ error: "La fecha es obligatoria" }),
     time: z.string().min(1, "La hora es obligatoria"),
@@ -66,7 +66,7 @@ type FormValues = z.infer<ReturnType<typeof makeSchema>>
 type FormInput = Omit<FormValues, "date"> & { date?: Date }
 
 export interface ReservationData {
-  player: string
+  customerName: string
   spaceId: string
   date: Date
   time: string
@@ -111,7 +111,7 @@ export function NewReservationDrawer({
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
     defaultValues: reservation ?? {
-      player: "",
+      customerName: "",
       spaceId: "",
       time: "",
       duration: "",
@@ -134,7 +134,7 @@ export function NewReservationDrawer({
     if (open) {
       form.reset(
         reservation ?? {
-          player: "",
+          customerName: "",
           spaceId: "",
           time: "",
           duration: "",
@@ -148,7 +148,7 @@ export function NewReservationDrawer({
   function onSubmit(values: FormInput) {
     const payload = {
       spaceId: values.spaceId,
-      player: values.player,
+      customerName: values.customerName,
       date: format(values.date as Date, "yyyy-MM-dd"),
       startTime: values.time,
       durationMinutes: Number(values.duration),
@@ -161,7 +161,7 @@ export function NewReservationDrawer({
           : createReservation({ data: payload }),
       onSuccess: () => {
         toast.success(isEditing ? "Reserva actualizada" : "Reserva creada", {
-          description: `La reserva para ${values.player} se ha guardado.`,
+          description: `La reserva para ${values.customerName} se ha guardado.`,
         })
         onSaved?.()
         schedule(() => setOpen(false), 900)
@@ -194,7 +194,7 @@ export function NewReservationDrawer({
           >
             <FormField
               control={form.control}
-              name="player"
+              name="customerName"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Jugador</FormLabel>

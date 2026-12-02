@@ -35,7 +35,7 @@ test("voice input transcribes into the composer without sending", async ({
 
   const panel = await openAssistant(page)
   const input = panel.getByPlaceholder("Pregunta al asistente…")
-  await input.fill("players")
+  await input.fill("customers")
 
   await panel.getByRole("button", { name: "Grabar un mensaje de voz" }).click()
   await expect(panel.getByRole("status")).toContainText("Grabando")
@@ -43,7 +43,7 @@ test("voice input transcribes into the composer without sending", async ({
   await panel.getByRole("button", { name: "Detener grabación" }).click()
 
   // The transcript is appended for the user to review; nothing is sent.
-  await expect(input).toHaveValue("players under 30 with a phone")
+  await expect(input).toHaveValue("customers under 30 with a phone")
   expect(uploads).toBe(1)
   await expect(panel.getByText("Tú", { exact: true })).toHaveCount(0)
 })

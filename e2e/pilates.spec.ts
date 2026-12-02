@@ -54,7 +54,7 @@ test("classes and coaches pick between padel and pilates", async ({ page }) => {
   await expect(page.getByRole("columnheader", { name: "Enseña" })).toBeVisible()
 })
 
-test("pilates customers are students, listed apart from players", async ({
+test("pilates customers are students, listed apart from customers", async ({
   page,
 }) => {
   await page.goto("/")
@@ -82,7 +82,7 @@ test("pilates customers are students, listed apart from players", async ({
   await page.getByPlaceholder("Buscar alumnos...").fill(name)
   await expect(page.getByRole("cell", { name, exact: true })).toBeVisible()
 
-  // Not a padel player.
+  // Not a padel customer.
   await sidebar.getByRole("link", { name: "Jugadores", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Jugadores" })).toBeVisible()
   await page.getByPlaceholder("Buscar jugadores...").fill(name)

@@ -9,7 +9,7 @@ import {
   coach,
   organization,
   coachClass,
-  player,
+  customer,
   reservation,
   sale,
   saleItem,
@@ -43,11 +43,11 @@ async function main() {
     await db.delete(sale)
     await db.delete(reservation)
     await db.delete(coachClass)
-    await db.delete(player)
+    await db.delete(customer)
     await db.delete(clubProduct)
     await db.delete(product)
     await db.delete(coach)
-    console.log("✓ Cleared players, reservations, inventory, sales, coaching")
+    console.log("✓ Cleared customers, reservations, inventory, sales, coaching")
 
     // Club profile, notifications and security back to the defaults.
     await db.delete(clubSettings)

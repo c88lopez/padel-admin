@@ -8,10 +8,10 @@ test.use({ storageState: SIGNED_OUT_STATE })
 const COACH_EMAIL = "laura@padelclub.com"
 const COACH_PASSWORD = "padel1234"
 
-test("coach cannot create players or reservations", async ({ page }) => {
+test("coach cannot create customers or reservations", async ({ page }) => {
   await loginAs(page, COACH_EMAIL, COACH_PASSWORD)
 
-  await page.goto("/players")
+  await page.goto("/customers")
   await waitForHydration(page)
   await expect(page.getByRole("button", { name: "Nuevo jugador" })).toHaveCount(
     0

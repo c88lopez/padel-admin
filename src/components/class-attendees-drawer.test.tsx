@@ -23,7 +23,7 @@ vi.mock("@/components/ui/drawer", () => {
 vi.mock("@/lib/classes.functions", () => ({
   listClassAttendees: vi.fn(() =>
     Promise.resolve([
-      { playerId: "p-2", fullName: "Ben", signedUpAt: new Date() },
+      { customerId: "p-2", fullName: "Ben", signedUpAt: new Date() },
     ])
   ),
   addClassAttendee: vi.fn(() =>
@@ -32,8 +32,8 @@ vi.mock("@/lib/classes.functions", () => ({
   removeClassAttendee: vi.fn(() => Promise.resolve()),
 }))
 
-vi.mock("@/lib/players.functions", () => ({
-  listPlayers: vi.fn(() =>
+vi.mock("@/lib/customers.functions", () => ({
+  listCustomers: vi.fn(() =>
     Promise.resolve([
       { id: "p-1", fullName: "Ana" },
       { id: "p-2", fullName: "Ben" },
@@ -80,7 +80,7 @@ describe("ClassAttendeesDrawer", () => {
 
     await waitFor(() =>
       expect(addClassAttendee).toHaveBeenCalledWith({
-        data: { classId: "class-1", playerId: "p-1", following: true },
+        data: { classId: "class-1", customerId: "p-1", following: true },
       })
     )
     expect(toast.warning).toHaveBeenCalledWith("Ana inscripto en 3 clases", {
@@ -97,7 +97,7 @@ describe("ClassAttendeesDrawer", () => {
     )
     await waitFor(() =>
       expect(removeClassAttendee).toHaveBeenCalledWith({
-        data: { classId: "class-1", playerId: "p-2", following: true },
+        data: { classId: "class-1", customerId: "p-2", following: true },
       })
     )
     expect(toast.success).toHaveBeenCalledWith(

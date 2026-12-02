@@ -22,7 +22,7 @@ const DEFAULT_CLUB_ID = "00000000-0000-0000-0000-000000000001"
 // Default Club, and one the other organization's puts in Other Club.
 const PAGES = [
   {
-    path: "/players",
+    path: "/customers",
     search: "Buscar jugadores...",
     mine: "Carlos López",
     theirs: "Olga Otraorg",
@@ -225,7 +225,7 @@ test("a club cookie naming another organization's club is ignored", async ({
     .addCookies([
       { name: "active_club_id", value: await otherClubId(page), url: origin },
     ])
-  await page.goto(`${origin}/players`)
+  await page.goto(`${origin}/customers`)
   await waitForHydration(page)
   await expect(page.getByText("Other Club")).toHaveCount(0)
   await expectNoneOf(page, origin, OTHER_MARKERS)

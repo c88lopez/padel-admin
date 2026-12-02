@@ -310,8 +310,8 @@ async function assertCapacityFits(
   const counts = await tx
     .select({ n: count() })
     .from(coachClassAttendee)
-    .where(inArray(coachClassAttendee.classId, classIds))
-    .groupBy(coachClassAttendee.classId)
+    .where(inArray(coachClassAttendee.coachClassId, classIds))
+    .groupBy(coachClassAttendee.coachClassId)
   const most = Math.max(0, ...counts.map((c) => c.n))
   if (most > capacity) {
     throw new AppError(

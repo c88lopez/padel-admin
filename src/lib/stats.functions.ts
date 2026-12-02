@@ -4,7 +4,7 @@ import { addDays, endOfMonth, format, startOfWeek, subMonths } from "date-fns"
 import { db } from "@/db"
 import {
   space,
-  player,
+  customer,
   reservation,
   sale,
   saleItem,
@@ -15,13 +15,13 @@ import { activityIdsProviding } from "@/lib/spaces.server"
 import { endTime } from "@/lib/classes"
 import {
   busiestCourt,
-  cumulativePlayersByMonth,
+  cumulativeCustomersByMonth,
   occupiedCourtsNow,
   reservationsPerDay,
   revenueByCategory,
   revenuePerDay,
   topProducts,
-  topReservationPlayer,
+  topReservationCustomer,
   totalRevenue,
 } from "@/lib/stats"
 import type { DayBucket } from "@/lib/stats"
@@ -46,7 +46,7 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
     const weekRes = await db
       .select({
         court: space.sortOrder,
-        player: reservation.player,
+        customerName: reservation.customerName,
         date: reservation.date,
         startTime: reservation.startTime,
         durationMinutes: reservation.durationMinutes,
@@ -78,13 +78,13 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
       const d = subMonths(now, 6 - i)
       return { end: endOfMonth(d), label: format(d, "MMM") }
     })
-    const players = await db
-      .select({ createdAt: player.createdAt })
-      .from(player)
-      .where(eq(player.clubId, clubId))
+    const customers = await db
+      .select({ createdAt: customer.createdAt })
+      .from(customer)
+      .where(eq(customer.clubId, clubId))
 
     const weekly = reservationsPerDay(weekRes, days)
-    const subscribers = cumulativePlayersByMonth(players, months)
+    const subscribers = cumulativeCustomersByMonth(customers, months)
     const subscribersTotal = subscribers.at(-1)?.subscribers ?? 0
     const subscribersGrowth =
       subscribersTotal - (subscribers[0]?.subscribers ?? 0)
@@ -94,7 +94,7 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
       .sort((a, b) => a.startTime.localeCompare(b.startTime))
       .map((r) => ({
         court: r.court,
-        player: r.player,
+        customerName: r.customerName,
         time: `${r.startTime} – ${endTime(r.startTime, r.durationMinutes)}`,
         paid: r.paymentStatus === "paid",
       }))
@@ -148,13 +148,13 @@ export const getSalesStats = createServerFn({ method: "GET" }).handler(
   }
 )
 
-export const getPlayerStats = createServerFn({ method: "GET" }).handler(
+export const getCustomerStats = createServerFn({ method: "GET" }).handler(
   async () => {
     const clubId = await currentClubId()
     const rows = await db
       .select({
         court: space.sortOrder,
-        player: reservation.player,
+        customerName: reservation.customerName,
         date: reservation.date,
         startTime: reservation.startTime,
         durationMinutes: reservation.durationMinutes,
@@ -165,7 +165,7 @@ export const getPlayerStats = createServerFn({ method: "GET" }).handler(
       .where(eq(reservation.clubId, clubId))
 
     return {
-      topReservationPlayer: topReservationPlayer(rows),
+      topReservationCustomer: topReservationCustomer(rows),
       busiestCourt: busiestCourt(rows),
     }
   }

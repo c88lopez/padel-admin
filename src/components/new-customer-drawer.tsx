@@ -8,7 +8,7 @@ import { BirthDatePicker } from "@/components/birth-date-picker"
 import { Button } from "@/components/ui/button"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
-import { createPlayer, updatePlayer } from "@/lib/players.functions"
+import { createCustomer, updateCustomer } from "@/lib/customers.functions"
 import {
   Drawer,
   DrawerClose,
@@ -57,7 +57,7 @@ type FormInput = Omit<FormValues, "gender"> & {
   gender?: "Male" | "Female"
 }
 
-export interface PlayerData {
+export interface CustomerData {
   fullName: string
   email: string
   phone: string
@@ -71,16 +71,16 @@ interface Props {
   // category picker is shown only when it has levels).
   view: CustomerView
   trigger?: React.ReactNode
-  player?: PlayerData & { id?: string }
+  customer?: CustomerData & { id?: string }
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onSaved?: () => void
 }
 
-export function NewPlayerDrawer({
+export function NewCustomerDrawer({
   view,
   trigger,
-  player,
+  customer,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSaved,
@@ -88,7 +88,7 @@ export function NewPlayerDrawer({
   const [internalOpen, setInternalOpen] = useState(false)
   const open = controlledOpen ?? internalOpen
   const setOpen = controlledOnOpenChange ?? setInternalOpen
-  const isEditing = !!player
+  const isEditing = !!customer
 
   const { status, progress, run, reset, schedule } = useSubmitLifecycle()
   const { levelScale } = view
@@ -97,7 +97,7 @@ export function NewPlayerDrawer({
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
-    defaultValues: player ?? {
+    defaultValues: customer ?? {
       fullName: "",
       email: "",
       phone: "",
@@ -110,7 +110,7 @@ export function NewPlayerDrawer({
   useEffect(() => {
     if (open) {
       form.reset(
-        player ?? {
+        customer ?? {
           fullName: "",
           email: "",
           phone: "",
@@ -121,7 +121,7 @@ export function NewPlayerDrawer({
       )
       reset()
     }
-  }, [open, player, form, reset])
+  }, [open, customer, form, reset])
 
   const gender = form.watch("gender")
   // Listed from the least to the most advanced level.
@@ -144,9 +144,9 @@ export function NewPlayerDrawer({
     }
     run({
       action: () =>
-        player?.id
-          ? updatePlayer({ data: { id: player.id, ...payload } })
-          : createPlayer({ data: payload }),
+        customer?.id
+          ? updateCustomer({ data: { id: customer.id, ...payload } })
+          : createCustomer({ data: payload }),
       onSuccess: () => {
         toast.success(isEditing ? view.text("updated") : view.text("created"), {
           description: `${values.fullName} se ha guardado correctamente.`,

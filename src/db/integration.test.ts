@@ -18,7 +18,7 @@ import {
   coachActivity,
   coachClass,
   space,
-  player,
+  customer,
   reservation,
   sale,
   saleItem,
@@ -136,16 +136,16 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     await db.delete(coachClass)
     await db.delete(coach)
     await db.delete(reservation)
-    await db.delete(player)
+    await db.delete(customer)
     await db.delete(user)
   })
 
-  describe("players", () => {
+  describe("customers", () => {
     it("supports create / list / update / delete", async () => {
       const [created] = await db
-        .insert(player)
+        .insert(customer)
         .values({
-          fullName: "Test Player",
+          fullName: "Test Customer",
           email: "tp@test.dev",
           phone: "+54 9 11 5000 0000",
           gender: "Male",
@@ -154,33 +154,35 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .returning()
       expect(created.id).toBeTruthy()
 
-      expect(await db.select().from(player)).toHaveLength(1)
+      expect(await db.select().from(customer)).toHaveLength(1)
 
       expect(created.birthDate).toBeNull()
       await db
-        .update(player)
+        .update(customer)
         .set({ birthDate: "1995-04-20" })
-        .where(eq(player.id, created.id))
+        .where(eq(customer.id, created.id))
       const [updated] = await db
         .select()
-        .from(player)
-        .where(eq(player.id, created.id))
+        .from(customer)
+        .where(eq(customer.id, created.id))
       expect(updated.birthDate).toBe("1995-04-20")
 
-      await db.delete(player).where(eq(player.id, created.id))
-      expect(await db.select().from(player)).toHaveLength(0)
+      await db.delete(customer).where(eq(customer.id, created.id))
+      expect(await db.select().from(customer)).toHaveLength(0)
     })
 
     it("rejects a gender outside GENDERS", async () => {
       await expect(
-        db.insert(player).values({
-          fullName: "Test Player",
+        db.insert(customer).values({
+          fullName: "Test Customer",
           email: "tp@test.dev",
           phone: "+54 9 11 5000 0000",
           gender: sql`'Other'`,
           clubId: CLUB_ID,
         })
-      ).rejects.toMatchObject({ cause: { constraint: "player_gender_check" } })
+      ).rejects.toMatchObject({
+        cause: { constraint: "customer_gender_check" },
+      })
     })
   })
 
@@ -314,7 +316,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     async function book(spaceId: string, startTime: string, duration: number) {
       await db.insert(reservation).values({
         spaceId,
-        player: "Booked Player",
+        customerName: "Booked Customer",
         bookedBy: "Front Desk",
         date: day,
         startTime,
@@ -367,7 +369,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       const staff = await insertStaff("Ana Front")
       await db.insert(reservation).values({
         spaceId: COURT1_ID,
-        player: "Booked Player",
+        customerName: "Booked Customer",
         bookedBy: staff.name,
         bookedByUserId: staff.userId,
         date: "2026-01-20",
@@ -408,7 +410,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .where(eq(clubReservationSettings.clubId, CLUB_ID))
       expect(row.timezone).toBe(DEFAULT_RESERVATION_SETTINGS.timezone)
       expect(row.hours.sun.closed).toBe(true)
-      expect(row.maxConcurrentPerPlayer).toBe(2)
+      expect(row.maxConcurrentPerCustomer).toBe(2)
 
       await db
         .update(clubReservationSettings)
@@ -902,9 +904,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await plain.end()
     })
 
-    async function playerIn(clubId: string, fullName: string) {
+    async function customerIn(clubId: string, fullName: string) {
       const [row] = await db
-        .insert(player)
+        .insert(customer)
         .values({
           fullName,
           email: `${randomUUID()}@test.dev`,
@@ -980,12 +982,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("shows no club rows without a club", async () => {
-      await playerIn(CLUB_ID, "Unscoped")
-      const { rows } = await plain.query("SELECT id FROM player")
+      await customerIn(CLUB_ID, "Unscoped")
+      const { rows } = await plain.query("SELECT id FROM customer")
       expect(rows).toHaveLength(0)
       await expect(
         plain.query(
-          "INSERT INTO player (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
+          "INSERT INTO customer (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
           [randomUUID(), CLUB_ID]
         )
       ).rejects.toThrow(/row-level security/)
@@ -994,20 +996,20 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     it("shows and writes only the scoped club's rows through the app's db", async () => {
       const { db: appDb, createScopedDb } = await import("@/db")
       const { withClubScope } = await import("@/db/tenant")
-      const mine = await playerIn(CLUB_ID, "Mine")
-      const theirs = await playerIn(CLUB_B_ID, "Theirs")
+      const mine = await customerIn(CLUB_ID, "Mine")
+      const theirs = await customerIn(CLUB_B_ID, "Theirs")
       // A db over a connection without the session bypass, as in the app.
       const scopedDb = createScopedDb(new Pool({ connectionString: TEST_URL }))
       try {
         // No club filter in the query: the policy does the scoping.
         const seen = await withClubScope(CLUB_ID, () =>
-          scopedDb.select({ id: player.id }).from(player)
+          scopedDb.select({ id: customer.id }).from(customer)
         )
         expect(seen.map((r) => r.id)).toEqual([mine.id])
 
         const inTx = await withClubScope(CLUB_B_ID, () =>
           scopedDb.transaction((tx) =>
-            tx.select({ id: player.id }).from(player)
+            tx.select({ id: customer.id }).from(customer)
           )
         )
         expect(inTx.map((r) => r.id)).toEqual([theirs.id])
@@ -1015,7 +1017,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         // Writing another club's row, or touching one, is refused or a no-op.
         await expect(
           withClubScope(CLUB_ID, () =>
-            scopedDb.insert(player).values({
+            scopedDb.insert(customer).values({
               fullName: "Smuggled",
               email: "smuggled@test.dev",
               phone: "",
@@ -1026,9 +1028,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         ).rejects.toThrow()
         const updated = await withClubScope(CLUB_ID, () =>
           scopedDb
-            .update(player)
+            .update(customer)
             .set({ fullName: "Hijacked" })
-            .where(eq(player.id, theirs.id))
+            .where(eq(customer.id, theirs.id))
             .returning()
         )
         expect(updated).toHaveLength(0)
@@ -1037,7 +1039,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       }
       // The shared app db runs with the process bypass in this suite.
       expect(
-        (await appDb.select({ id: player.id }).from(player)).length
+        (await appDb.select({ id: customer.id }).from(customer)).length
       ).toBeGreaterThanOrEqual(2)
     })
   })
@@ -1221,9 +1223,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     it("hides every club table's rows when the club belongs to another organization", async () => {
       // The default club has data in every table the suite has filled; a
-      // player makes sure at least one row is there.
-      await db.insert(player).values({
-        fullName: "Default Org Player",
+      // customer makes sure at least one row is there.
+      await db.insert(customer).values({
+        fullName: "Default Org Customer",
         email: `${randomUUID()}@test.dev`,
         phone: "",
         gender: "Female",
@@ -1258,9 +1260,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         const tables = await clubTables(client)
         expect(tables.length).toBeGreaterThan(10)
         const none = Object.fromEntries(tables.map((t) => [t, 0]))
-        // Sanity: the club's own organization sees its player.
+        // Sanity: the club's own organization sees its customer.
         const own = await countsIn(DEFAULT_ORGANIZATION_ID, tables)
-        expect(own.player).toBeGreaterThan(0)
+        expect(own.customer).toBeGreaterThan(0)
         // Another organization naming this club, or no organization at all.
         expect(await countsIn(ORG_B_ID, tables)).toEqual(none)
         expect(await countsIn(null, tables)).toEqual(none)
@@ -1274,7 +1276,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           )
           await expect(
             client.query(
-              "INSERT INTO player (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
+              "INSERT INTO customer (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
               [randomUUID(), CLUB_ID]
             )
           ).rejects.toThrow(/row-level security/)
@@ -1783,7 +1785,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     // Customers of the club, inserted directly.
     async function customers(clubId: string, n: number): Promise<string[]> {
       const rows = await db
-        .insert(player)
+        .insert(customer)
         .values(
           Array.from({ length: n }, (_, i) => ({
             fullName: `Customer ${i + 1}`,
@@ -1814,7 +1816,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       ).rejects.toThrow("errors.class.full")
       expect(
         (await classes.listAttendeeRecords(clubId, cls.id)).map(
-          (r) => r.playerId
+          (r) => r.customerId
         )
       ).toEqual([a, b])
 
@@ -1858,7 +1860,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         cls.id,
       ])
       await other.query(
-        "INSERT INTO coach_class_attendee (class_id, player_id, club_id, created_at) VALUES ($1, $2, $3, now())",
+        "INSERT INTO coach_class_attendee (coach_class_id, customer_id, club_id, created_at) VALUES ($1, $2, $3, now())",
         [cls.id, first, clubId]
       )
 
@@ -1927,7 +1929,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
       await expect(
         classes.addAttendeeRecord(clubId, cls.id, theirs)
-      ).rejects.toThrow("errors.class.playerNotFound")
+      ).rejects.toThrow("errors.class.customerNotFound")
       await expect(
         classes.addAttendeeRecord(other.clubId, cls.id, theirs)
       ).rejects.toThrow("errors.class.notFound")
@@ -1946,7 +1948,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       const { clubId, court, base } = await clubWithClasses()
       await db.insert(reservation).values({
         spaceId: court.id,
-        player: "Ana",
+        customerName: "Ana",
         bookedBy: "Admin",
         date: base.date,
         startTime: "10:00",
@@ -2071,7 +2073,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     async function bookStudio(clubId: string, spaceId: string, date: string) {
       await db.insert(reservation).values({
         spaceId,
-        player: "Booked Player",
+        customerName: "Booked Customer",
         bookedBy: "Front Desk",
         date,
         startTime: "10:30",
@@ -2356,11 +2358,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     it("edits this and following classes in place, keeping attendees", async () => {
       const fixture = await weeklySeries({ count: 4 })
-      const [customer] = await customers(fixture.clubId, 1)
+      const [customerId] = await customers(fixture.clubId, 1)
       await classes.addAttendeeRecord(
         fixture.clubId,
         fixture.created[2].id,
-        customer
+        customerId
       )
       const result = await classes.updateClassSeriesRecord(
         fixture.clubId,
@@ -2387,7 +2389,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       const fixture = await weeklySeries({ count: 4 })
       await db.insert(reservation).values({
         spaceId: fixture.studio.id,
-        player: "Booked Player",
+        customerName: "Booked Customer",
         bookedBy: "Front Desk",
         date: "2026-03-23",
         startTime: "18:00",
@@ -2426,17 +2428,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     it("splits the series on a rule change, after confirming removals", async () => {
       const fixture = await weeklySeries({ count: 6 })
-      const [customer] = await customers(fixture.clubId, 1)
+      const [customerId] = await customers(fixture.clubId, 1)
       // 23 March survives "every 2 weeks" from 9 March; 16 March doesn't.
       await classes.addAttendeeRecord(
         fixture.clubId,
         fixture.created[2].id,
-        customer
+        customerId
       )
       await classes.addAttendeeRecord(
         fixture.clubId,
         fixture.created[3].id,
-        customer
+        customerId
       )
       const edit = editOf(fixture, 1, {
         rule: { ...seriesRuleOf(fixture.series), interval: 2, count: 3 },
@@ -2486,11 +2488,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     it("moves all classes to another day, keeping attendees and history", async () => {
       const fixture = await weeklySeries({ count: 4 })
-      const [customer] = await customers(fixture.clubId, 1)
+      const [customerId] = await customers(fixture.clubId, 1)
       await classes.addAttendeeRecord(
         fixture.clubId,
         fixture.created[3].id,
-        customer
+        customerId
       )
       // Edit the 23 March class, moving it to Tuesday with "all events".
       const result = await classes.updateClassSeriesRecord(
@@ -2546,7 +2548,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       ).toEqual({ classes: 2, full: ["2026-03-16"] })
       const signedUp = async (classId: string) =>
         (await classes.listAttendeeRecords(clubId, classId)).map(
-          (a) => a.playerId
+          (a) => a.customerId
         )
       expect(await signedUp(created[0].id)).toEqual([])
       expect(await signedUp(created[1].id)).toEqual([ana])
@@ -3018,9 +3020,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
   })
 
   describe("customers, profiles and spaces (P1)", () => {
-    const loadPlayers = () => import("@/lib/players.server")
+    const loadCustomers = () => import("@/lib/customers.server")
     const loadSpaces = () => import("@/lib/spaces.server")
-    let players: Awaited<ReturnType<typeof loadPlayers>>
+    let customers: Awaited<ReturnType<typeof loadCustomers>>
     let spaces: Awaited<ReturnType<typeof loadSpaces>>
     let padelId: string
 
@@ -3031,7 +3033,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     }
 
     beforeAll(async () => {
-      players = await loadPlayers()
+      customers = await loadCustomers()
       spaces = await loadSpaces()
       const [padel] = await db
         .select()
@@ -3051,10 +3053,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(list.find((c) => c.id === COURT1_ID)?.activityId).toBe(padelId)
     })
 
-    it("stores a player's level in their padel profile", async () => {
-      const created = await players.createPlayerRecord(CLUB_ID, {
+    it("stores a customer's level in their padel profile", async () => {
+      const created = await customers.createCustomerRecord(CLUB_ID, {
         ...base,
-        fullName: "Level Player",
+        fullName: "Level Customer",
         category: "C5",
       })
       const [profile] = await db
@@ -3063,10 +3065,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .where(eq(customerActivityProfile.customerId, created.id))
       expect(profile).toMatchObject({ activityId: padelId, level: "C5" })
 
-      await players.updatePlayerRecord(CLUB_ID, {
+      await customers.updateCustomerRecord(CLUB_ID, {
         id: created.id,
         ...base,
-        fullName: "Level Player",
+        fullName: "Level Customer",
         category: "C4",
       })
       const profiles = await db
@@ -3077,17 +3079,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("lists the profile level, or none without a profile", async () => {
-      await players.createPlayerRecord(CLUB_ID, {
+      await customers.createCustomerRecord(CLUB_ID, {
         ...base,
         fullName: "Has Profile",
         category: "C6",
       })
-      await db.insert(player).values({
+      await db.insert(customer).values({
         ...base,
         fullName: "No Profile",
         clubId: CLUB_ID,
       })
-      const list = await players.listPlayerRecords(CLUB_ID)
+      const list = await customers.listCustomerRecords(CLUB_ID)
       const levelOf = (name: string) =>
         list.find((p) => p.fullName === name)?.category
       expect(levelOf("Has Profile")).toBe("C6")
@@ -3095,40 +3097,42 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("matches a booking name to exactly one customer", async () => {
-      const ana = await players.createPlayerRecord(CLUB_ID, {
+      const ana = await customers.createCustomerRecord(CLUB_ID, {
         ...base,
         fullName: "Ana Ruiz",
         category: "C5",
       })
-      expect(await players.findCustomerIdByName(CLUB_ID, "  ana ruiz ")).toBe(
+      expect(await customers.findCustomerIdByName(CLUB_ID, "  ana ruiz ")).toBe(
         ana.id
       )
-      expect(await players.findCustomerIdByName(CLUB_ID, "Ana")).toBeNull()
+      expect(await customers.findCustomerIdByName(CLUB_ID, "Ana")).toBeNull()
       // Another club never matches.
       expect(
-        await players.findCustomerIdByName(CLUB_B_ID, "Ana Ruiz")
+        await customers.findCustomerIdByName(CLUB_B_ID, "Ana Ruiz")
       ).toBeNull()
 
-      // Two players with the same name are ambiguous.
-      await players.createPlayerRecord(CLUB_ID, {
+      // Two customers with the same name are ambiguous.
+      await customers.createCustomerRecord(CLUB_ID, {
         ...base,
         fullName: "ANA RUIZ",
         category: "C6",
       })
-      expect(await players.findCustomerIdByName(CLUB_ID, "Ana Ruiz")).toBeNull()
+      expect(
+        await customers.findCustomerIdByName(CLUB_ID, "Ana Ruiz")
+      ).toBeNull()
     })
 
-    it("removes the profile and unlinks bookings when a player is deleted", async () => {
-      const gone = await players.createPlayerRecord(CLUB_ID, {
+    it("removes the profile and unlinks bookings when a customer is deleted", async () => {
+      const gone = await customers.createCustomerRecord(CLUB_ID, {
         ...base,
-        fullName: "Leaving Player",
+        fullName: "Leaving Customer",
         category: "C5",
       })
       const [booking] = await db
         .insert(reservation)
         .values({
           spaceId: COURT1_ID,
-          player: "Leaving Player",
+          customerName: "Leaving Customer",
           customerId: gone.id,
           bookedBy: "Front Desk",
           date: "2026-01-01",
@@ -3139,7 +3143,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
         .returning()
 
-      await players.deletePlayerRecord(CLUB_ID, gone.id)
+      await customers.deleteCustomerRecord(CLUB_ID, gone.id)
 
       const profiles = await db
         .select()
@@ -3152,7 +3156,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .where(eq(reservation.id, booking.id))
       expect(after).toMatchObject({
         customerId: null,
-        player: "Leaving Player",
+        customerName: "Leaving Customer",
       })
     })
 
@@ -3199,17 +3203,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     }
   })
 
-  // Exercises the DB-backed per-player concurrency rule in
+  // Exercises the DB-backed per-customer concurrency rule in
   // reservation-settings.server.ts (the pure window/cutoff rules are unit-tested
   // separately in reservation-settings.test.ts).
-  describe("customer activities (players.server)", () => {
-    const loadPlayers = () => import("@/lib/players.server")
+  describe("customer activities (customers.server)", () => {
+    const loadCustomers = () => import("@/lib/customers.server")
     const loadActivities = () => import("@/lib/activities.server")
-    let players: Awaited<ReturnType<typeof loadPlayers>>
+    let customers: Awaited<ReturnType<typeof loadCustomers>>
     let activities: Awaited<ReturnType<typeof loadActivities>>
 
     beforeAll(async () => {
-      players = await loadPlayers()
+      customers = await loadCustomers()
       activities = await loadActivities()
     })
 
@@ -3237,12 +3241,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     it("lists each activity's own customers", async () => {
       const { clubId, padelId, pilatesId } = await padelAndPilatesClub()
-      await players.createPlayerRecord(
+      await customers.createCustomerRecord(
         clubId,
         { ...person, fullName: "Padel Only", category: "D5" },
         padelId
       )
-      const student = await players.createPlayerRecord(
+      const student = await customers.createCustomerRecord(
         clubId,
         // A level sent for an activity without levels is dropped.
         { ...person, fullName: "Pilates Only", category: "D5" },
@@ -3251,7 +3255,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(student.category).toBeNull()
 
       const names = async (activityId?: string) =>
-        (await players.listPlayerRecords(clubId, activityId)).map(
+        (await customers.listCustomerRecords(clubId, activityId)).map(
           (p) => p.fullName
         )
       expect(await names(padelId)).toEqual(["Padel Only"])
@@ -3264,7 +3268,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     it("needs a level for an activity with levels, and an active activity", async () => {
       const { clubId, padelId, pilatesId } = await padelAndPilatesClub()
       await expect(
-        players.createPlayerRecord(
+        customers.createCustomerRecord(
           clubId,
           { ...person, fullName: "No Level", category: null },
           padelId
@@ -3275,43 +3279,45 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .set({ active: false })
         .where(eq(activity.id, pilatesId))
       await expect(
-        players.createPlayerRecord(
+        customers.createCustomerRecord(
           clubId,
           { ...person, fullName: "Off", category: null },
           pilatesId
         )
       ).rejects.toThrow("errors.activity.notFound")
       // Nothing was saved by either refusal.
-      expect(await players.listPlayerRecords(clubId)).toEqual([])
+      expect(await customers.listCustomerRecords(clubId)).toEqual([])
       await db.delete(club).where(eq(club.id, clubId))
     })
 
     it("removes from one list, and deletes once in none", async () => {
       const { clubId, padelId, pilatesId } = await padelAndPilatesClub()
-      const both = await players.createPlayerRecord(
+      const both = await customers.createCustomerRecord(
         clubId,
         { ...person, fullName: "Both", category: "D6" },
         padelId
       )
-      await players.updatePlayerRecord(
+      await customers.updateCustomerRecord(
         clubId,
         { id: both.id, ...person, fullName: "Both", category: null },
         pilatesId
       )
       // Saving from the students list keeps the padel level.
-      const [inPadel] = await players.listPlayerRecords(clubId, padelId)
+      const [inPadel] = await customers.listCustomerRecords(clubId, padelId)
       expect(inPadel.category).toBe("D6")
 
       expect(
-        await players.removePlayerFromActivity(clubId, both.id, pilatesId)
+        await customers.removeCustomerFromActivity(clubId, both.id, pilatesId)
       ).toEqual({ id: both.id, deleted: false })
-      expect(await players.listPlayerRecords(clubId, pilatesId)).toEqual([])
-      expect(await players.listPlayerRecords(clubId, padelId)).toHaveLength(1)
+      expect(await customers.listCustomerRecords(clubId, pilatesId)).toEqual([])
+      expect(await customers.listCustomerRecords(clubId, padelId)).toHaveLength(
+        1
+      )
 
       expect(
-        await players.removePlayerFromActivity(clubId, both.id, padelId)
+        await customers.removeCustomerFromActivity(clubId, both.id, padelId)
       ).toEqual({ id: both.id, deleted: true })
-      expect(await players.listPlayerRecords(clubId)).toEqual([])
+      expect(await customers.listCustomerRecords(clubId)).toEqual([])
       await db.delete(club).where(eq(club.id, clubId))
     })
 
@@ -3321,12 +3327,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .insert(club)
         .values({ id: clubId, name: `Club ${clubId}`, slug: `club-${clubId}` })
       await db
-        .insert(player)
+        .insert(customer)
         .values({ ...person, fullName: "Legacy", clubId, gender: "Male" })
       await activities.ensureDefaultActivities(clubId)
       const [padel] = await activities.listActivityRecords(clubId)
       expect(
-        (await players.listPlayerRecords(clubId, padel.id)).map(
+        (await customers.listCustomerRecords(clubId, padel.id)).map(
           (p) => p.fullName
         )
       ).toEqual(["Legacy"])
@@ -3334,7 +3340,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
   })
 
-  describe("per-player booking limit (reservation-settings.server)", () => {
+  describe("per-customer booking limit (reservation-settings.server)", () => {
     const loadSettings = () => import("@/lib/reservation-settings.server")
     let settingsServer: Awaited<ReturnType<typeof loadSettings>>
 
@@ -3349,13 +3355,13 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       return d.toISOString().slice(0, 10)
     }
 
-    const PLAYER = "Concurrency Player"
+    const CUSTOMER = "Concurrency Customer"
 
     beforeAll(async () => {
       settingsServer = await loadSettings()
       // Pin a known rule set so the window checks pass and the limit is 2.
       await settingsServer.upsertReservationSettingsRecord(CLUB_ID, {
-        maxConcurrentPerPlayer: 2,
+        maxConcurrentPerCustomer: 2,
         minAdvanceHours: 1,
         maxAdvanceDays: 30,
       })
@@ -3367,7 +3373,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .values([
           {
             spaceId: COURT1_ID,
-            player: PLAYER,
+            customerName: CUSTOMER,
             bookedBy: "Front Desk",
             date,
             startTime: "10:00",
@@ -3377,7 +3383,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           },
           {
             spaceId: COURT2_ID,
-            player: PLAYER,
+            customerName: CUSTOMER,
             bookedBy: "Front Desk",
             date,
             startTime: "11:00",
@@ -3389,12 +3395,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .returning({ id: reservation.id })
     }
 
-    it("rejects a booking that exceeds the per-player limit", async () => {
+    it("rejects a booking that exceeds the per-customer limit", async () => {
       const date = futureOpenDate()
       await seedUpcoming(date)
       await expect(
         settingsServer.assertBookingAllowed(CLUB_ID, {
-          player: PLAYER,
+          customerName: CUSTOMER,
           date,
           startTime: "12:00",
           durationMinutes: 60,
@@ -3409,7 +3415,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await expect(
         settingsServer.assertBookingAllowed(
           CLUB_ID,
-          { player: PLAYER, date, startTime: "12:00", durationMinutes: 60 },
+          {
+            customerName: CUSTOMER,
+            date,
+            startTime: "12:00",
+            durationMinutes: 60,
+          },
           { excludeId: first.id }
         )
       ).resolves.toBeUndefined()

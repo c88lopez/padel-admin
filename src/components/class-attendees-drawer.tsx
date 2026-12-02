@@ -26,7 +26,7 @@ import {
   removeClassAttendee,
 } from "@/lib/classes.functions"
 import type { AttendeeRecord } from "@/lib/classes.functions"
-import { listPlayers } from "@/lib/players.functions"
+import { listCustomers } from "@/lib/customers.functions"
 import { errorMessage } from "@/lib/errors"
 import { fullDateLabel } from "@/lib/recurrence"
 
@@ -55,7 +55,7 @@ export function ClassAttendeesDrawer({
   const [attendees, setAttendees] = useState<AttendeeRecord[]>([])
   // null until loaded: the picker waits for them, so its options don't
   // appear (and shift) under a click.
-  const [players, setPlayers] = useState<
+  const [customers, setCustomers] = useState<
     { id: string; fullName: string }[] | null
   >(null)
   const [selected, setSelected] = useState("")
@@ -79,16 +79,16 @@ export function ClassAttendeesDrawer({
     if (!open) return
     setSelected("")
     setFollowing(false)
-    setPlayers(null)
+    setCustomers(null)
     void load()
-    void listPlayers().then((rows) =>
-      setPlayers(rows.map((p) => ({ id: p.id, fullName: p.fullName })))
+    void listCustomers().then((rows) =>
+      setCustomers(rows.map((p) => ({ id: p.id, fullName: p.fullName })))
     )
   }, [open, load])
 
   const full = capacity !== null && attendees.length >= capacity
-  const choices = (players ?? []).filter(
-    (p) => !attendees.some((a) => a.playerId === p.id)
+  const choices = (customers ?? []).filter(
+    (p) => !attendees.some((a) => a.customerId === p.id)
   )
 
   async function change<T>(
@@ -114,7 +114,9 @@ export function ClassAttendeesDrawer({
     const name = choices.find((p) => p.id === selected)?.fullName ?? ""
     void change(
       () =>
-        addClassAttendee({ data: { classId, playerId: selected, following } }),
+        addClassAttendee({
+          data: { classId, customerId: selected, following },
+        }),
       following
         ? ({ classes, full: fullDates }) => {
             const message =
@@ -138,7 +140,7 @@ export function ClassAttendeesDrawer({
     void change(
       () =>
         removeClassAttendee({
-          data: { classId, playerId: attendee.playerId, following },
+          data: { classId, customerId: attendee.customerId, following },
         }),
       following
         ? `${attendee.fullName} quitado de esta clase y las siguientes`
@@ -167,7 +169,7 @@ export function ClassAttendeesDrawer({
             <ul className="flex flex-col divide-y rounded-md border">
               {attendees.map((a) => (
                 <li
-                  key={a.playerId}
+                  key={a.customerId}
                   className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
                 >
                   {a.fullName}
@@ -190,7 +192,7 @@ export function ClassAttendeesDrawer({
             <p className="text-sm text-muted-foreground">
               Esta clase está completa.
             </p>
-          ) : players === null ? null : (
+          ) : customers === null ? null : (
             <div className="flex gap-2">
               <Select value={selected} onValueChange={setSelected}>
                 <SelectTrigger className="flex-1" aria-label="Elige un cliente">

@@ -115,7 +115,7 @@ export async function countAttendees(tx: Tx, classId: string): Promise<number> {
   const [{ value }] = await tx
     .select({ value: count() })
     .from(coachClassAttendee)
-    .where(eq(coachClassAttendee.classId, classId))
+    .where(eq(coachClassAttendee.coachClassId, classId))
   return value
 }
 

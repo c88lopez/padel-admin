@@ -126,7 +126,7 @@ export const listClasses = createServerFn({ method: "GET" }).handler(
         capacity: coachClass.capacity,
         attendeeCount: sql<number>`(
           select count(*)::int from ${coachClassAttendee}
-          where ${coachClassAttendee.classId} = ${coachClass.id}
+          where ${coachClassAttendee.coachClassId} = ${coachClass.id}
         )`,
         series: classSeries,
       })
@@ -201,7 +201,7 @@ export const deleteClass = createServerFn({ method: "POST" })
 
 const attendeeInput = z.object({
   classId: z.string().min(1),
-  playerId: z.string().min(1),
+  customerId: z.string().min(1),
   // Also every later class of the class's series.
   following: z.boolean().default(false),
 })
@@ -220,9 +220,9 @@ export const addClassAttendee = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const clubId = await requireClubId("coaches:manage")
     if (data.following) {
-      return addSeriesAttendeeRecord(clubId, data.classId, data.playerId)
+      return addSeriesAttendeeRecord(clubId, data.classId, data.customerId)
     }
-    await addAttendeeRecord(clubId, data.classId, data.playerId)
+    await addAttendeeRecord(clubId, data.classId, data.customerId)
     return { classes: 1, full: [] as string[] }
   })
 
@@ -233,6 +233,6 @@ export const removeClassAttendee = createServerFn({ method: "POST" })
     await (data.following ? removeSeriesAttendeeRecord : removeAttendeeRecord)(
       clubId,
       data.classId,
-      data.playerId
+      data.customerId
     )
   })

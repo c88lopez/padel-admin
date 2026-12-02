@@ -1,7 +1,7 @@
 import { and, asc, count, eq, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
-import { customerActivityProfile, player } from "@/db/schema"
+import { customerActivityProfile, customer } from "@/db/schema"
 import {
   defaultCustomerActivity,
   primaryActivityFor,
@@ -9,18 +9,18 @@ import {
 } from "@/lib/activities.server"
 import { activityProvides } from "@/lib/activities/templates"
 import { AppError } from "@/lib/errors"
-import type { Gender } from "@/lib/players"
+import type { Gender } from "@/lib/customers"
 
-// Data access for players (the club's customers; no auth). Server-only so the
+// Data access for the club's customers (no auth). Server-only so the
 // Postgres driver stays out of the client bundle. Wrapped by
-// players.functions.ts and reused by reservations and the AI tools.
+// customers.functions.ts and reused by reservations and the AI tools.
 //
 // A customer belongs to an activity when they have a customer_activity_profile
 // row for it (padel players, pilates students); one person can be in several.
 // The row also holds the activity's level, exposed as `category`. Calls that
 // name no activity use the club's default (see defaultCustomerActivity).
 
-export interface PlayerData {
+export interface CustomerData {
   fullName: string
   email: string
   phone: string
@@ -30,7 +30,7 @@ export interface PlayerData {
   category: string | null
 }
 
-export type PlayerRecord = typeof player.$inferSelect & {
+export type CustomerRecord = typeof customer.$inferSelect & {
   category: string | null
 }
 
@@ -100,70 +100,70 @@ export async function joinActivity(
  * activity, every customer in the club with their level in the levels
  * activity (e.g. to pick a class attendee).
  */
-export async function listPlayerRecords(
+export async function listCustomerRecords(
   clubId: string,
   activityId?: string
-): Promise<PlayerRecord[]> {
+): Promise<CustomerRecord[]> {
   if (activityId) {
     const rows = await db
-      .select({ row: player, level: customerActivityProfile.level })
-      .from(player)
+      .select({ row: customer, level: customerActivityProfile.level })
+      .from(customer)
       .innerJoin(
         customerActivityProfile,
         and(
-          eq(customerActivityProfile.customerId, player.id),
+          eq(customerActivityProfile.customerId, customer.id),
           eq(customerActivityProfile.activityId, activityId)
         )
       )
-      .where(eq(player.clubId, clubId))
-      .orderBy(asc(player.fullName))
+      .where(eq(customer.clubId, clubId))
+      .orderBy(asc(customer.fullName))
     return rows.map(({ row, level }) => ({ ...row, category: level }))
   }
   const levelsId = (await levelsActivityId(clubId)) ?? null
   const rows = await db
     .select({
-      row: player,
+      row: customer,
       level: customerActivityProfile.level,
     })
-    .from(player)
+    .from(customer)
     .leftJoin(
       customerActivityProfile,
       and(
-        eq(customerActivityProfile.customerId, player.id),
+        eq(customerActivityProfile.customerId, customer.id),
         sql`${customerActivityProfile.activityId} = ${levelsId}`
       )
     )
-    .where(eq(player.clubId, clubId))
-    .orderBy(asc(player.fullName))
+    .where(eq(customer.clubId, clubId))
+    .orderBy(asc(customer.fullName))
   return rows.map(({ row, level }) => ({ ...row, category: level }))
 }
 
-export async function createPlayerRecord(
+export async function createCustomerRecord(
   clubId: string,
-  data: PlayerData,
+  data: CustomerData,
   activityId?: string
-): Promise<PlayerRecord> {
+): Promise<CustomerRecord> {
   const { category, ...values } = data
   const membership = await resolveMembership(clubId, activityId, category)
   const [created] = await db
-    .insert(player)
+    .insert(customer)
     .values({ ...values, clubId })
     .returning()
   if (membership) await saveMembership(clubId, created.id, membership)
   return { ...created, category: membership?.level ?? null }
 }
 
-export async function updatePlayerRecord(
+export async function updateCustomerRecord(
   clubId: string,
-  data: { id: string } & PlayerData,
+  data: { id: string } & CustomerData,
   activityId?: string
-): Promise<PlayerRecord | undefined> {
+): Promise<CustomerRecord | undefined> {
   const { id, category, ...values } = data
   const membership = await resolveMembership(clubId, activityId, category)
   const rows = await db
-    .update(player)
+    .update(customer)
     .set(values)
-    .where(and(eq(player.id, id), eq(player.clubId, clubId)))
+    .where(and(eq(customer.id, id), eq(customer.clubId, clubId)))
     .returning()
   const updated = rows.at(0)
   if (!updated) return undefined
@@ -171,21 +171,21 @@ export async function updatePlayerRecord(
   return { ...updated, category: membership?.level ?? null }
 }
 
-export async function deletePlayerRecord(
+export async function deleteCustomerRecord(
   clubId: string,
   id: string
 ): Promise<{ id: string }> {
   await db
-    .delete(player)
-    .where(and(eq(player.id, id), eq(player.clubId, clubId)))
+    .delete(customer)
+    .where(and(eq(customer.id, id), eq(customer.clubId, clubId)))
   return { id }
 }
 
 /**
  * Takes a customer out of one activity's list. Someone left in no activity is
- * deleted, as deletePlayerRecord does.
+ * deleted, as deleteCustomerRecord does.
  */
-export async function removePlayerFromActivity(
+export async function removeCustomerFromActivity(
   clubId: string,
   id: string,
   activityId: string
@@ -206,8 +206,8 @@ export async function removePlayerFromActivity(
       .where(eq(customerActivityProfile.customerId, id))
     if (value > 0) return { id, deleted: false }
     await tx
-      .delete(player)
-      .where(and(eq(player.id, id), eq(player.clubId, clubId)))
+      .delete(customer)
+      .where(and(eq(customer.id, id), eq(customer.clubId, clubId)))
     return { id, deleted: true }
   })
 }
@@ -215,7 +215,7 @@ export async function removePlayerFromActivity(
 /**
  * The customer a free-text booking name refers to: an exact match on the full
  * name (ignoring case and surrounding spaces) that identifies exactly one
- * player in the club. Ambiguous or unknown names return null.
+ * customer in the club. Ambiguous or unknown names return null.
  */
 export async function findCustomerIdByName(
   clubId: string,
@@ -224,12 +224,12 @@ export async function findCustomerIdByName(
   const normalized = name.trim().toLowerCase()
   if (!normalized) return null
   const matches = await db
-    .select({ id: player.id })
-    .from(player)
+    .select({ id: customer.id })
+    .from(customer)
     .where(
       and(
-        eq(player.clubId, clubId),
-        sql`lower(trim(${player.fullName})) = ${normalized}`
+        eq(customer.clubId, clubId),
+        sql`lower(trim(${customer.fullName})) = ${normalized}`
       )
     )
     .limit(2)

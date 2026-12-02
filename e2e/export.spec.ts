@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test"
 import { waitForHydration } from "./helpers"
 
 test("exports a data table to CSV", async ({ page }) => {
-  await page.goto("/players")
+  await page.goto("/customers")
   await waitForHydration(page)
 
   await page.getByRole("button", { name: "Exportar" }).click()

@@ -9,7 +9,7 @@ export interface ReservationListItem {
   spaceName: string
   spaceType: string
   spaceNumber: number
-  player: string
+  customerName: string
   bookedBy: string
   date: string
   startTime: string
@@ -31,7 +31,7 @@ export function listReservationRecords(
       spaceName: space.name,
       spaceType: space.type,
       spaceNumber: space.sortOrder,
-      player: reservation.player,
+      customerName: reservation.customerName,
       bookedBy: sql<string>`coalesce(${user.name}, ${reservation.bookedBy})`,
       date: reservation.date,
       startTime: reservation.startTime,

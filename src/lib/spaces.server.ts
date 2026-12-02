@@ -290,7 +290,7 @@ export interface SpaceConflict {
   kind: "reservation" | "class"
   startTime: string
   durationMinutes: number
-  // Who has it: the reservation's player, or the class's coach (if any).
+  // Who has it: the reservation's customer, or the class's coach (if any).
   who: string | null
 }
 
@@ -306,7 +306,7 @@ async function spaceOccupants(
       date: reservation.date,
       startTime: reservation.startTime,
       durationMinutes: reservation.durationMinutes,
-      who: reservation.player,
+      who: reservation.customerName,
     })
     .from(reservation)
     .where(
