@@ -87,12 +87,12 @@ describe("requirePermission", () => {
 
   it("allows a permitted action for a limited role", async () => {
     mocks.getSession.mockResolvedValue(makeSession({ role: "Front Desk" }))
-    await expect(requirePermission("players:manage")).resolves.toBeTruthy()
+    await expect(requirePermission("customers:manage")).resolves.toBeTruthy()
   })
 
   it("propagates Unauthorized when unauthenticated", async () => {
     mocks.getSession.mockResolvedValue(null)
-    await expect(requirePermission("players:manage")).rejects.toThrow(
+    await expect(requirePermission("customers:manage")).rejects.toThrow(
       "errors.unauthorized"
     )
   })

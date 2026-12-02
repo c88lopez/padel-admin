@@ -287,7 +287,7 @@ function Dashboard() {
                     <TableCell className="font-medium">
                       {`Pista ${r.court}`}
                     </TableCell>
-                    <TableCell>{r.player}</TableCell>
+                    <TableCell>{r.customerName}</TableCell>
                     <TableCell>{r.time}</TableCell>
                     <TableCell className="text-right">
                       {r.paid ? (

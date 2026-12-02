@@ -102,7 +102,7 @@ interface ToolPart {
   approval?: { id: string; isAutomatic?: boolean }
 }
 
-interface PlayerRow {
+interface CustomerRow {
   id: string
   fullName: string
   phone: string
@@ -111,24 +111,29 @@ interface PlayerRow {
   category: string
 }
 
-function PlayersResult({ output }: { output: unknown }) {
+function CustomersResult({ output }: { output: unknown }) {
   const data = output as
-    | { ok?: boolean; error?: string; count?: number; players?: PlayerRow[] }
+    | {
+        ok?: boolean
+        error?: string
+        count?: number
+        customers?: CustomerRow[]
+      }
     | undefined
-  if (!data || !data.players) {
+  if (!data || !data.customers) {
     return (
       <p className="mt-2 text-xs text-destructive">
         {data?.error ?? "Algo salió mal."}
       </p>
     )
   }
-  const players = data.players
+  const customers = data.customers
   return (
     <div className="mt-2 overflow-x-auto rounded-md border">
       <div className="px-3 py-2 text-xs text-muted-foreground">
-        {`${data.count ?? players.length} jugadores encontrados`}
+        {`${data.count ?? customers.length} jugadores encontrados`}
       </div>
-      {players.length > 0 && (
+      {customers.length > 0 && (
         <Table>
           <TableHeader>
             <TableRow>
@@ -139,7 +144,7 @@ function PlayersResult({ output }: { output: unknown }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {players.map((p) => (
+            {customers.map((p) => (
               <TableRow key={p.id}>
                 <TableCell>{p.fullName}</TableCell>
                 <TableCell>{p.age ?? "—"}</TableCell>
@@ -163,8 +168,11 @@ function ToolPartView({
 }) {
   const toolName = part.type.replace(/^tool-/, "")
 
-  if (part.type === "tool-searchPlayers" && part.state === "output-available") {
-    return <PlayersResult output={part.output} />
+  if (
+    part.type === "tool-searchCustomers" &&
+    part.state === "output-available"
+  ) {
+    return <CustomersResult output={part.output} />
   }
 
   if (part.state === "approval-requested" && part.approval) {

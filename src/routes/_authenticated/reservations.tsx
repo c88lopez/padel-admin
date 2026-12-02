@@ -65,7 +65,7 @@ function TimeCell({ time }: { time: string }) {
 function toReservationData(r: ReservationRow) {
   return {
     id: r.id,
-    player: r.player,
+    customerName: r.customerName,
     spaceId: r.spaceId,
     date: parseISO(r.date),
     time: r.startTime,
@@ -90,7 +90,7 @@ function ReservationActions({
     try {
       await deleteReservation({ data: { id: reservation.id } })
       toast.success("Reserva eliminada", {
-        description: `${reservation.player} · ${reservation.timeRange}`,
+        description: `${reservation.customerName} · ${reservation.timeRange}`,
       })
       router.invalidate()
     } catch {
@@ -137,7 +137,7 @@ function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
       cell: ({ row }) => `# ${row.getValue<number>("spaceNumber")}`,
     },
     {
-      accessorKey: "player",
+      accessorKey: "customerName",
       header: "Reservado para",
     },
     {
@@ -195,7 +195,7 @@ function ReservationsPage() {
     .map((r) => ({
       id: r.id,
       spaceId: r.spaceId,
-      label: r.player,
+      label: r.customerName,
       startTime: r.startTime,
       durationMinutes: r.durationMinutes,
       detail: r.paymentStatus === "paid" ? undefined : "Sin pagar",

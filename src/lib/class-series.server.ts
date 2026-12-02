@@ -224,7 +224,7 @@ export async function seriesClasses(seriesId: string): Promise<SeriesClass[]> {
       cls: coachClass,
       attendeeCount: sql<number>`(
         select count(*)::int from ${coachClassAttendee}
-        where ${coachClassAttendee.classId} = ${coachClass.id}
+        where ${coachClassAttendee.coachClassId} = ${coachClass.id}
       )`,
     })
     .from(coachClass)

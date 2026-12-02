@@ -22,12 +22,12 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart"
 import { DataTable } from "@/components/data-table"
-import { NewPlayerDrawer } from "@/components/new-player-drawer"
+import { NewCustomerDrawer } from "@/components/new-customer-drawer"
 import { RowActions } from "@/components/row-actions"
-import { deletePlayer, listPlayers } from "@/lib/players.functions"
-import { getPlayerStats } from "@/lib/stats.functions"
+import { deleteCustomer, listCustomers } from "@/lib/customers.functions"
+import { getCustomerStats } from "@/lib/stats.functions"
 import { useCan } from "@/hooks/use-permissions"
-import type { PlayerRecord } from "@/lib/players.functions"
+import type { CustomerRecord } from "@/lib/customers.functions"
 import { listActivities } from "@/lib/activities.functions"
 import { allLevels, levelRank, NO_LEVELS } from "@/lib/activities/levels"
 import type { LevelScale } from "@/lib/activities/levels"
@@ -42,7 +42,7 @@ import { ageOn } from "@/lib/birth-date"
 // students); without it, the club's first active activity.
 const searchSchema = z.object({ activity: z.string().optional() })
 
-export const Route = createFileRoute("/_authenticated/players")({
+export const Route = createFileRoute("/_authenticated/customers")({
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => ({ activity: search.activity }),
   loader: async ({ deps }) => {
@@ -52,14 +52,14 @@ export const Route = createFileRoute("/_authenticated/players")({
       throw new AppError("errors.activity.notFound", "Actividad no encontrada.")
     return {
       activity,
-      players: await listPlayers({ data: { activityId: activity.id } }),
-      stats: await getPlayerStats(),
+      customers: await listCustomers({ data: { activityId: activity.id } }),
+      stats: await getCustomerStats(),
     }
   },
-  component: PlayersPage,
+  component: CustomersPage,
 })
 
-type Player = PlayerRecord
+type Customer = CustomerRecord
 
 // Matching levels across groups (C4 and D4) share a chart color.
 function levelFill(scale: LevelScale, level: string): string {
@@ -83,24 +83,24 @@ function levelVariant(
   return rank <= 3 ? "secondary" : "outline"
 }
 
-function PlayerActions({
-  player,
+function CustomerActions({
+  customer,
   view,
 }: {
-  player: Player
+  customer: Customer
   view: CustomerView
 }) {
   const router = useRouter()
-  const canManage = useCan("players:manage")
+  const canManage = useCan("customers:manage")
   const [editOpen, setEditOpen] = useState(false)
 
   async function handleDelete() {
     try {
-      await deletePlayer({
-        data: { id: player.id, activityId: view.activity.id },
+      await deleteCustomer({
+        data: { id: customer.id, activityId: view.activity.id },
       })
       toast.success(view.text("deleted"), {
-        description: player.fullName,
+        description: customer.fullName,
       })
       router.invalidate()
     } catch {
@@ -114,12 +114,14 @@ function PlayerActions({
 
   return (
     <>
-      <NewPlayerDrawer
+      <NewCustomerDrawer
         view={view}
-        player={{
-          ...player,
-          birthDate: player.birthDate ? parseISO(player.birthDate) : undefined,
-          category: player.category ?? "",
+        customer={{
+          ...customer,
+          birthDate: customer.birthDate
+            ? parseISO(customer.birthDate)
+            : undefined,
+          category: customer.category ?? "",
         }}
         open={editOpen}
         onOpenChange={setEditOpen}
@@ -130,10 +132,10 @@ function PlayerActions({
   )
 }
 
-function buildColumns(view: CustomerView): ColumnDef<Player>[] {
+function buildColumns(view: CustomerView): ColumnDef<Customer>[] {
   const { levelScale } = view
   const hasLevels = levelScale !== NO_LEVELS
-  const columns: ColumnDef<Player>[] = [
+  const columns: ColumnDef<Customer>[] = [
     {
       accessorKey: "fullName",
       header: "Nombre completo",
@@ -186,16 +188,18 @@ function buildColumns(view: CustomerView): ColumnDef<Player>[] {
       id: "actions",
       enableSorting: false,
       meta: { className: "text-right" },
-      cell: ({ row }) => <PlayerActions player={row.original} view={view} />,
+      cell: ({ row }) => (
+        <CustomerActions customer={row.original} view={view} />
+      ),
     }
   )
   return columns
 }
 
-function PlayersPage() {
+function CustomersPage() {
   const router = useRouter()
-  const canManage = useCan("players:manage")
-  const { activity, players, stats } = Route.useLoaderData()
+  const canManage = useCan("customers:manage")
+  const { activity, customers, stats } = Route.useLoaderData()
   const view = useCustomerView(activity)
   const { levelScale } = view
   const hasLevels = levelScale !== NO_LEVELS
@@ -203,12 +207,12 @@ function PlayersPage() {
   const columns = useMemo(() => buildColumns(view), [view])
   const categoryChartConfig = useMemo(() => buildCategoryChartConfig(), [])
 
-  const maleCount = players.filter((p) => p.gender === "Male").length
-  const femaleCount = players.filter((p) => p.gender === "Female").length
+  const maleCount = customers.filter((p) => p.gender === "Male").length
+  const femaleCount = customers.filter((p) => p.gender === "Female").length
 
   const categoryDistribution = allLevels(levelScale).map((category) => ({
     category,
-    count: players.filter((p) => p.category === category).length,
+    count: customers.filter((p) => p.category === category).length,
     fill: levelFill(levelScale, category),
   }))
 
@@ -224,7 +228,7 @@ function PlayersPage() {
         description="Administra los socios del club."
         action={
           canManage && (
-            <NewPlayerDrawer
+            <NewCustomerDrawer
               view={view}
               onSaved={() => router.invalidate()}
               trigger={
@@ -248,7 +252,7 @@ function PlayersPage() {
             <IconUsers className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <p className="text-3xl font-bold">{players.length}</p>
+            <p className="text-3xl font-bold">{customers.length}</p>
             <p className="mt-1 text-xs text-muted-foreground">
               {`${maleCount}H · ${femaleCount}M`}
             </p>
@@ -265,13 +269,13 @@ function PlayersPage() {
             </CardHeader>
             <CardContent>
               <p className="truncate text-xl font-bold">
-                {stats.topReservationPlayer?.name ?? "—"}
+                {stats.topReservationCustomer?.name ?? "—"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {stats.topReservationPlayer
-                  ? stats.topReservationPlayer.count === 1
-                    ? `${stats.topReservationPlayer.count} reserva`
-                    : `${stats.topReservationPlayer.count} reservas`
+                {stats.topReservationCustomer
+                  ? stats.topReservationCustomer.count === 1
+                    ? `${stats.topReservationCustomer.count} reserva`
+                    : `${stats.topReservationCustomer.count} reservas`
                   : "Aún no hay reservas"}
               </p>
             </CardContent>
@@ -355,7 +359,7 @@ function PlayersPage() {
 
       <DataTable
         columns={columns}
-        data={players}
+        data={customers}
         searchPlaceholder={view.text("searchPlaceholder")}
       />
     </div>

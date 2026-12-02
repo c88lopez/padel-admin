@@ -1,7 +1,7 @@
 import { tool } from "ai"
 import { and, asc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm"
 import { z } from "zod"
-import { GENDERS } from "@/lib/players"
+import { GENDERS } from "@/lib/customers"
 import { ageOn, birthDateRange, isValidBirthDate } from "@/lib/birth-date"
 import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
@@ -10,7 +10,7 @@ import { withClubScope, withOrganizationScope } from "@/db/tenant"
 import {
   space,
   customerActivityProfile,
-  player,
+  customer,
   reservation,
 } from "@/db/schema"
 import { can } from "@/lib/permissions"
@@ -21,10 +21,10 @@ import {
 } from "@/lib/spaces.server"
 import { assertBookingAllowed } from "@/lib/reservation-settings.server"
 import {
-  createPlayerRecord,
+  createCustomerRecord,
   findCustomerIdByName,
   levelsActivityId,
-} from "@/lib/players.server"
+} from "@/lib/customers.server"
 import { AppError } from "@/lib/errors"
 import { bulkLoadClubProducts } from "@/lib/products.server"
 import { logger } from "@/lib/logger.server"
@@ -42,7 +42,7 @@ export interface AiToolContext {
 
 // Names of write tools that must be approved by the user before executing.
 export const WRITE_TOOL_NAMES = [
-  "createPlayer",
+  "createCustomer",
   "createReservation",
   "bulkLoadStockItems",
 ] as const
@@ -61,16 +61,16 @@ export function buildAiTools(ctx: AiToolContext) {
       withClubScope(ctx.clubId, fn)
     )
   return {
-    searchPlayers: tool({
+    searchCustomers: tool({
       description:
-        "Search, list, or count players in the active club. ALL filters are optional — call it with no filters to get every player and the total count (e.g. for 'how many players are there?'). Categories look like C4–C8 (men) and D4–D8 (women); a lower number means a higher skill level. To express 'at least C6', pass the set of equal-or-lower-skill categories (e.g. C6, C7, C8). Returns the matching players and their count.",
+        "Search, list, or count customers in the active club. ALL filters are optional — call it with no filters to get every customer and the total count (e.g. for 'how many customers are there?'). Categories look like C4–C8 (men) and D4–D8 (women); a lower number means a higher skill level. To express 'at least C6', pass the set of equal-or-lower-skill categories (e.g. C6, C7, C8). Returns the matching customers and their count.",
       inputSchema: z.object({
         minAge: z
           .number()
           .int()
           .optional()
           .describe(
-            "Minimum age, inclusive. Omit entirely for no lower bound. Age filters only match players with a birth date on file."
+            "Minimum age, inclusive. Omit entirely for no lower bound. Age filters only match customers with a birth date on file."
           ),
         maxAge: z
           .number()
@@ -87,7 +87,7 @@ export function buildAiTools(ctx: AiToolContext) {
         hasPhone: z
           .boolean()
           .optional()
-          .describe("Only players that have a non-empty phone number"),
+          .describe("Only customers that have a non-empty phone number"),
       }),
       execute: async ({ minAge, maxAge, gender, categories, hasPhone }) =>
         inClub(async () => {
@@ -102,54 +102,54 @@ export function buildAiTools(ctx: AiToolContext) {
               maxAge != null && inAgeRange(maxAge) ? maxAge : undefined
             )
             const activityId = (await levelsActivityId(ctx.clubId)) ?? null
-            const conds = [eq(player.clubId, ctx.clubId)]
-            if (latest) conds.push(lte(player.birthDate, latest))
-            if (earliest) conds.push(gte(player.birthDate, earliest))
-            if (gender) conds.push(eq(player.gender, gender))
+            const conds = [eq(customer.clubId, ctx.clubId)]
+            if (latest) conds.push(lte(customer.birthDate, latest))
+            if (earliest) conds.push(gte(customer.birthDate, earliest))
+            if (gender) conds.push(eq(customer.gender, gender))
             if (categories && categories.length > 0)
               conds.push(inArray(customerActivityProfile.level, categories))
-            if (hasPhone) conds.push(ne(player.phone, ""))
+            if (hasPhone) conds.push(ne(customer.phone, ""))
 
             const rows = await db
               .select({
-                id: player.id,
-                fullName: player.fullName,
-                email: player.email,
-                phone: player.phone,
-                birthDate: player.birthDate,
-                gender: player.gender,
+                id: customer.id,
+                fullName: customer.fullName,
+                email: customer.email,
+                phone: customer.phone,
+                birthDate: customer.birthDate,
+                gender: customer.gender,
                 category: customerActivityProfile.level,
               })
-              .from(player)
+              .from(customer)
               .leftJoin(
                 customerActivityProfile,
                 and(
-                  eq(customerActivityProfile.customerId, player.id),
+                  eq(customerActivityProfile.customerId, customer.id),
                   sql`${customerActivityProfile.activityId} = ${activityId}`
                 )
               )
               .where(and(...conds))
-              .orderBy(asc(player.fullName))
+              .orderBy(asc(customer.fullName))
               .limit(100)
 
             return {
               ok: true as const,
               count: rows.length,
-              players: rows.map(({ birthDate, ...row }) => ({
+              customers: rows.map(({ birthDate, ...row }) => ({
                 ...row,
                 age: birthDate ? ageOn(birthDate, today) : null,
               })),
             }
           } catch (error) {
-            logger.error({ err: error }, "ai searchPlayers failed")
+            logger.error({ err: error }, "ai searchCustomers failed")
             return { ok: false as const, error: readableError(error) }
           }
         }),
     }),
 
-    createPlayer: tool({
+    createCustomer: tool({
       description:
-        "Create a new player in the active club (requires user approval before it runs). Category codes are C4–C8 (men) and D4–D8 (women).",
+        "Create a new customer in the active club (requires user approval before it runs). Category codes are C4–C8 (men) and D4–D8 (women).",
       inputSchema: z.object({
         fullName: z.string().min(1),
         email: z.string().email(),
@@ -164,7 +164,7 @@ export function buildAiTools(ctx: AiToolContext) {
       execute: async (data) =>
         inClub(async () => {
           try {
-            if (!can(ctx.userRole, "players:manage")) {
+            if (!can(ctx.userRole, "customers:manage")) {
               return { ok: false as const, error: "forbidden" }
             }
             if (data.birthDate && !isValidBirthDate(data.birthDate, new Date()))
@@ -172,10 +172,10 @@ export function buildAiTools(ctx: AiToolContext) {
                 ok: false as const,
                 error: "Invalid birth date: use a real YYYY-MM-DD in the past.",
               }
-            const created = await createPlayerRecord(ctx.clubId, data)
+            const created = await createCustomerRecord(ctx.clubId, data)
             return {
               ok: true as const,
-              player: { id: created.id, fullName: created.fullName },
+              customer: { id: created.id, fullName: created.fullName },
             }
           } catch (error) {
             return { ok: false as const, error: readableError(error) }
@@ -185,13 +185,13 @@ export function buildAiTools(ctx: AiToolContext) {
 
     createReservation: tool({
       description:
-        "Create a court reservation for a player in the active club. Requires the court number, player name, date (YYYY-MM-DD), start time (HH:MM, 24h) and duration in minutes. Validates opening hours, advance window, court availability and conflicts.",
+        "Create a court reservation for a customer in the active club. Requires the court number, customer name, date (YYYY-MM-DD), start time (HH:MM, 24h) and duration in minutes. Validates opening hours, advance window, court availability and conflicts.",
       inputSchema: z.object({
         courtNumber: z
           .number()
           .int()
           .describe("The court number, e.g. 3 for 'Court 3'"),
-        player: z.string().min(1).describe("Player full name"),
+        customerName: z.string().min(1).describe("Customer full name"),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         startTime: z.string().regex(TIME_OF_DAY_RE),
         durationMinutes: z.number().int().min(15).max(360).default(90),
@@ -199,7 +199,7 @@ export function buildAiTools(ctx: AiToolContext) {
       }),
       execute: async ({
         courtNumber,
-        player: playerName,
+        customerName,
         date,
         startTime,
         durationMinutes,
@@ -236,7 +236,7 @@ export function buildAiTools(ctx: AiToolContext) {
               date,
               startTime,
               durationMinutes,
-              player: playerName,
+              customerName,
             })
 
             // Another reservation or a class there at that time.
@@ -260,8 +260,11 @@ export function buildAiTools(ctx: AiToolContext) {
               .insert(reservation)
               .values({
                 spaceId: courtRow.id,
-                player: playerName,
-                customerId: await findCustomerIdByName(ctx.clubId, playerName),
+                customerName,
+                customerId: await findCustomerIdByName(
+                  ctx.clubId,
+                  customerName
+                ),
                 bookedBy: ctx.userName,
                 bookedByUserId: ctx.userId,
                 date,
@@ -277,7 +280,7 @@ export function buildAiTools(ctx: AiToolContext) {
               reservation: {
                 id: created.id,
                 court: courtRow.name,
-                player: playerName,
+                customerName,
                 date,
                 startTime,
                 durationMinutes,

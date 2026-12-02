@@ -1,6 +1,6 @@
 # Padel Club Admin
 
-A database-backed admin dashboard for managing padel (and pilates) clubs: court reservations, players, coaches and classes, tournaments, inventory, sales, users, club settings, and appearance. Built on TanStack Start with shadcn/ui.
+A database-backed admin dashboard for managing padel (and pilates) clubs: court reservations, customers, coaches and classes, tournaments, inventory, sales, users, club settings, and appearance. Built on TanStack Start with shadcn/ui.
 
 The app is currently a functional admin prototype with real Postgres persistence, Better Auth email/password sessions, role-based permissions, and per-club data scoping.
 
@@ -50,7 +50,7 @@ Schema changes go through migrations: `bun run db:generate`, commit the SQL in `
 
 Authentication is handled by Better Auth. Sessions, users, accounts, and password hashes are stored in Postgres.
 
-The seed (`bun run db:seed`) only bootstraps a clean app: the Default Club (with its default activity, four padel courts and reservation settings), and its Owner account. No players, reservations, inventory or other business data.
+The seed (`bun run db:seed`) only bootstraps a clean app: the Default Club (with its default activity, four padel courts and reservation settings), and its Owner account. No customers, reservations, inventory or other business data.
 
 `make seed` (once, on a new cluster; it's the one local target that uses the deployed app's database user) runs it on the deployed app's database, as `admin@club.test` with a generated password kept in the cluster (`make admin-password`).
 
@@ -77,7 +77,7 @@ Core tables include:
 
 - Clubs, club memberships, users, sessions, accounts, and verification records
 - Courts and per-club reservation settings
-- Players and reservations
+- Customers and reservations
 - Inventory stock items, sales, and sale line items
 - Coaches and classes
 
@@ -106,7 +106,7 @@ All app routes live under the `_authenticated` layout (redirects to `/login` whe
 | `/login`                  | Sign-in page                                                       |
 | `/`                       | Dashboard — court occupancy, weekly reservations, today's bookings |
 | `/reservations`           | Court reservations                                                 |
-| `/players`                | Players                                                            |
+| `/customers`              | Customers (one list per activity: padel players, pilates students) |
 | `/coaches`                | Coaches                                                            |
 | `/coaches/classes`        | Classes                                                            |
 | `/tournaments`            | Tournaments                                                        |
@@ -122,7 +122,7 @@ All app routes live under the `_authenticated` layout (redirects to `/login` whe
 
 ## Current Capabilities
 
-- Role-based access control for users, settings, players, reservations, inventory, and coaches
+- Role-based access control for users, settings, customers, reservations, inventory, and coaches
 - Multi-club support with a club switcher for users who can access more than one club
 - Server-side validation and club scoping for reads and writes
 - Reservation conflict detection, court availability checks, opening hours, advance booking limits, and cancellation cutoff rules

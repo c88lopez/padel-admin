@@ -29,7 +29,7 @@ export interface ReservationSettingsData {
   minAdvanceHours: number
   maxAdvanceDays: number
   cancellationCutoffHours: number
-  maxConcurrentPerPlayer: number
+  maxConcurrentPerCustomer: number
 }
 
 export const WEEKDAYS: { key: Weekday; label: string }[] = [
@@ -72,7 +72,7 @@ export const DEFAULT_RESERVATION_SETTINGS: ReservationSettingsData = {
   minAdvanceHours: 1,
   maxAdvanceDays: 30,
   cancellationCutoffHours: 24,
-  maxConcurrentPerPlayer: 2,
+  maxConcurrentPerCustomer: 2,
 }
 
 /** Weekday key for a "YYYY-MM-DD" calendar date. */
@@ -110,7 +110,7 @@ export interface BookingWindowInput {
 /**
  * Validates a booking against opening hours and the advance window. Returns the
  * first violation found, or null when the booking is allowed. Concurrency
- * (max bookings per player) needs a DB count and is enforced separately.
+ * (max bookings per customer) needs a DB count and is enforced separately.
  */
 export function validateBookingWindow(
   settings: ReservationSettingsData,

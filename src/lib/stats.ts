@@ -14,7 +14,7 @@ export interface DayBucket {
 
 export interface ReservationRow {
   court: number
-  player: string
+  customerName: string
   date: string
   startTime: string
   durationMinutes: number
@@ -29,7 +29,7 @@ export interface SaleLineRow {
   category: string | null
 }
 
-export interface PlayerRow {
+export interface CustomerRow {
   createdAt: Date
 }
 
@@ -123,12 +123,13 @@ function topEntry<T>(counts: Map<T, number>): { key: T; count: number } | null {
   return best
 }
 
-/** Player with the most reservations, or null when there are none. */
-export function topReservationPlayer(
+/** Customer with the most reservations, or null when there are none. */
+export function topReservationCustomer(
   rows: ReservationRow[]
 ): { name: string; count: number } | null {
   const counts = new Map<string, number>()
-  for (const r of rows) counts.set(r.player, (counts.get(r.player) ?? 0) + 1)
+  for (const r of rows)
+    counts.set(r.customerName, (counts.get(r.customerName) ?? 0) + 1)
   const top = topEntry(counts)
   return top ? { name: top.key, count: top.count } : null
 }
@@ -144,15 +145,15 @@ export function busiestCourt(
 }
 
 /**
- * Cumulative player count at the end of each supplied month. `months` is an array
+ * Cumulative customer count at the end of each supplied month. `months` is an array
  * of { date: last day of month (ISO), label } buckets in chronological order.
  */
-export function cumulativePlayersByMonth(
-  players: PlayerRow[],
+export function cumulativeCustomersByMonth(
+  customers: CustomerRow[],
   months: { end: Date; label: string }[]
 ): { month: string; subscribers: number }[] {
   return months.map((m) => ({
     month: m.label,
-    subscribers: players.filter((p) => p.createdAt <= m.end).length,
+    subscribers: customers.filter((p) => p.createdAt <= m.end).length,
   }))
 }

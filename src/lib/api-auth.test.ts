@@ -42,7 +42,7 @@ describe("requireApiAccess", () => {
     })
 
     await expect(
-      requireApiAccess(request, "players:manage")
+      requireApiAccess(request, "customers:manage")
     ).resolves.toBeUndefined()
     expect(mocks.getSession).not.toHaveBeenCalled()
   })
@@ -54,7 +54,7 @@ describe("requireApiAccess", () => {
     })
 
     await expect(
-      requireApiAccess(request, "players:manage")
+      requireApiAccess(request, "customers:manage")
     ).rejects.toMatchObject({ status: 401, message: "Invalid API key." })
   })
 
@@ -64,7 +64,7 @@ describe("requireApiAccess", () => {
     })
 
     await expect(
-      requireApiAccess(request, "players:manage")
+      requireApiAccess(request, "customers:manage")
     ).rejects.toMatchObject({ status: 401, message: "Invalid API key." })
   })
 
@@ -73,14 +73,14 @@ describe("requireApiAccess", () => {
 
     mocks.getSession.mockResolvedValueOnce(null)
     await expect(
-      requireApiAccess(request, "players:manage")
+      requireApiAccess(request, "customers:manage")
     ).rejects.toMatchObject({ status: 401, message: "Unauthorized." })
 
     mocks.getSession.mockResolvedValueOnce({
       user: { status: "archived", role: "Owner" },
     })
     await expect(
-      requireApiAccess(request, "players:manage")
+      requireApiAccess(request, "customers:manage")
     ).rejects.toMatchObject({ status: 401, message: "Unauthorized." })
   })
 
@@ -97,7 +97,7 @@ describe("requireApiAccess", () => {
 
     mocks.can.mockReturnValueOnce(true)
     await expect(
-      requireApiAccess(request, "players:manage")
+      requireApiAccess(request, "customers:manage")
     ).resolves.toBeUndefined()
   })
 })

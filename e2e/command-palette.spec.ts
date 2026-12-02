@@ -18,5 +18,5 @@ test("opens with the keyboard shortcut and navigates", async ({ page }) => {
   // Filter to a single result and pick it with Enter.
   await input.fill("Jugadores")
   await input.press("Enter")
-  await expect(page).toHaveURL(/\/players$/)
+  await expect(page).toHaveURL(/\/customers$/)
 })

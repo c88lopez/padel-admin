@@ -31,7 +31,7 @@ import type { ActivitySummary, BlockKey } from "@/lib/activities/templates"
 // Sidebar group keys. "activity" entries are repeated in one group per active
 // activity that provides their block, labelled with the activity's name.
 // "customers" entries are repeated in the Customers group once per active
-// activity, labelled with what it calls its customers (Players, Students…).
+// activity, labelled with what it calls its customers (Jugadores, Alumnos…).
 export type SidebarGroup = "general" | "activity" | "inventory" | "customers"
 
 export interface NavEntry {
@@ -117,7 +117,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     commandLabel: "Clases",
   },
   {
-    to: "/players",
+    to: "/customers",
     icon: IconUsers,
     activityFilter: true,
     sidebarGroup: "customers",

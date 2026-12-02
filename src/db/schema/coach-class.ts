@@ -14,7 +14,7 @@ import { classSeries } from "./class-series"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { coach } from "./coach"
-import { player } from "./player"
+import { customer } from "./customer"
 import { space } from "./space"
 
 export const coachClass = pgTable(
@@ -68,19 +68,22 @@ export type NewCoachClass = typeof coachClass.$inferInsert
 export const coachClassAttendee = pgTable(
   "coach_class_attendee",
   {
-    classId: text("class_id")
+    coachClassId: text("coach_class_id")
       .notNull()
       .references(() => coachClass.id, { onDelete: "cascade" }),
-    playerId: text("player_id")
+    customerId: text("customer_id")
       .notNull()
-      .references(() => player.id, { onDelete: "cascade" }),
+      .references(() => customer.id, { onDelete: "cascade" }),
     // The class's club, for row-level security.
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
-  (t) => [primaryKey({ columns: [t.classId, t.playerId] }), clubIsolation()]
+  (t) => [
+    primaryKey({ columns: [t.coachClassId, t.customerId] }),
+    clubIsolation(),
+  ]
 )
 
 export type CoachClassAttendee = typeof coachClassAttendee.$inferSelect

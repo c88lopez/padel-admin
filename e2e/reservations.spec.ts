@@ -36,24 +36,24 @@ let bookingSeq = 0
 
 // Fills the New Reservation drawer and submits. Court is per-worker and the hour
 // rotates per call so parallel/serial bookings never collide on a slot. Returns
-// the player name used (unique unless one is supplied).
+// the customer name used (unique unless one is supplied).
 async function createReservation(
   page: Page,
-  opts: { hour?: string; player?: string } = {}
+  opts: { hour?: string; customer?: string } = {}
 ): Promise<string> {
   const dialog = await openNewReservation(page)
-  const player =
-    opts.player ?? `E2E Rsv ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
+  const customer =
+    opts.customer ?? `E2E Rsv ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
   const hour = opts.hour ?? String(9 + (bookingSeq++ % 13)).padStart(2, "0")
 
-  await dialog.getByLabel("Jugador").fill(player)
+  await dialog.getByLabel("Jugador").fill(customer)
   await selectOption(page, dialog, "Pista", workerCourt())
   await pickOpenDate(page, dialog)
   await dialog.getByLabel("Hora de inicio").fill(`${hour}:00`)
   await selectOption(page, dialog, "Duración", "1 hora")
   await selectOption(page, dialog, "Pago", "Pagado")
   await dialog.getByRole("button", { name: "Crear reserva" }).click()
-  return player
+  return customer
 }
 
 test("creates a reservation within opening hours", async ({ page }) => {
@@ -100,30 +100,30 @@ test("rejects a booking too far in advance", async ({ page }) => {
   await expect(page.getByText(/más de 30 días de antelación/i)).toBeVisible()
 })
 
-test("enforces the per-player booking limit", async ({ page }) => {
-  const player = `E2E Limit ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
-  // Default limit is 2 upcoming bookings per player.
-  await createReservation(page, { player })
+test("enforces the per-customer booking limit", async ({ page }) => {
+  const customer = `E2E Limit ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
+  // Default limit is 2 upcoming bookings per customer.
+  await createReservation(page, { customer })
   await expect(page.getByText("Reserva creada")).toBeVisible()
-  await createReservation(page, { player })
+  await createReservation(page, { customer })
   await expect(page.getByText("Reserva creada")).toBeVisible()
 
-  // The third booking for the same player must be rejected.
-  await createReservation(page, { player })
+  // The third booking for the same customer must be rejected.
+  await createReservation(page, { customer })
   await expect(page.getByText(/límite por jugador/i)).toBeVisible()
 })
 
 test("edits a reservation", async ({ page }) => {
-  const player = await createReservation(page)
+  const customer = await createReservation(page)
   await expect(page.getByText("Reserva creada")).toBeVisible()
 
-  await page.getByPlaceholder("Buscar reservas...").fill(player)
-  const row = page.getByRole("row", { name: new RegExp(player) })
+  await page.getByPlaceholder("Buscar reservas...").fill(customer)
+  const row = page.getByRole("row", { name: new RegExp(customer) })
   await openRowMenu(page, row)
   await page.getByRole("menuitem", { name: "Editar" }).click()
 
   const dialog = page.getByRole("dialog")
-  const updated = `${player} edited`
+  const updated = `${customer} edited`
   await dialog.getByLabel("Jugador").fill(updated)
   await dialog.getByRole("button", { name: "Guardar cambios" }).click()
   await expect(page.getByText("Reserva actualizada")).toBeVisible()
@@ -139,11 +139,11 @@ test("edits a reservation", async ({ page }) => {
 })
 
 test("cancels a reservation", async ({ page }) => {
-  const player = await createReservation(page)
+  const customer = await createReservation(page)
   await expect(page.getByText("Reserva creada")).toBeVisible()
 
-  await page.getByPlaceholder("Buscar reservas...").fill(player)
-  const row = page.getByRole("row", { name: new RegExp(player) })
+  await page.getByPlaceholder("Buscar reservas...").fill(customer)
+  const row = page.getByRole("row", { name: new RegExp(customer) })
   await openRowMenu(page, row)
   await page.getByRole("menuitem", { name: "Eliminar" }).click()
   await page

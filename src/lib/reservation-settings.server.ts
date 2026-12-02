@@ -30,7 +30,7 @@ function toData(
     minAdvanceHours: row.minAdvanceHours,
     maxAdvanceDays: row.maxAdvanceDays,
     cancellationCutoffHours: row.cancellationCutoffHours,
-    maxConcurrentPerPlayer: row.maxConcurrentPerPlayer,
+    maxConcurrentPerCustomer: row.maxConcurrentPerCustomer,
   }
 }
 
@@ -79,12 +79,12 @@ export async function seedDefaultReservationSettings(
     .onConflictDoNothing()
 }
 
-// Enforces opening hours, advance window, and per-player concurrency. Throws a
+// Enforces opening hours, advance window, and per-customer concurrency. Throws a
 // user-facing Error on the first violation. `excludeId` skips the reservation
 // being edited so updates don't conflict with themselves.
 export async function assertBookingAllowed(
   clubId: string,
-  booking: BookingWindowInput & { player: string },
+  booking: BookingWindowInput & { customerName: string },
   options: { excludeId?: string } = {}
 ): Promise<void> {
   const settings = await getReservationSettingsRecord(clubId)
@@ -92,11 +92,11 @@ export async function assertBookingAllowed(
   const windowError = validateBookingWindow(settings, booking)
   if (windowError) throw bookingRuleError(windowError)
 
-  // Concurrency: how many other upcoming reservations this player already has.
+  // Concurrency: how many other upcoming reservations this customer already has.
   const today = todayInZone(settings.timezone)
   const filters = [
     eq(reservation.clubId, clubId),
-    eq(reservation.player, booking.player),
+    eq(reservation.customerName, booking.customerName),
     gte(reservation.date, today),
   ]
   if (options.excludeId) filters.push(ne(reservation.id, options.excludeId))
@@ -104,10 +104,10 @@ export async function assertBookingAllowed(
     .select({ value: count() })
     .from(reservation)
     .where(and(...filters))
-  if (upcoming >= settings.maxConcurrentPerPlayer) {
+  if (upcoming >= settings.maxConcurrentPerCustomer) {
     throw new AppError(
       "errors.booking.concurrency",
-      `${booking.player} ya tiene ${settings.maxConcurrentPerPlayer} reserva(s) próxima(s): el límite por jugador.`
+      `${booking.customerName} ya tiene ${settings.maxConcurrentPerCustomer} reserva(s) próxima(s): el límite por jugador.`
     )
   }
 }

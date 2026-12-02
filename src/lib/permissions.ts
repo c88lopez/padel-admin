@@ -7,7 +7,7 @@ import type { UserRole } from "@/lib/users"
 export const PERMISSIONS = [
   "users:manage",
   "settings:manage",
-  "players:manage",
+  "customers:manage",
   "reservations:manage",
   "inventory:manage",
   "coaches:manage",
@@ -26,14 +26,14 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
   Owner: ALL,
   Admin: ALL,
   Manager: [
-    "players:manage",
+    "customers:manage",
     "reservations:manage",
     "inventory:manage",
     "coaches:manage",
     "tournaments:manage",
   ],
   Coach: ["coaches:manage"],
-  "Front Desk": ["players:manage", "reservations:manage", "inventory:manage"],
+  "Front Desk": ["customers:manage", "reservations:manage", "inventory:manage"],
 }
 
 // Roles that reach every active club of their organization. The other roles

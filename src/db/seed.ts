@@ -15,7 +15,7 @@ import {
   coachActivity,
   coachClass,
   space,
-  player,
+  customer,
   reservation,
   sale,
   saleItem,
@@ -42,10 +42,10 @@ import {
 import { createClubRecord } from "@/lib/clubs.server"
 import { reachesEveryClub } from "@/lib/permissions"
 import { isoWeekday } from "@/lib/recurrence"
-import { createPlayerRecord } from "@/lib/players.server"
+import { createCustomerRecord } from "@/lib/customers.server"
 import { seedDefaultReservationSettings } from "@/lib/reservation-settings.server"
 import {
-  seedPlayers,
+  seedCustomers,
   reservationSeeds,
   stockSeeds,
   saleSeeds,
@@ -70,7 +70,7 @@ const seedAuth = betterAuth({
 // Fixed id matching the one inserted by migration 0004 for the seed/backfill.
 const DEFAULT_CLUB_ID = "00000000-0000-0000-0000-000000000001"
 // Demo only: a second club so the club switcher has somewhere to switch to.
-// Has its own courts/settings but no players/reservations, which makes tenant
+// Has its own courts/settings but no customers/reservations, which makes tenant
 // scoping observable (its pages are empty).
 const NORTH_CLUB_ID = "00000000-0000-0000-0000-000000000002"
 
@@ -204,17 +204,17 @@ async function staffIdsByName(clubId: string) {
   return (staffName: string) => ids.get(staffName) ?? null
 }
 
-async function seedPlayerRoster() {
-  const existing = await db.select({ id: player.id }).from(player).limit(1)
+async function seedCustomerRoster() {
+  const existing = await db.select({ id: customer.id }).from(customer).limit(1)
   if (existing.length > 0) {
-    console.log("• Players already seeded, skipping.")
+    console.log("• Customers already seeded, skipping.")
     return
   }
-  // Through the regular write path so each player also gets a padel profile.
-  for (const p of seedPlayers) {
-    await createPlayerRecord(DEFAULT_CLUB_ID, p)
+  // Through the regular write path so each customer also gets a padel profile.
+  for (const p of seedCustomers) {
+    await createCustomerRecord(DEFAULT_CLUB_ID, p)
   }
-  console.log(`✓ Seeded ${seedPlayers.length} players`)
+  console.log(`✓ Seeded ${seedCustomers.length} customers`)
 }
 
 async function seedReservationSchedule() {
@@ -473,7 +473,7 @@ async function seedOtherClubData(clubId: string) {
   const staffId = await staffIdsByName(clubId)
   if (!court || !padel) throw new Error("Other Club has no padel court.")
 
-  await createPlayerRecord(clubId, {
+  await createCustomerRecord(clubId, {
     fullName: "Olga Otraorg",
     email: "olga@otraorg.test",
     phone: "",
@@ -481,7 +481,7 @@ async function seedOtherClubData(clubId: string) {
     category: "C6",
   })
   await db.insert(reservation).values({
-    player: "Olga Otraorg",
+    customerName: "Olga Otraorg",
     bookedBy: "Otra Admin",
     bookedByUserId: staffId("Otra Admin"),
     spaceId: court,
@@ -555,7 +555,7 @@ async function seedOtherClubData(clubId: string) {
 // login. No business data.
 //
 // `--demo` (i.e. `bun run db:seed:demo`, used by the E2E suite) adds a second
-// club, a second organization, team users and sample players/reservations/inventory/coaching.
+// club, a second organization, team users and sample customers/reservations/inventory/coaching.
 const includeDemo = process.argv.includes("--demo")
 
 async function main() {
@@ -567,7 +567,7 @@ async function main() {
     if (includeDemo) {
       await seedNorthBranch()
       await seedTeam()
-      await seedPlayerRoster()
+      await seedCustomerRoster()
       await seedReservationSchedule()
       await seedInventory()
       await seedCoaching()

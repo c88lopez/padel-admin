@@ -12,7 +12,7 @@ import {
   resolveActiveClubId,
 } from "@/lib/auth.server"
 import { assertSpaceBookable, assertSpaceFree } from "@/lib/spaces.server"
-import { findCustomerIdByName } from "@/lib/players.server"
+import { findCustomerIdByName } from "@/lib/customers.server"
 import { listReservationRecords } from "@/lib/reservations.server"
 import type { ReservationListItem } from "@/lib/reservations.server"
 import {
@@ -23,7 +23,7 @@ import { AppError } from "@/lib/errors"
 
 const reservationInput = z.object({
   spaceId: z.string().min(1),
-  player: z.string().min(1),
+  customerName: z.string().min(1),
   date: z.string().min(1), // "YYYY-MM-DD"
   startTime: z.string().regex(TIME_OF_DAY_RE),
   durationMinutes: z.coerce.number().int().min(15).max(360),
@@ -54,7 +54,7 @@ export const createReservation = createServerFn({ method: "POST" })
       .insert(reservation)
       .values({
         ...data,
-        customerId: await findCustomerIdByName(clubId, data.player),
+        customerId: await findCustomerIdByName(clubId, data.customerName),
         bookedBy: session.user.name,
         bookedByUserId: session.user.id,
         clubId,
@@ -77,7 +77,7 @@ export const updateReservation = createServerFn({ method: "POST" })
       .update(reservation)
       .set({
         ...values,
-        customerId: await findCustomerIdByName(clubId, values.player),
+        customerId: await findCustomerIdByName(clubId, values.customerName),
       })
       .where(and(eq(reservation.id, id), eq(reservation.clubId, clubId)))
       .returning()

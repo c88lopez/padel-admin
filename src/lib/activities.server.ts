@@ -1,6 +1,6 @@
 import { and, asc, count, eq, max, ne } from "drizzle-orm"
 import { db } from "@/db"
-import { activity, customerActivityProfile, player } from "@/db/schema"
+import { activity, customerActivityProfile, customer } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import {
   DEFAULT_TEMPLATE_KEY,
@@ -45,9 +45,9 @@ export async function ensureDefaultActivities(clubId: string): Promise<void> {
   const activityId = created.at(0)?.id
   if (!activityId) return
   const customers = await db
-    .select({ id: player.id })
-    .from(player)
-    .where(eq(player.clubId, clubId))
+    .select({ id: customer.id })
+    .from(customer)
+    .where(eq(customer.clubId, clubId))
   if (customers.length === 0) return
   await db
     .insert(customerActivityProfile)

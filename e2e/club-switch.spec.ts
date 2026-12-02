@@ -6,8 +6,8 @@ import { saving, waitForHydration } from "./helpers"
 // Switching sets an http-only cookie on this test's context only (each test gets
 // a fresh context from storageState), so it never leaks to other tests.
 
-// A player seeded only into Default Club — used to prove tenant scoping.
-const DEFAULT_PLAYER = "Carlos López"
+// A customer seeded only into Default Club — used to prove tenant scoping.
+const DEFAULT_CUSTOMER = "Carlos López"
 
 // Opens the sidebar club switcher (its trigger shows the active club name) and
 // selects another club, waiting for the brand to reflect the change.
@@ -43,31 +43,31 @@ test("lists every accessible club in the switcher", async ({ page }) => {
 })
 
 test("switching clubs rescopes tenant data", async ({ page }) => {
-  await page.goto("/players")
+  await page.goto("/customers")
   await waitForHydration(page)
 
   // Default Club has the seeded roster.
-  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_PLAYER)
+  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
   await expect(
-    page.getByRole("cell", { name: DEFAULT_PLAYER, exact: true })
+    page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
   ).toBeVisible()
 
-  // Switch to North Branch — a separate tenant with no players.
+  // Switch to North Branch — a separate tenant with no customers.
   await switchClub(page, "Default Club", "North Branch")
-  await page.goto("/players")
+  await page.goto("/customers")
   await waitForHydration(page)
-  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_PLAYER)
+  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
   await expect(
-    page.getByRole("cell", { name: DEFAULT_PLAYER, exact: true })
+    page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
   ).toHaveCount(0)
 
   // Switching back restores the Default Club's data.
   await switchClub(page, "North Branch", "Default Club")
-  await page.goto("/players")
+  await page.goto("/customers")
   await waitForHydration(page)
-  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_PLAYER)
+  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
   await expect(
-    page.getByRole("cell", { name: DEFAULT_PLAYER, exact: true })
+    page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
   ).toBeVisible()
 })
 

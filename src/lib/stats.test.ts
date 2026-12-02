@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest"
 import {
   busiestCourt,
-  cumulativePlayersByMonth,
+  cumulativeCustomersByMonth,
   occupiedCourtsNow,
   reservationsPerDay,
   revenueByCategory,
   revenuePerDay,
   topProducts,
-  topReservationPlayer,
+  topReservationCustomer,
   totalRevenue,
 } from "@/lib/stats"
 import type { DayBucket, ReservationRow, SaleLineRow } from "@/lib/stats"
@@ -15,7 +15,7 @@ import type { DayBucket, ReservationRow, SaleLineRow } from "@/lib/stats"
 function res(p: Partial<ReservationRow>): ReservationRow {
   return {
     court: 1,
-    player: "A",
+    customerName: "A",
     date: "2026-06-08",
     startTime: "10:00",
     durationMinutes: 90,
@@ -125,25 +125,25 @@ describe("revenue helpers", () => {
 })
 
 describe("leaderboards", () => {
-  it("finds the top reservation player and busiest court", () => {
+  it("finds the top reservation customer and busiest court", () => {
     const rows = [
-      res({ player: "A", court: 1 }),
-      res({ player: "A", court: 2 }),
-      res({ player: "B", court: 2 }),
+      res({ customerName: "A", court: 1 }),
+      res({ customerName: "A", court: 2 }),
+      res({ customerName: "B", court: 2 }),
     ]
-    expect(topReservationPlayer(rows)).toEqual({ name: "A", count: 2 })
+    expect(topReservationCustomer(rows)).toEqual({ name: "A", count: 2 })
     expect(busiestCourt(rows)).toEqual({ court: 2, count: 2 })
   })
 
   it("returns null when empty", () => {
-    expect(topReservationPlayer([])).toBeNull()
+    expect(topReservationCustomer([])).toBeNull()
     expect(busiestCourt([])).toBeNull()
   })
 })
 
-describe("cumulativePlayersByMonth", () => {
-  it("counts players registered on or before each month end", () => {
-    const players = [
+describe("cumulativeCustomersByMonth", () => {
+  it("counts customers registered on or before each month end", () => {
+    const customers = [
       { createdAt: new Date("2026-04-15T00:00:00Z") },
       { createdAt: new Date("2026-05-20T00:00:00Z") },
       { createdAt: new Date("2026-06-15T00:00:00Z") },
@@ -153,7 +153,7 @@ describe("cumulativePlayersByMonth", () => {
       { end: new Date("2026-05-31T23:59:59Z"), label: "May" },
       { end: new Date("2026-06-30T23:59:59Z"), label: "Jun" },
     ]
-    expect(cumulativePlayersByMonth(players, months)).toEqual([
+    expect(cumulativeCustomersByMonth(customers, months)).toEqual([
       { month: "Apr", subscribers: 1 },
       { month: "May", subscribers: 2 },
       { month: "Jun", subscribers: 3 },

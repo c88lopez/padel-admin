@@ -1,9 +1,9 @@
 import { and, asc, eq, gte, inArray } from "drizzle-orm"
 import { db } from "@/db"
-import { coachClass, coachClassAttendee, player } from "@/db/schema"
+import { coachClass, coachClassAttendee, customer } from "@/db/schema"
 import type { CoachClass } from "@/db/schema"
 import { AppError } from "@/lib/errors"
-import { joinActivity } from "@/lib/players.server"
+import { joinActivity } from "@/lib/customers.server"
 import {
   classWithSeries,
   countAttendees,
@@ -13,7 +13,7 @@ import {
 // Class sign-ups: one class, or a class and the rest of its series.
 
 export interface AttendeeRecord {
-  playerId: string
+  customerId: string
   fullName: string
   signedUpAt: Date
 }
@@ -25,16 +25,16 @@ export async function listAttendeeRecords(
 ): Promise<AttendeeRecord[]> {
   return db
     .select({
-      playerId: coachClassAttendee.playerId,
-      fullName: player.fullName,
+      customerId: coachClassAttendee.customerId,
+      fullName: customer.fullName,
       signedUpAt: coachClassAttendee.createdAt,
     })
     .from(coachClassAttendee)
-    .innerJoin(coachClass, eq(coachClass.id, coachClassAttendee.classId))
-    .innerJoin(player, eq(player.id, coachClassAttendee.playerId))
+    .innerJoin(coachClass, eq(coachClass.id, coachClassAttendee.coachClassId))
+    .innerJoin(customer, eq(customer.id, coachClassAttendee.customerId))
     .where(
       and(
-        eq(coachClassAttendee.classId, classId),
+        eq(coachClassAttendee.coachClassId, classId),
         eq(coachClass.clubId, clubId)
       )
     )
@@ -49,28 +49,28 @@ export async function listAttendeeRecords(
 export async function addAttendeeRecord(
   clubId: string,
   classId: string,
-  playerId: string
+  customerId: string
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const locked = await lockClass(tx, clubId, classId)
     if (!locked)
       throw new AppError("errors.class.notFound", "Esa clase ya no existe.")
     const customers = await tx
-      .select({ id: player.id })
-      .from(player)
-      .where(and(eq(player.id, playerId), eq(player.clubId, clubId)))
+      .select({ id: customer.id })
+      .from(customer)
+      .where(and(eq(customer.id, customerId), eq(customer.clubId, clubId)))
     if (customers.length === 0)
       throw new AppError(
-        "errors.class.playerNotFound",
+        "errors.class.customerNotFound",
         "Ese cliente ya no existe."
       )
     const existing = await tx
-      .select({ playerId: coachClassAttendee.playerId })
+      .select({ customerId: coachClassAttendee.customerId })
       .from(coachClassAttendee)
       .where(
         and(
-          eq(coachClassAttendee.classId, classId),
-          eq(coachClassAttendee.playerId, playerId)
+          eq(coachClassAttendee.coachClassId, classId),
+          eq(coachClassAttendee.customerId, customerId)
         )
       )
     if (existing.length > 0) return
@@ -80,10 +80,12 @@ export async function addAttendeeRecord(
     ) {
       throw new AppError("errors.class.full", "Esta clase está completa.")
     }
-    await tx.insert(coachClassAttendee).values({ classId, playerId, clubId })
+    await tx
+      .insert(coachClassAttendee)
+      .values({ coachClassId: classId, customerId, clubId })
     // Taking a class makes them a customer of its activity (e.g. a student).
     if (locked.activityId) {
-      await joinActivity(tx, clubId, playerId, locked.activityId)
+      await joinActivity(tx, clubId, customerId, locked.activityId)
     }
   })
 }
@@ -91,7 +93,7 @@ export async function addAttendeeRecord(
 export async function removeAttendeeRecord(
   clubId: string,
   classId: string,
-  playerId: string
+  customerId: string
 ): Promise<void> {
   const owned = await db
     .select({ id: coachClass.id })
@@ -102,8 +104,8 @@ export async function removeAttendeeRecord(
     .delete(coachClassAttendee)
     .where(
       and(
-        eq(coachClassAttendee.classId, classId),
-        eq(coachClassAttendee.playerId, playerId)
+        eq(coachClassAttendee.coachClassId, classId),
+        eq(coachClassAttendee.customerId, customerId)
       )
     )
 }
@@ -139,13 +141,13 @@ async function thisAndFollowing(
 export async function addSeriesAttendeeRecord(
   clubId: string,
   classId: string,
-  playerId: string
+  customerId: string
 ): Promise<{ classes: number; full: string[] }> {
   const classes = await thisAndFollowing(clubId, classId)
   const full: string[] = []
   for (const c of classes) {
     try {
-      await addAttendeeRecord(clubId, c.id, playerId)
+      await addAttendeeRecord(clubId, c.id, customerId)
     } catch (err) {
       if (err instanceof AppError && err.code === "errors.class.full") {
         full.push(c.date)
@@ -161,16 +163,16 @@ export async function addSeriesAttendeeRecord(
 export async function removeSeriesAttendeeRecord(
   clubId: string,
   classId: string,
-  playerId: string
+  customerId: string
 ): Promise<void> {
   const classes = await thisAndFollowing(clubId, classId)
   await db.delete(coachClassAttendee).where(
     and(
       inArray(
-        coachClassAttendee.classId,
+        coachClassAttendee.coachClassId,
         classes.map((c) => c.id)
       ),
-      eq(coachClassAttendee.playerId, playerId)
+      eq(coachClassAttendee.customerId, customerId)
     )
   )
 }

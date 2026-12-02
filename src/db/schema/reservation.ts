@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
-import { player } from "./player"
+import { customer } from "./customer"
 import { user } from "./auth"
 import { space } from "./space"
 
@@ -27,9 +27,9 @@ export const reservation = pgTable(
       .notNull()
       .references(() => space.id, { onDelete: "restrict" }),
     // Display snapshot of who the booking is for (free text, as typed).
-    player: text("player").notNull(),
+    customerName: text("customer_name").notNull(),
     // The matching customer, when the name identifies exactly one.
-    customerId: text("customer_id").references(() => player.id, {
+    customerId: text("customer_id").references(() => customer.id, {
       onDelete: "set null",
     }),
     // Display snapshot of who booked it, kept for when the user is deleted.
