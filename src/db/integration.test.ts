@@ -34,6 +34,7 @@ import { findOverlap } from "@/lib/reservation-overlap"
 import { classStatus } from "@/lib/classes"
 import type { RecurrenceRule } from "@/lib/recurrence"
 import type { ClassSeriesEdit } from "@/lib/class-series-edit.server"
+import type { Actor } from "@/lib/users"
 
 // Integration tests that exercise the real schema/migrations against a live
 // Postgres. They only run when DATABASE_URL_TEST points at a throwaway database
@@ -182,6 +183,22 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       ).rejects.toMatchObject({ cause: { constraint: "player_gender_check" } })
     })
   })
+
+  // A staff user to record as who made a booking or sale.
+  async function insertStaff(name = "Front Desk"): Promise<Actor> {
+    const [created] = await db
+      .insert(user)
+      .values({
+        id: randomUUID(),
+        name,
+        email: `${randomUUID()}@test.dev`,
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .returning()
+    return { userId: created.id, name: created.name }
+  }
 
   describe("users", () => {
     function newUser(email: string) {
@@ -342,6 +359,47 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
   })
 
+  describe("who booked or sold (reservations.server, sales.server)", () => {
+    it("shows the user's current name, or the saved one once they're deleted", async () => {
+      const { listReservationRecords } =
+        await import("@/lib/reservations.server")
+      const { listSaleRecords } = await import("@/lib/sales.server")
+      const staff = await insertStaff("Ana Front")
+      await db.insert(reservation).values({
+        spaceId: COURT1_ID,
+        player: "Booked Player",
+        bookedBy: staff.name,
+        bookedByUserId: staff.userId,
+        date: "2026-01-20",
+        startTime: "10:00",
+        durationMinutes: 60,
+        paymentStatus: "paid",
+        clubId: CLUB_ID,
+      })
+      await db.insert(sale).values({
+        date: "2026-01-20",
+        soldBy: staff.name,
+        soldByUserId: staff.userId,
+        clubId: CLUB_ID,
+      })
+      const names = async () => [
+        (await listReservationRecords(CLUB_ID)).map((r) => r.bookedBy),
+        (await listSaleRecords(CLUB_ID)).map((s) => s.soldBy),
+      ]
+
+      await db
+        .update(user)
+        .set({ name: "Ana Renamed" })
+        .where(eq(user.id, staff.userId))
+      expect(await names()).toEqual([["Ana Renamed"], ["Ana Renamed"]])
+
+      await db.delete(user).where(eq(user.id, staff.userId))
+      expect(await names()).toEqual([["Ana Front"], ["Ana Front"]])
+      const [kept] = await db.select().from(reservation)
+      expect(kept.bookedByUserId).toBeNull()
+    })
+  })
+
   describe("reservation settings", () => {
     it("round-trips the jsonb hours and updates rule columns", async () => {
       const [row] = await db
@@ -486,7 +544,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         clubPrice: 2.5,
       })
 
-      const created = await createSaleRecord(CLUB_ID, "Front Desk", {
+      const created = await createSaleRecord(CLUB_ID, await insertStaff(), {
         date: "2026-02-01",
         items: [{ clubProductId: row.id, quantity: 3 }],
       })
@@ -535,7 +593,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       const { createSaleRecord } = await import("@/lib/sales.server")
       const unpriced = await addNew(CLUB_ID, "Mystery")
       await expect(
-        createSaleRecord(CLUB_ID, "Front Desk", {
+        createSaleRecord(CLUB_ID, await insertStaff(), {
           date: "2026-02-01",
           items: [{ clubProductId: unpriced.id, quantity: 1 }],
         })
@@ -543,7 +601,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
       const racket = await addNew(CLUB_ID, "Racket", { price: 100, stock: 2 })
       await expect(
-        createSaleRecord(CLUB_ID, "Front Desk", {
+        createSaleRecord(CLUB_ID, await insertStaff(), {
           date: "2026-02-01",
           items: [
             { clubProductId: racket.id, quantity: 2 },
@@ -563,7 +621,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       const { createSaleRecord } = await import("@/lib/sales.server")
       const theirs = await addNew(CLUB_B_ID, "Towel", { price: 9 })
       await expect(
-        createSaleRecord(CLUB_ID, "Front Desk", {
+        createSaleRecord(CLUB_ID, await insertStaff(), {
           date: "2026-02-01",
           items: [{ clubProductId: theirs.id, quantity: 1 }],
         })
@@ -573,7 +631,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     it("keeps the catalog product when a club removes it", async () => {
       const { createSaleRecord } = await import("@/lib/sales.server")
       const row = await addNew(CLUB_ID, "Socks", { price: 5 })
-      const created = await createSaleRecord(CLUB_ID, "Front Desk", {
+      const created = await createSaleRecord(CLUB_ID, await insertStaff(), {
         date: "2026-02-01",
         items: [{ clubProductId: row.id, quantity: 1 }],
       })

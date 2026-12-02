@@ -64,6 +64,7 @@ export const Route = createFileRoute("/api/chat")({
           stopWhen: isStepCount(8),
           tools: buildAiTools({
             userRole: session.user.role,
+            userId: session.user.id,
             userName: session.user.name,
             organizationId,
             clubId,

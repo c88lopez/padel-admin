@@ -1,15 +1,12 @@
 import { createServerFn } from "@tanstack/react-start"
-import { desc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
-import { db } from "@/db"
-import { sale, saleItem } from "@/db/schema"
 import {
   currentClubId,
   requirePermission,
   resolveActiveClubId,
 } from "@/lib/auth.server"
-import { createSaleRecord } from "@/lib/sales.server"
-import type { SaleLineItem } from "@/lib/sales"
+import { createSaleRecord, listSaleRecords } from "@/lib/sales.server"
+import type { SaleRecord } from "@/lib/sales.server"
 import { AppError } from "@/lib/errors"
 
 const saleInput = z.object({
@@ -24,48 +21,10 @@ const saleInput = z.object({
     .min(1),
 })
 
-export interface SaleRecord {
-  id: string
-  date: string
-  soldBy: string
-  items: SaleLineItem[]
-}
+export type { SaleRecord } from "@/lib/sales.server"
 
 export const listSales = createServerFn({ method: "GET" }).handler(
-  async (): Promise<SaleRecord[]> => {
-    const clubId = await currentClubId()
-    const sales = await db
-      .select()
-      .from(sale)
-      .where(eq(sale.clubId, clubId))
-      .orderBy(desc(sale.date), desc(sale.createdAt))
-    const saleIds = sales.map((s) => s.id)
-    const lines =
-      saleIds.length > 0
-        ? await db
-            .select()
-            .from(saleItem)
-            .where(inArray(saleItem.saleId, saleIds))
-        : []
-
-    const linesBySale = new Map<string, SaleLineItem[]>()
-    for (const line of lines) {
-      const arr = linesBySale.get(line.saleId) ?? []
-      arr.push({
-        item: line.name,
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
-      })
-      linesBySale.set(line.saleId, arr)
-    }
-
-    return sales.map((s) => ({
-      id: s.id,
-      date: s.date,
-      soldBy: s.soldBy,
-      items: linesBySale.get(s.id) ?? [],
-    }))
-  }
+  async (): Promise<SaleRecord[]> => listSaleRecords(await currentClubId())
 )
 
 export const createSale = createServerFn({ method: "POST" })
@@ -78,5 +37,9 @@ export const createSale = createServerFn({ method: "POST" })
         "errors.clubContextRequired",
         "Esta acción requiere un club activo."
       )
-    return createSaleRecord(clubId, session.user.name, data)
+    return createSaleRecord(
+      clubId,
+      { userId: session.user.id, name: session.user.name },
+      data
+    )
   })

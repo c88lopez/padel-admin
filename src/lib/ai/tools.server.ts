@@ -34,6 +34,7 @@ import { MAX_MONEY } from "@/lib/money"
 // tools, so they never depend on async request context during streaming.
 export interface AiToolContext {
   userRole: string | null | undefined
+  userId: string
   userName: string
   organizationId: string
   clubId: string
@@ -262,6 +263,7 @@ export function buildAiTools(ctx: AiToolContext) {
                 player: playerName,
                 customerId: await findCustomerIdByName(ctx.clubId, playerName),
                 bookedBy: ctx.userName,
+                bookedByUserId: ctx.userId,
                 date,
                 startTime,
                 durationMinutes,

@@ -5,6 +5,7 @@ import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { clubProduct } from "./club-product"
 import { product } from "./product"
+import { user } from "./auth"
 
 export const sale = pgTable(
   "sale",
@@ -13,7 +14,11 @@ export const sale = pgTable(
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
     date: date("date").notNull(),
+    // Display snapshot of who sold it, kept for when the user is deleted.
     soldBy: text("sold_by").notNull(),
+    soldByUserId: text("sold_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),

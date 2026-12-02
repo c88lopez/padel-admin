@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, asc, eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
-import { reservation, space } from "@/db/schema"
+import { reservation } from "@/db/schema"
 import {
   currentClubId,
   requireClubId,
@@ -13,6 +13,8 @@ import {
 } from "@/lib/auth.server"
 import { assertSpaceBookable, assertSpaceFree } from "@/lib/spaces.server"
 import { findCustomerIdByName } from "@/lib/players.server"
+import { listReservationRecords } from "@/lib/reservations.server"
+import type { ReservationListItem } from "@/lib/reservations.server"
 import {
   assertBookingAllowed,
   assertCancellationAllowed,
@@ -28,47 +30,11 @@ const reservationInput = z.object({
   paymentStatus: z.enum(PAYMENT_STATUSES),
 })
 
-// Reservation enriched with its court's display name/number for the UI.
-export interface ReservationListItem {
-  id: string
-  spaceId: string
-  spaceName: string
-  spaceType: string
-  spaceNumber: number
-  player: string
-  bookedBy: string
-  date: string
-  startTime: string
-  durationMinutes: number
-  paymentStatus: string
-}
+export type { ReservationListItem } from "@/lib/reservations.server"
 
 export const listReservations = createServerFn({ method: "GET" }).handler(
-  async (): Promise<ReservationListItem[]> => {
-    const clubId = await currentClubId()
-    return db
-      .select({
-        id: reservation.id,
-        spaceId: reservation.spaceId,
-        spaceName: space.name,
-        spaceType: space.type,
-        spaceNumber: space.sortOrder,
-        player: reservation.player,
-        bookedBy: reservation.bookedBy,
-        date: reservation.date,
-        startTime: reservation.startTime,
-        durationMinutes: reservation.durationMinutes,
-        paymentStatus: reservation.paymentStatus,
-      })
-      .from(reservation)
-      .innerJoin(space, eq(reservation.spaceId, space.id))
-      .where(eq(reservation.clubId, clubId))
-      .orderBy(
-        asc(reservation.date),
-        asc(space.sortOrder),
-        asc(reservation.startTime)
-      )
-  }
+  async (): Promise<ReservationListItem[]> =>
+    listReservationRecords(await currentClubId())
 )
 
 export const createReservation = createServerFn({ method: "POST" })
@@ -90,6 +56,7 @@ export const createReservation = createServerFn({ method: "POST" })
         ...data,
         customerId: await findCustomerIdByName(clubId, data.player),
         bookedBy: session.user.name,
+        bookedByUserId: session.user.id,
         clubId,
       })
       .returning()
