@@ -23,6 +23,7 @@ import {
   seriesClasses,
   seriesConflictsError,
   seriesHorizon,
+  ruleColumns,
   seriesRule,
 } from "@/lib/class-series.server"
 
@@ -215,17 +216,7 @@ export async function updateClassSeriesRecord(
   }
   // Split unless the scope starts at the series' first class.
   const split = classes.some((c) => c.seriesDate < from)
-  const ruleValues = {
-    frequency: rule.frequency,
-    interval: rule.interval,
-    weekdays: rule.weekdays,
-    monthlyBy: rule.monthlyBy,
-    startDate: rule.startDate,
-    until: rule.until,
-    count: rule.count,
-    exdates: rule.exdates,
-    generatedUntil: horizon,
-  }
+  const ruleValues = { ...ruleColumns(rule), generatedUntil: horizon }
   await db.transaction(async (tx) => {
     await lockSeries(tx, series.id)
     await assertCapacityFits(

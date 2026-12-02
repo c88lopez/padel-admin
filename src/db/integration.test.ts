@@ -2285,12 +2285,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     function seriesRuleOf(row: schema.ClassSeries): RecurrenceRule {
       return {
         frequency: row.frequency,
-        interval: row.interval,
+        interval: row.repeatInterval,
         weekdays: row.weekdays,
         monthlyBy: row.monthlyBy,
         startDate: row.startDate,
         until: row.until,
-        count: row.count,
+        count: row.occurrenceCount,
         exdates: row.exdates,
       }
     }
@@ -2328,7 +2328,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       ).toEqual(["2026-03-02", "2026-03-09"])
       expect(await seriesRow(fixture.series.id)).toMatchObject({
         until: "2026-03-15",
-        count: null,
+        occurrenceCount: null,
       })
 
       // From the first class, nothing is left: the series goes too.
@@ -2457,7 +2457,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       ).toEqual({ saved: true })
       expect(await seriesRow(fixture.series.id)).toMatchObject({
         until: "2026-03-08",
-        count: null,
+        occurrenceCount: null,
       })
       expect(
         (await seriesClasses(fixture.series.id)).map((c) => c.date)
@@ -2471,7 +2471,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             eq(classSeries.startDate, "2026-03-09")
           )
         )
-      expect(next).toMatchObject({ interval: 2, count: 3 })
+      expect(next).toMatchObject({ repeatInterval: 2, occurrenceCount: 3 })
       const moved = await seriesClasses(next.id)
       expect(moved.map((c) => c.date)).toEqual([
         "2026-03-09",
