@@ -35,7 +35,10 @@ export const clubProduct = pgTable(
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
   (t) => [
-    uniqueIndex("club_product_club_product_idx").on(t.clubId, t.productId),
+    uniqueIndex("club_product_club_id_product_id_unique").on(
+      t.clubId,
+      t.productId
+    ),
     clubIsolation(),
   ]
 )

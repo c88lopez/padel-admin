@@ -232,6 +232,13 @@
       "when": 1796166793482,
       "tag": "0032_birth_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796172432163,
+      "tag": "0033_unique_index_names",
+      "breakpoints": true
     }
   ]
 }
