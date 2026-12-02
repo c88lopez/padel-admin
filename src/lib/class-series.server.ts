@@ -2,7 +2,7 @@ import { and, asc, eq, lt, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
 import { classSeries, coachClass, coachClassAttendee } from "@/db/schema"
-import type { ClassSeries, CoachClass } from "@/db/schema"
+import type { ClassSeries, CoachClass, NewClassSeries } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { assertSpaceBookable, findSpaceConflicts } from "@/lib/spaces.server"
 import { assertCoachTeaches } from "@/lib/coaches.server"
@@ -68,16 +68,44 @@ export function seriesHorizon(today: string): string {
   return addMonths(today, SERIES_HORIZON_MONTHS)
 }
 
+// The rule keeps the RRULE names (interval, count); the columns spell them out.
 export function seriesRule(row: ClassSeries): RecurrenceRule {
   return {
     frequency: row.frequency,
-    interval: row.interval,
+    interval: row.repeatInterval,
     weekdays: row.weekdays,
     monthlyBy: row.monthlyBy,
     startDate: row.startDate,
     until: row.until,
-    count: row.count,
+    count: row.occurrenceCount,
     exdates: row.exdates,
+  }
+}
+
+type RuleColumns = Required<
+  Pick<
+    NewClassSeries,
+    | "frequency"
+    | "repeatInterval"
+    | "weekdays"
+    | "monthlyBy"
+    | "startDate"
+    | "until"
+    | "occurrenceCount"
+    | "exdates"
+  >
+>
+
+export function ruleColumns(rule: RecurrenceRule): RuleColumns {
+  return {
+    frequency: rule.frequency,
+    repeatInterval: rule.interval,
+    weekdays: rule.weekdays,
+    monthlyBy: rule.monthlyBy,
+    startDate: rule.startDate,
+    until: rule.until,
+    occurrenceCount: rule.count,
+    exdates: rule.exdates,
   }
 }
 
@@ -114,7 +142,7 @@ export async function createClassSeriesRecord(
       .insert(classSeries)
       .values({
         ...fields,
-        ...rule,
+        ...ruleColumns(rule),
         capacity,
         clubId,
         activityId: activity.id,
@@ -280,6 +308,6 @@ export async function endSeries(
   }
   await tx
     .update(classSeries)
-    .set({ until, count: null })
+    .set({ until, occurrenceCount: null })
     .where(eq(classSeries.id, seriesId))
 }

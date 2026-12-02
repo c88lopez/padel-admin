@@ -47,7 +47,7 @@ export const classSeries = pgTable(
     durationMinutes: integer("duration_minutes").notNull(),
     capacity: integer("capacity"),
     frequency: text("frequency").$type<Frequency>().notNull(),
-    interval: integer("interval").notNull().default(1),
+    repeatInterval: integer("repeat_interval").notNull().default(1),
     // ISO weekdays (1 = Monday), weekly rules only.
     weekdays: integer("weekdays")
       .array()
@@ -56,9 +56,9 @@ export const classSeries = pgTable(
       .default(sql`'{}'`),
     monthlyBy: text("monthly_by").$type<MonthlyBy>(),
     startDate: date("start_date").notNull(),
-    // At most one of until/count; both null = never ends.
+    // At most one of until/occurrence_count; both null = never ends.
     until: date("until"),
-    count: integer("count"),
+    occurrenceCount: integer("occurrence_count"),
     // Rule dates without a class (deleted on their own or skipped over a
     // conflict), so filling ahead doesn't bring them back.
     exdates: date("exdates")
@@ -76,7 +76,7 @@ export const classSeries = pgTable(
       "class_series_frequency_check",
       sql`${t.frequency} IN ('daily', 'weekly', 'monthly', 'yearly')`
     ),
-    check("class_series_interval_check", sql`${t.interval} >= 1`),
+    check("class_series_repeat_interval_check", sql`${t.repeatInterval} >= 1`),
     check(
       "class_series_monthly_by_check",
       sql`${t.monthlyBy} IN ('day_of_month', 'weekday_of_month', 'last_weekday_of_month')`
@@ -87,11 +87,11 @@ export const classSeries = pgTable(
     ),
     check(
       "class_series_end_check",
-      sql`${t.until} IS NULL OR ${t.count} IS NULL`
+      sql`${t.until} IS NULL OR ${t.occurrenceCount} IS NULL`
     ),
     check(
-      "class_series_count_check",
-      sql`${t.count} IS NULL OR ${t.count} >= 1`
+      "class_series_occurrence_count_check",
+      sql`${t.occurrenceCount} IS NULL OR ${t.occurrenceCount} >= 1`
     ),
   ]
 )
