@@ -27,6 +27,14 @@ describe("can", () => {
     expect(can("Front Desk", "users:manage")).toBe(false)
   })
 
+  it("keeps the organization's catalog to Owner and Admin", () => {
+    expect(can("Owner", "catalog:manage")).toBe(true)
+    expect(can("Admin", "catalog:manage")).toBe(true)
+    expect(can("Manager", "catalog:manage")).toBe(false)
+    expect(can("Front Desk", "catalog:manage")).toBe(false)
+    expect(can("Coach", "catalog:manage")).toBe(false)
+  })
+
   it("limits Coach to managing classes", () => {
     expect(can("Coach", "coaches:manage")).toBe(true)
     expect(can("Coach", "reservations:manage")).toBe(false)

@@ -10,6 +10,8 @@ export const PERMISSIONS = [
   "customers:manage",
   "reservations:manage",
   "inventory:manage",
+  // The organization's product catalog, shared by all its clubs.
+  "catalog:manage",
   "coaches:manage",
   "tournaments:manage",
 ] as const

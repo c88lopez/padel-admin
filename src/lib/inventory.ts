@@ -37,6 +37,17 @@ export interface ClubProductRow {
   lowStockThreshold: number
 }
 
+/** A catalog product with the clubs that carry it, for the catalog page. */
+export interface CatalogProductRow {
+  id: string
+  name: string
+  category: string
+  cost: number | null
+  /** The default price; null when the product has none. */
+  price: number | null
+  clubs: { id: string; name: string }[]
+}
+
 export interface StockLevel {
   id: string
   name: string

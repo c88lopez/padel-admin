@@ -1,11 +1,21 @@
-import { and, asc, eq, ilike, notExists, sql } from "drizzle-orm"
+import {
+  and,
+  asc,
+  DrizzleQueryError,
+  eq,
+  ilike,
+  notExists,
+  sql,
+} from "drizzle-orm"
+import type { DatabaseError } from "pg"
 import { db } from "@/db"
 import type { Tx } from "@/db"
-import { clubProduct, product } from "@/db/schema"
+import { withClubScope } from "@/db/tenant"
+import { club, clubProduct, product } from "@/db/schema"
 import type { Product } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { effectivePrice } from "@/lib/inventory"
-import type { ClubProductRow } from "@/lib/inventory"
+import type { CatalogProductRow, ClubProductRow } from "@/lib/inventory"
 
 // Data access for the organization's catalog (`product`) and what each club
 // carries (`club_product`). Catalog queries filter by organization as well as
@@ -294,9 +304,9 @@ export async function updateClubProductRecord(
 }
 
 /**
- * The catalog's shared fields, which change the product for every club of
- * the organization. Only a product the club carries can be edited, so a club
- * can't change one it never sees.
+ * The catalog's shared fields, edited from a club's stock page, which change
+ * the product for every club of the organization. Only a product the club
+ * carries can be edited, so a club can't change one it never sees.
  */
 export async function updateProductRecord(
   organizationId: string,
@@ -305,13 +315,24 @@ export async function updateProductRecord(
   input: NewProductInput
 ) {
   if (!(await clubCarriesProduct(clubId, id))) throw notInClub()
+  return updateCatalogProductRecord(organizationId, id, input)
+}
+
+const duplicateName = () =>
+  new AppError(
+    "errors.product.duplicateName",
+    "Ya existe otro producto con ese nombre."
+  )
+
+/** The catalog's shared fields, from the catalog page. */
+export async function updateCatalogProductRecord(
+  organizationId: string,
+  id: string,
+  input: NewProductInput
+): Promise<Product> {
   const name = input.name.trim()
-  if (await productNameTaken(organizationId, name, id))
-    throw new AppError(
-      "errors.product.duplicateName",
-      "Ya existe otro producto con ese nombre."
-    )
-  const [updated] = await db
+  if (await productNameTaken(organizationId, name, id)) throw duplicateName()
+  const rows = await db
     .update(product)
     .set({
       name,
@@ -322,5 +343,101 @@ export async function updateProductRecord(
     })
     .where(and(eq(product.id, id), eq(product.organizationId, organizationId)))
     .returning()
+  const updated = rows.at(0)
+  if (!updated)
+    throw new AppError("errors.product.notFound", "No se encontró el producto.")
   return updated
+}
+
+/**
+ * Every product of the organization with the clubs that carry it. Each club's
+ * `club_product` rows are only visible in that club's scope, so they're read
+ * one club at a time.
+ */
+export async function listCatalogRows(
+  organizationId: string
+): Promise<CatalogProductRow[]> {
+  const [products, clubs] = await Promise.all([
+    db
+      .select()
+      .from(product)
+      .where(eq(product.organizationId, organizationId))
+      .orderBy(asc(product.name)),
+    db
+      .select({ id: club.id, name: club.name })
+      .from(club)
+      .orderBy(asc(club.name)),
+  ])
+  const carried = await Promise.all(
+    clubs.map((c) =>
+      withClubScope(c.id, () =>
+        db
+          .select({ productId: clubProduct.productId })
+          .from(clubProduct)
+          .where(eq(clubProduct.clubId, c.id))
+      )
+    )
+  )
+  return products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    cost: p.cost,
+    price: p.price,
+    clubs: clubs.filter((_, i) =>
+      carried[i].some((row) => row.productId === p.id)
+    ),
+  }))
+}
+
+/** A new product in the catalog, carried by no club yet. */
+export async function createCatalogProductRecord(
+  organizationId: string,
+  input: NewProductInput
+): Promise<Product> {
+  const { product: created, created: isNew } = await findOrCreateProduct(
+    organizationId,
+    input
+  )
+  if (!isNew) throw duplicateName()
+  return created
+}
+
+const FOREIGN_KEY_VIOLATION = "23503"
+
+/**
+ * Deletes a product from the catalog. A club that carries it blocks the
+ * delete (club_product's foreign key, which sees every club's rows); past
+ * sales keep their snapshot and lose the link.
+ */
+export async function deleteCatalogProductRecord(
+  organizationId: string,
+  id: string
+): Promise<{ id: string }> {
+  try {
+    const rows = await db
+      .delete(product)
+      .where(
+        and(eq(product.id, id), eq(product.organizationId, organizationId))
+      )
+      .returning({ id: product.id })
+    const deleted = rows.at(0)
+    if (!deleted)
+      throw new AppError(
+        "errors.product.notFound",
+        "No se encontró el producto."
+      )
+    return deleted
+  } catch (error) {
+    if (
+      error instanceof DrizzleQueryError &&
+      (error.cause as Partial<DatabaseError> | undefined)?.code ===
+        FOREIGN_KEY_VIOLATION
+    )
+      throw new AppError(
+        "errors.product.inUse",
+        "Algún club tiene este producto en su inventario. Quítalo de todos los clubes antes de eliminarlo."
+      )
+    throw error
+  }
 }

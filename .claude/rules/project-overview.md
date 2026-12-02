@@ -76,6 +76,7 @@ Clubs offer one or more **activities** (padel and pilates; football and swim pla
 - One product catalog per organization (`product`, organization-scoped): name, category, optional cost and default price. Each club's side is `club_product`: its own price override (null = the default), stock and threshold. Data access in `products.server.ts`; the effective price is `effectivePrice(clubPrice, defaultPrice)` (`src/lib/inventory.ts`), and a product with neither can't be sold.
 - Any role with `inventory:manage` edits a product's shared fields, which changes it for every club; only products the active club carries can be edited. Removing a product from a club keeps it in the catalog.
 - Every write that takes a `productId` reads it in the organization first (`requireOrganizationProduct`): foreign keys ignore RLS. New products are matched by trimmed, case-insensitive name and never duplicated.
+- Settings → Catálogo (`/settings/catalog`, `catalog:manage`: Owner and Admin) manages the whole catalog: every product with the clubs that carry it (read one club scope at a time, since `club_product` is club-isolated), editing any product, and deleting one no club carries (`club_product`'s foreign key blocks the rest; past sales keep their snapshot). Server functions in `catalog.functions.ts`.
 - Sales take only `{ clubProductId, quantity }`; `createSaleRecord` (`sales.server.ts`) locks the club's rows, resolves the price and snapshots name, price and cost on each line.
 
 ## Settings

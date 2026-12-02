@@ -1,6 +1,12 @@
-import { createFileRoute, Link, Outlet } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  useRouteContext,
+} from "@tanstack/react-router"
 import {
   IconBell,
+  IconBox,
   IconBuilding,
   IconBuildingStore,
   IconCalendarCog,
@@ -11,7 +17,7 @@ import {
 } from "@tabler/icons-react"
 import type { Icon } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
-import { useCan } from "@/hooks/use-permissions"
+import { can } from "@/lib/permissions"
 import type { Permission } from "@/lib/permissions"
 
 export const Route = createFileRoute("/_authenticated/settings")({
@@ -66,24 +72,28 @@ const navItems: {
     icon: IconBuilding,
     permission: "users:manage",
   },
+  {
+    to: "/settings/catalog",
+    labelKey: "Catálogo",
+    icon: IconBox,
+    permission: "catalog:manage",
+  },
   { to: "/settings/ui", labelKey: "Interfaz", icon: IconPalette },
 ]
 
 function SettingsLayout() {
-  const canSettings = useCan("settings:manage")
-  const canUsers = useCan("users:manage")
-  const visibleItems = navItems.filter((item) => {
-    if (item.permission === "settings:manage") return canSettings
-    if (item.permission === "users:manage") return canUsers
-    return true
-  })
+  const { user } = useRouteContext({ from: "/_authenticated" })
+  const visibleItems = navItems.filter(
+    (item) => !item.permission || can(user.role, item.permission)
+  )
 
   return (
     <div className="flex h-full flex-col gap-6">
       <div className="shrink-0">
         <h1 className="text-2xl font-semibold">Configuración</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Administra tu club, reservas, notificaciones, usuarios y apariencia.
+          Administra tu club, reservas, notificaciones, usuarios, catálogo y
+          apariencia.
         </p>
       </div>
 
