@@ -186,6 +186,13 @@ export const NAV_ENTRIES: NavEntry[] = [
     keywords: "organization company name organización empresa nombre",
   },
   {
+    to: "/settings/catalog",
+    icon: IconBox,
+    commandGroup: "Configuración",
+    commandLabel: "Catálogo de productos",
+    keywords: "catalog products items catálogo productos artículos",
+  },
+  {
     to: "/settings/ui",
     icon: IconPalette,
     commandGroup: "Configuración",

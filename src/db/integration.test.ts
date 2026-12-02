@@ -683,6 +683,86 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(renamed).toMatchObject({ name: "Water (500ml)", price: 1.2 })
     })
 
+    it("lists the catalog with the clubs that carry each product", async () => {
+      const { createCatalogProductRecord, listCatalogRows } =
+        await import("@/lib/products.server")
+      await addNew(CLUB_ID, "Agua", { price: 1 })
+      await addNew(CLUB_B_ID, "agua")
+      await addNew(CLUB_B_ID, "Grip", { price: 4 })
+      await createCatalogProductRecord(ORG, {
+        name: "Toalla",
+        category: "Accessories",
+      })
+
+      const rows = await listCatalogRows(ORG)
+      expect(
+        rows.map((r) => [r.name, r.clubs.map((c) => c.name).sort()])
+      ).toEqual([
+        ["Agua", ["Default Club", "Second Club"]],
+        ["Grip", ["Second Club"]],
+        ["Toalla", []],
+      ])
+    })
+
+    it("creates and edits catalog products without duplicate names", async () => {
+      const { createCatalogProductRecord, updateCatalogProductRecord } =
+        await import("@/lib/products.server")
+      await addNew(CLUB_B_ID, "Towel", { price: 9 })
+      const ball = await createCatalogProductRecord(ORG, {
+        name: " Balls ",
+        category: "Equipment",
+        price: 6,
+      })
+      expect(ball).toMatchObject({ name: "Balls", price: 6, cost: null })
+      await expect(
+        createCatalogProductRecord(ORG, { name: "towel", category: "Drinks" })
+      ).rejects.toThrow("errors.product.duplicateName")
+      await expect(
+        updateCatalogProductRecord(ORG, ball.id, {
+          name: "TOWEL",
+          category: "Equipment",
+        })
+      ).rejects.toThrow("errors.product.duplicateName")
+
+      // Unlike the stock page, the catalog edits products no club carries.
+      const renamed = await updateCatalogProductRecord(ORG, ball.id, {
+        name: "Balls (x3)",
+        category: "Equipment",
+        cost: 3,
+        price: 7,
+      })
+      expect(renamed).toMatchObject({ name: "Balls (x3)", cost: 3, price: 7 })
+    })
+
+    it("deletes only catalog products no club carries", async () => {
+      const { createSaleRecord } = await import("@/lib/sales.server")
+      const { deleteCatalogProductRecord } =
+        await import("@/lib/products.server")
+      const row = await addNew(CLUB_B_ID, "Socks", { price: 5 })
+      const created = await createSaleRecord(CLUB_B_ID, await insertStaff(), {
+        date: "2026-02-01",
+        items: [{ clubProductId: row.id, quantity: 1 }],
+      })
+
+      await expect(
+        deleteCatalogProductRecord(ORG, row.productId)
+      ).rejects.toThrow("errors.product.inUse")
+
+      await db.delete(clubProduct).where(eq(clubProduct.id, row.id))
+      await deleteCatalogProductRecord(ORG, row.productId)
+      expect(await db.select().from(product)).toHaveLength(0)
+      // Past sales keep their snapshot.
+      const [line] = await db
+        .select()
+        .from(saleItem)
+        .where(eq(saleItem.saleId, created.id))
+      expect(line).toMatchObject({ productId: null, name: "Socks" })
+
+      await expect(
+        deleteCatalogProductRecord(ORG, row.productId)
+      ).rejects.toThrow("errors.product.notFound")
+    })
+
     it("bulk-loads rows into the catalog and the club (the AI tool)", async () => {
       const { bulkLoadClubProducts, listClubProductRows } =
         await import("@/lib/products.server")

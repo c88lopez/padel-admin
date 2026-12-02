@@ -45,3 +45,10 @@ test("coach belonging to one club has no club switcher", async ({ page }) => {
     0
   )
 })
+
+test("coach can't open the product catalog", async ({ page }) => {
+  await loginAs(page, COACH_EMAIL, COACH_PASSWORD)
+  await page.goto("/settings/catalog")
+  await page.waitForURL(/\/settings\/ui$/)
+  await expect(page.getByRole("link", { name: "Catálogo" })).toHaveCount(0)
+})
