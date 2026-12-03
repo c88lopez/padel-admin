@@ -85,7 +85,7 @@ function Dashboard() {
   const courtsChartData = [
     { status: "Occupied", count: occupied, fill: "var(--chart-1)" },
     { status: "Available", count: available, fill: "var(--chart-2)" },
-  ]
+  ].filter((slice) => slice.count > 0)
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,7 +116,7 @@ function Dashboard() {
                   nameKey="status"
                   innerRadius={35}
                   outerRadius={55}
-                  paddingAngle={2}
+                  paddingAngle={courtsChartData.length > 1 ? 2 : 0}
                 />
                 <ChartTooltip content={<ChartTooltipContent hideLabel />} />
               </PieChart>

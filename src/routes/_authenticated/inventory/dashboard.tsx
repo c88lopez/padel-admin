@@ -239,7 +239,7 @@ function InventoryDashboard() {
                       nameKey="category"
                       innerRadius={50}
                       outerRadius={80}
-                      paddingAngle={2}
+                      paddingAngle={revenueByCategory.length > 1 ? 2 : 0}
                     >
                       {revenueByCategory.map((entry) => (
                         <Cell key={entry.category} fill={entry.fill} />
