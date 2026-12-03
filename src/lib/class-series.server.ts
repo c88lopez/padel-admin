@@ -2,7 +2,7 @@ import { and, asc, eq, lt, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
 import { classSeries, coachClass, coachClassAttendee } from "@/db/schema"
-import type { ClassSeries, CoachClass, NewClassSeries } from "@/db/schema"
+import type { ClassSeries, CoachClass } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { assertSpaceBookable, findSpaceConflicts } from "@/lib/spaces.server"
 import { assertCoachTeaches } from "@/lib/coaches.server"
@@ -11,106 +11,23 @@ import {
   findCoachClashes,
 } from "@/lib/coach-availability.server"
 import { logger } from "@/lib/logger.server"
-import {
-  SERIES_HORIZON_MONTHS,
-  addDays,
-  addMonths,
-  occurrences,
-} from "@/lib/recurrence"
+import { addDays, occurrences } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
-import { classEnded } from "@/lib/classes"
+import {
+  assertSeriesSize,
+  ruleColumns,
+  seriesConflictsError,
+  seriesHorizon,
+  seriesRule,
+} from "@/lib/series"
 import { clubToday } from "@/lib/classes.server"
-import type { ClassInput, ClubNow } from "@/lib/classes.server"
+import type { ClassInput } from "@/lib/classes.server"
 
 // Data access for recurring classes: creating a series, filling it ahead, and
 // the series helpers its edits share (class-series-edit.server.ts).
 
-// Most classes one request creates (a daily series' first year fits).
-const MAX_SERIES_CLASSES = 400
-// Conflicting dates named in the error before "and n more".
-const CONFLICT_DATES_SHOWN = 3
-
-// The series dates on which the space is taken; `all` lists every one, for
-// the drawer to resend them as exdates.
-export function seriesConflictsError(seriesDates: string[]): AppError {
-  const more = seriesDates.length - CONFLICT_DATES_SHOWN
-  const dates = seriesDates.slice(0, CONFLICT_DATES_SHOWN).join(", ")
-  const all = seriesDates.join(",")
-  if (more > 0) {
-    return new AppError(
-      "errors.class.seriesConflictsMore",
-      `El espacio está ocupado a esa hora el ${dates} y ${more} fechas más. Omite esas fechas, o elige otra hora u otro espacio.`,
-      { dates, count: more, all }
-    )
-  }
-  return new AppError(
-    "errors.class.seriesConflicts",
-    `El espacio está ocupado a esa hora el ${dates}. Omite esas fechas, o elige otra hora u otro espacio.`,
-    { dates, all }
-  )
-}
-
-export function assertSeriesSize(dates: string[]): void {
-  if (dates.length === 0)
-    throw new AppError(
-      "errors.class.seriesEmpty",
-      "Esta repetición no da ninguna fecha en los próximos 12 meses. Cambia el inicio o el final."
-    )
-  if (dates.length > MAX_SERIES_CLASSES) {
-    throw new AppError(
-      "errors.class.seriesTooLong",
-      `Son más de ${MAX_SERIES_CLASSES} clases de una vez. Elige una serie más corta.`
-    )
-  }
-}
-
 export interface ClassSeriesInput extends Omit<ClassInput, "date"> {
   rule: RecurrenceRule
-}
-
-export function seriesHorizon(today: string): string {
-  return addMonths(today, SERIES_HORIZON_MONTHS)
-}
-
-// The rule keeps the RRULE names (interval, count); the columns spell them out.
-export function seriesRule(row: ClassSeries): RecurrenceRule {
-  return {
-    frequency: row.frequency,
-    interval: row.repeatInterval,
-    weekdays: row.weekdays,
-    monthlyBy: row.monthlyBy,
-    startDate: row.startDate,
-    until: row.until,
-    count: row.occurrenceCount,
-    exdates: row.exdates,
-  }
-}
-
-type RuleColumns = Required<
-  Pick<
-    NewClassSeries,
-    | "frequency"
-    | "repeatInterval"
-    | "weekdays"
-    | "monthlyBy"
-    | "startDate"
-    | "until"
-    | "occurrenceCount"
-    | "exdates"
-  >
->
-
-export function ruleColumns(rule: RecurrenceRule): RuleColumns {
-  return {
-    frequency: rule.frequency,
-    repeatInterval: rule.interval,
-    weekdays: rule.weekdays,
-    monthlyBy: rule.monthlyBy,
-    startDate: rule.startDate,
-    until: rule.until,
-    occurrenceCount: rule.count,
-    exdates: rule.exdates,
-  }
 }
 
 /**
@@ -129,14 +46,14 @@ export async function createClassSeriesRecord(
   await assertCoachTeaches(fields.coachId, activity)
   const generatedUntil = seriesHorizon(today ?? (await clubToday(clubId)))
   const dates = occurrences(rule, rule.startDate, generatedUntil)
-  assertSeriesSize(dates)
+  assertSeriesSize("class", dates)
   const conflicts = await findSpaceConflicts(
     clubId,
     fields.spaceId,
     dates,
     fields
   )
-  if (conflicts.length > 0) throw seriesConflictsError(conflicts)
+  if (conflicts.length > 0) throw seriesConflictsError("class", conflicts)
   const capacity =
     fields.capacity === undefined
       ? (activity.config.sessions?.defaultCapacity ?? null)
@@ -284,22 +201,6 @@ export async function seriesClasses(seriesId: string): Promise<SeriesClass[]> {
       ? [{ ...cls, seriesDate: cls.seriesDate, attendeeCount }]
       : []
   )
-}
-
-// The classes a scope covers: this one and every later one, or for "all"
-// every class that hasn't ended (ended ones are history and stay as they
-// were).
-export function scopedClasses(
-  classes: SeriesClass[],
-  cls: SeriesClass,
-  scope: "following" | "all",
-  now: ClubNow
-): SeriesClass[] {
-  return scope === "following"
-    ? classes.filter((c) => c.seriesDate >= cls.seriesDate)
-    : classes.filter(
-        (c) => !classEnded(c.date, c.startTime, c.durationMinutes, now)
-      )
 }
 
 export async function lockSeries(
