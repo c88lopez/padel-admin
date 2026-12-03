@@ -323,7 +323,9 @@ async function seedCoaching() {
   }
   const inserted = await db
     .insert(coach)
-    .values(coachSeeds.map((c) => ({ ...c, clubId: DEFAULT_CLUB_ID })))
+    .values(
+      coachSeeds.map((c) => ({ ...c, organizationId: DEFAULT_ORGANIZATION_ID }))
+    )
     .returning()
   const idByName = new Map(inserted.map((c) => [c.name, c.id]))
   console.log(`✓ Seeded ${inserted.length} coaches`)
@@ -336,8 +338,8 @@ async function seedCoaching() {
   await db.insert(coachActivity).values(
     inserted.map((c) => ({
       coachId: c.id,
-      activityId: padel.id,
-      clubId: DEFAULT_CLUB_ID,
+      templateKey: padel.templateKey,
+      organizationId: DEFAULT_ORGANIZATION_ID,
     }))
   )
   await db.insert(coachClass).values(
@@ -370,9 +372,10 @@ async function seedClassSeries() {
   const coaches = await db
     .select({
       coachId: coachActivity.coachId,
-      activityId: coachActivity.activityId,
+      templateKey: coachActivity.templateKey,
     })
     .from(coachActivity)
+    .where(eq(coachActivity.organizationId, DEFAULT_ORGANIZATION_ID))
   const spaces = await db
     .select({
       id: space.id,
@@ -383,7 +386,9 @@ async function seedClassSeries() {
     .where(eq(space.clubId, DEFAULT_CLUB_ID))
   for (const activity of await listActivityRecords(DEFAULT_CLUB_ID)) {
     if (!activityProvides(activity, "sessions")) continue
-    const coachId = coaches.find((c) => c.activityId === activity.id)?.coachId
+    const coachId = coaches.find(
+      (c) => c.templateKey === activity.templateKey
+    )?.coachId
     const last = spaces
       .filter((s) => s.activityId === activity.id)
       .sort((a, b) => b.sortOrder - a.sortOrder)
@@ -493,11 +498,11 @@ async function seedOtherClubData(clubId: string) {
   })
   const [otherCoach] = await db
     .insert(coach)
-    .values({ name: "Oscar Otraorg", phone: "", clubId })
+    .values({ name: "Oscar Otraorg", phone: "+54 9 11 7000 0001" })
     .returning()
   await db
     .insert(coachActivity)
-    .values({ coachId: otherCoach.id, activityId: padel.id, clubId })
+    .values({ coachId: otherCoach.id, templateKey: padel.templateKey })
   await db.insert(coachClass).values({
     coachId: otherCoach.id,
     spaceId: court,

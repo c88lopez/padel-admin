@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import type { NodePgDatabase } from "drizzle-orm/node-postgres"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
@@ -64,6 +64,11 @@ const COURT1_ID = "00000000-0000-0000-0000-0000000c0001"
 const COURT2_ID = "00000000-0000-0000-0000-0000000c0002"
 // A court that belongs to the second club.
 const COURT_B_ID = "00000000-0000-0000-0000-0000000c00b1"
+
+// A phone no other coach of the organization has.
+function uniquePhone(): string {
+  return `+54 9 ${randomUUID().replace(/\D/g, "").slice(0, 12)}`
+}
 
 describe.skipIf(!TEST_URL)("database integration", () => {
   let pool: Pool
@@ -827,7 +832,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           name: "Test Coach",
           phone: "+54 9 11 5000 0000",
           birthDate: "1990-01-01",
-          clubId: CLUB_ID,
         })
         .returning()
       expect(created.id).toBeTruthy()
@@ -852,7 +856,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .values({
           name: "No Birthday",
           phone: "+54 9 11 5000 0002",
-          clubId: CLUB_ID,
         })
         .returning()
       expect(created.birthDate).toBeNull()
@@ -865,7 +868,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           name: "Temp Coach",
           phone: "+54 9 11 5000 0001",
           birthDate: "1991-02-02",
-          clubId: CLUB_ID,
         })
         .returning()
       const [padel] = await db
@@ -925,6 +927,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "account",
       "club",
       "club_member",
+      "coach",
+      "coach_activity",
       "product",
       "session",
       "user",
@@ -1786,18 +1790,18 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       const court = list.find((s) => s.activityId === padel.id)
       const studio = list.find((s) => s.activityId === pilates.id)
       if (!court || !studio) throw new Error("Default spaces missing.")
+      // Coaches are the organization's, so each fixture gets its own phone.
       const [c] = await db
         .insert(coach)
         .values({
           name: "Class Coach",
-          phone: "+54 9 11 5000 0002",
+          phone: uniquePhone(),
           birthDate: "1990-01-01",
-          clubId,
         })
         .returning()
       await db.insert(coachActivity).values([
-        { coachId: c.id, activityId: padel.id, clubId },
-        { coachId: c.id, activityId: pilates.id, clubId },
+        { coachId: c.id, templateKey: "padel" },
+        { coachId: c.id, templateKey: "pilates" },
       ])
       const base = {
         coachId: c.id,
@@ -1818,8 +1822,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       })
       expect(lesson).toMatchObject({ activityId: padel.id, capacity: null })
 
+      // Later: the coach can't teach both at once.
       const pilatesClass = await classes.createClassRecord(clubId, {
         ...base,
+        startTime: "11:00",
         spaceId: studio.id,
       })
       expect(pilatesClass).toMatchObject({
@@ -2092,10 +2098,15 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("rejects a coach who doesn't teach the activity", async () => {
-      const { clubId, pilates, studio, base } = await clubWithClasses()
+      const { clubId, studio, base } = await clubWithClasses()
       await db
         .delete(coachActivity)
-        .where(eq(coachActivity.activityId, pilates.id))
+        .where(
+          and(
+            eq(coachActivity.coachId, base.coachId),
+            eq(coachActivity.templateKey, "pilates")
+          )
+        )
       await expect(
         classes.createClassRecord(clubId, { ...base, spaceId: studio.id })
       ).rejects.toThrow("errors.coach.wrongActivity")
@@ -2645,23 +2656,57 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
   })
 
-  describe("coach activities (coaches.server)", () => {
-    const loadCoaches = () => import("@/lib/coaches.server")
-    let coaches: Awaited<ReturnType<typeof loadCoaches>>
+  describe("organization coaches (coaches.server, coach-availability.server)", () => {
+    const loadModules = async () => ({
+      ...(await import("@/lib/coaches.server")),
+      ...(await import("@/lib/coach-availability.server")),
+      ...(await import("@/lib/classes.server")),
+      ...(await import("@/lib/class-series.server")),
+      ...(await import("@/lib/class-series-edit.server")),
+      ...(await import("@/db/tenant")),
+      // The app's connection, which applies withOrganizationScope (the
+      // suite's own pool sets the default organization for the session).
+      appDb: (await import("@/db")).db,
+    })
+    let m: Awaited<ReturnType<typeof loadModules>>
+    // A second organization, for what must stay apart.
+    const ORG_C_ID = "00000000-0000-0000-0000-00000000a0c3"
+    const ORG_C_CLUB_ID = "00000000-0000-0000-0000-0000000000c4"
 
     beforeAll(async () => {
-      coaches = await loadCoaches()
+      m = await loadModules()
+      await db
+        .insert(schema.organization)
+        .values({ id: ORG_C_ID, slug: "coaches-other", name: "Other" })
+        .onConflictDoNothing()
+      await db
+        .insert(club)
+        .values({
+          id: ORG_C_CLUB_ID,
+          organizationId: ORG_C_ID,
+          name: "Org C Club",
+          slug: "default",
+        })
+        .onConflictDoNothing()
+    })
+
+    afterAll(async () => {
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, ORG_C_ID))
     })
 
     const person = { name: "Coach", phone: "+54 9 11 5000 0003" }
 
-    // A throwaway club with the given activities, inserted directly.
-    // Deleting the club cascades.
+    // A throwaway club of the default organization with the given activities
+    // and their default spaces. Deleting the club cascades; its coaches stay.
     async function clubWith(...templateKeys: string[]) {
       const clubId = randomUUID()
-      await db
-        .insert(club)
-        .values({ id: clubId, name: `Club ${clubId}`, slug: `club-${clubId}` })
+      await db.insert(club).values({
+        id: clubId,
+        name: `Club ${clubId.slice(0, 8)}`,
+        slug: `club-${clubId}`,
+      })
       const rows = await db
         .insert(activity)
         .values(
@@ -2672,109 +2717,320 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           }))
         )
         .returning()
-      const ids = Object.fromEntries(rows.map((r) => [r.templateKey, r.id]))
-      return { clubId, ids }
+      const { seedDefaultSpaces, listSpaceRecords } =
+        await import("@/lib/spaces.server")
+      await seedDefaultSpaces(clubId)
+      const spaces = await listSpaceRecords(clubId)
+      const spaceOf = (key: string) => {
+        const id = rows.find((r) => r.templateKey === key)?.id
+        const found = spaces.find((s) => s.activityId === id)
+        if (!found) throw new Error(`No ${key} space.`)
+        return found.id
+      }
+      return { clubId, spaceOf }
     }
 
+    const dropClub = (clubId: string) =>
+      db.delete(club).where(eq(club.id, clubId))
+
     it("gives a new coach the club's only activity with classes", async () => {
-      const { clubId, ids } = await clubWith("padel")
-      const created = await coaches.createCoachRecord(clubId, person)
-      expect(created.activityIds).toEqual([ids.padel])
-      await db.delete(club).where(eq(club.id, clubId))
+      const { clubId } = await clubWith("padel")
+      const created = await m.createCoachRecord(clubId, person)
+      expect(created.templateKeys).toEqual(["padel"])
+      expect(created).not.toHaveProperty("clubId")
+      await dropClub(clubId)
     })
 
     it("needs the activities when the club has several", async () => {
-      const { clubId, ids } = await clubWith("padel", "pilates")
-      await expect(coaches.createCoachRecord(clubId, person)).rejects.toThrow(
+      const { clubId } = await clubWith("padel", "pilates")
+      await expect(m.createCoachRecord(clubId, person)).rejects.toThrow(
         "errors.coach.activityRequired"
       )
       await expect(
-        coaches.createCoachRecord(clubId, { ...person, activityIds: [] })
+        m.createCoachRecord(clubId, { ...person, templateKeys: [] })
       ).rejects.toThrow("errors.coach.activityRequired")
-      const created = await coaches.createCoachRecord(clubId, {
+      const created = await m.createCoachRecord(clubId, {
         ...person,
-        activityIds: [ids.pilates],
+        templateKeys: ["pilates"],
       })
-      const [listed] = await coaches.listCoachRecords(clubId)
+      const [listed] = await m.listCoachRecords()
       expect(listed).toMatchObject({
         id: created.id,
-        activityIds: [ids.pilates],
+        templateKeys: ["pilates"],
       })
-      await db.delete(club).where(eq(club.id, clubId))
+      await dropClub(clubId)
     })
 
-    it("rejects another club's activity", async () => {
+    it("rejects an activity the club doesn't run", async () => {
       const { clubId } = await clubWith("padel")
-      const other = await clubWith("padel")
       await expect(
-        coaches.createCoachRecord(clubId, {
-          ...person,
-          activityIds: [other.ids.padel],
-        })
+        m.createCoachRecord(clubId, { ...person, templateKeys: ["pilates"] })
       ).rejects.toThrow("errors.activity.notFound")
-      expect(await coaches.listCoachRecords(clubId)).toEqual([])
-      await db.delete(club).where(eq(club.id, clubId))
-      await db.delete(club).where(eq(club.id, other.clubId))
+      expect(await m.listCoachRecords()).toEqual([])
+      await dropClub(clubId)
     })
 
-    it("keeps a disabled activity when the others are edited", async () => {
-      const { clubId, ids } = await clubWith("padel", "pilates")
-      const created = await coaches.createCoachRecord(clubId, {
-        ...person,
-        activityIds: [ids.padel, ids.pilates],
-      })
-      await db
-        .update(activity)
-        .set({ active: false })
-        .where(eq(activity.id, ids.pilates))
+    it("lists the organization's coaches in every club, and outlives a club", async () => {
+      const a = await clubWith("padel")
+      const created = await m.createCoachRecord(a.clubId, person)
+      await dropClub(a.clubId)
+      expect((await m.listCoachRecords()).map((c) => c.id)).toEqual([
+        created.id,
+      ])
+      // Not in another organization.
+      const seen = await m.withOrganizationScope(ORG_C_ID, () =>
+        m.listCoachRecords()
+      )
+      expect(seen).toEqual([])
+    })
 
-      const updated = await coaches.updateCoachRecord(clubId, {
+    it("keeps templates the editing club doesn't run", async () => {
+      const both = await clubWith("padel", "pilates")
+      const padelOnly = await clubWith("padel")
+      const created = await m.createCoachRecord(both.clubId, {
+        ...person,
+        templateKeys: ["padel", "pilates"],
+      })
+      const updated = await m.updateCoachRecord(padelOnly.clubId, {
         ...person,
         id: created.id,
-        activityIds: [ids.padel],
+        templateKeys: ["padel"],
       })
-      expect(updated?.activityIds.sort()).toEqual(
-        [ids.padel, ids.pilates].sort()
-      )
+      expect(updated?.templateKeys).toEqual(["padel", "pilates"])
 
-      // Leaving activities out keeps them as they are.
-      const renamed = await coaches.updateCoachRecord(clubId, {
+      // Leaving templates out keeps them; the club that runs both can drop one.
+      const renamed = await m.updateCoachRecord(both.clubId, {
         ...person,
         name: "Renamed",
         id: created.id,
       })
-      expect(renamed?.activityIds).toHaveLength(2)
-      await db.delete(club).where(eq(club.id, clubId))
-    })
-
-    it("drops activities a coach no longer teaches", async () => {
-      const { clubId, ids } = await clubWith("padel", "pilates")
-      const created = await coaches.createCoachRecord(clubId, {
-        ...person,
-        activityIds: [ids.padel, ids.pilates],
-      })
-      const updated = await coaches.updateCoachRecord(clubId, {
+      expect(renamed?.templateKeys).toHaveLength(2)
+      const dropped = await m.updateCoachRecord(both.clubId, {
         ...person,
         id: created.id,
-        activityIds: [ids.pilates],
+        templateKeys: ["pilates"],
       })
-      expect(updated?.activityIds).toEqual([ids.pilates])
-      await db.delete(club).where(eq(club.id, clubId))
+      expect(dropped?.templateKeys).toEqual(["pilates"])
+      await dropClub(both.clubId)
+      await dropClub(padelOnly.clubId)
     })
 
-    it("doesn't update another club's coach", async () => {
+    it("identifies a coach by the phone's digits", async () => {
       const { clubId } = await clubWith("padel")
-      const other = await clubWith("padel")
-      const created = await coaches.createCoachRecord(clubId, person)
-      expect(
-        await coaches.updateCoachRecord(other.clubId, {
+      const first = await m.createCoachRecord(clubId, person)
+      await expect(
+        m.createCoachRecord(clubId, { name: "Other", phone: "549115000-0003" })
+      ).rejects.toThrow("errors.coach.phoneTaken")
+      const second = await m.createCoachRecord(clubId, {
+        name: "Second",
+        phone: "+54 9 11 5000 0004",
+      })
+      await expect(
+        m.updateCoachRecord(clubId, { ...person, id: second.id })
+      ).rejects.toThrow("errors.coach.phoneTaken")
+      // Its own phone, written differently, is fine.
+      await expect(
+        m.updateCoachRecord(clubId, {
           ...person,
-          name: "Hijacked",
-          id: created.id,
+          phone: "5491150000003",
+          id: first.id,
         })
-      ).toBeUndefined()
-      await db.delete(club).where(eq(club.id, clubId))
-      await db.delete(club).where(eq(club.id, other.clubId))
+      ).resolves.toMatchObject({ id: first.id })
+      await expect(
+        m.createCoachRecord(clubId, { name: "No digits", phone: "-" })
+      ).rejects.toThrow("errors.coach.phoneInvalid")
+      // The index backs the check up: same digits, another format.
+      await expect(
+        db.insert(coach).values({ name: "Dup", phone: "+549 1150000004" })
+      ).rejects.toThrow()
+      await dropClub(clubId)
+    })
+
+    it("doesn't reach another organization's coach", async () => {
+      const { clubId, spaceOf } = await clubWith("padel")
+      const theirs = await m.withOrganizationScope(ORG_C_ID, async () => {
+        const [row] = await m.appDb
+          .insert(coach)
+          .values({ name: "Theirs", phone: person.phone })
+          .returning()
+        return row
+      })
+      // Same phone in another organization is another person.
+      const mine = await m.createCoachRecord(clubId, person)
+      expect(mine.id).not.toBe(theirs.id)
+      // Scoped like a request, so row-level security applies too.
+      await m.withClubScope(clubId, async () => {
+        await expect(m.requireOrganizationCoach(theirs.id)).rejects.toThrow(
+          "errors.coach.notFound"
+        )
+        expect(
+          await m.updateCoachRecord(clubId, {
+            name: "Hijacked",
+            phone: "+54 9 11 5000 0099",
+            id: theirs.id,
+          })
+        ).toBeUndefined()
+      })
+      await expect(
+        m.createClassRecord(clubId, {
+          coachId: theirs.id,
+          spaceId: spaceOf("padel"),
+          date: "2026-04-01",
+          startTime: "10:00",
+          durationMinutes: 60,
+        })
+      ).rejects.toThrow("errors.coach.notFound")
+      await dropClub(clubId)
+    })
+
+    it("reads the coach's classes in every club of the organization only", async () => {
+      const a = await clubWith("padel")
+      const b = await clubWith("padel")
+      const coachRow = await m.createCoachRecord(a.clubId, person)
+      const slot = {
+        coachId: coachRow.id,
+        date: "2026-04-02",
+        startTime: "10:00",
+        durationMinutes: 60,
+      }
+      const inB = await m.createClassRecord(b.clubId, {
+        ...slot,
+        spaceId: b.spaceOf("padel"),
+      })
+      const busyIn = (organizationId: string) =>
+        m.withOrganizationScope(organizationId, () =>
+          m.appDb.execute<{ class_id: string }>(
+            sql`select class_id from coach_busy_slots(${coachRow.id}, '2026-04-01', '2026-04-30')`
+          )
+        )
+      expect((await busyIn(DEFAULT_ORGANIZATION_ID)).rows).toEqual([
+        { class_id: inB.id },
+      ])
+      expect((await busyIn(ORG_C_ID)).rows).toEqual([])
+      // No organization: nothing, even though the function lifts RLS, and
+      // the bypass ends with the call.
+      const plain = new Pool({ connectionString: TEST_URL })
+      const client = await plain.connect()
+      try {
+        const { rows } = await client.query(
+          "select class_id from coach_busy_slots($1, '2026-04-01', '2026-04-30')",
+          [coachRow.id]
+        )
+        expect(rows).toEqual([])
+        const after = await client.query<{ bypass: string | null }>(
+          "select current_setting('app.bypass_rls', true) as bypass"
+        )
+        expect(after.rows[0].bypass ?? "").not.toBe("on")
+        const visible = await client.query("select id from coach_class")
+        expect(visible.rows).toEqual([])
+      } finally {
+        client.release()
+        await plain.end()
+      }
+      await dropClub(a.clubId)
+      await dropClub(b.clubId)
+    })
+
+    it("won't give a coach two classes at once, in any club", async () => {
+      const a = await clubWith("padel")
+      const b = await clubWith("padel")
+      const coachRow = await m.createCoachRecord(a.clubId, person)
+      const slot = {
+        coachId: coachRow.id,
+        date: "2026-04-03",
+        startTime: "10:00",
+        durationMinutes: 60,
+      }
+      const inB = await m.createClassRecord(b.clubId, {
+        ...slot,
+        spaceId: b.spaceOf("padel"),
+      })
+      const clash = m.createClassRecord(a.clubId, {
+        ...slot,
+        startTime: "10:30",
+        spaceId: a.spaceOf("padel"),
+      })
+      await expect(clash).rejects.toThrow("errors.coach.busy")
+      await expect(clash).rejects.toMatchObject({
+        message: expect.stringContaining(
+          `en Club ${b.clubId.slice(0, 8)} el 2026-04-03 a las 10:00`
+        ),
+      })
+      // Back to back is fine.
+      await expect(
+        m.createClassRecord(a.clubId, {
+          ...slot,
+          startTime: "11:00",
+          spaceId: a.spaceOf("padel"),
+        })
+      ).resolves.toMatchObject({ coachId: coachRow.id })
+      // Editing the class itself doesn't clash with itself.
+      await expect(
+        m.updateClassRecord(b.clubId, {
+          ...slot,
+          id: inB.id,
+          startTime: "09:30",
+          spaceId: b.spaceOf("padel"),
+        })
+      ).resolves.toMatchObject({ startTime: "09:30" })
+      // A series in club A that meets club B's class is refused.
+      const rule: RecurrenceRule = {
+        frequency: "weekly",
+        interval: 1,
+        weekdays: [5],
+        monthlyBy: null,
+        startDate: "2026-03-27",
+        until: null,
+        count: 3,
+        exdates: [],
+      }
+      await expect(
+        m.createClassSeriesRecord(
+          a.clubId,
+          {
+            coachId: coachRow.id,
+            spaceId: a.spaceOf("padel"),
+            startTime: "09:00",
+            durationMinutes: 60,
+            rule,
+          },
+          "2026-03-01"
+        )
+      ).rejects.toThrow("errors.coach.busy")
+      await dropClub(a.clubId)
+      await dropClub(b.clubId)
+    })
+
+    it("counts the classes deleting a coach leaves without one, per club", async () => {
+      const a = await clubWith("padel")
+      const b = await clubWith("padel")
+      const coachRow = await m.createCoachRecord(a.clubId, person)
+      for (const [where, day] of [
+        [a, "2026-05-01"],
+        [b, "2026-05-02"],
+        [b, "2026-05-03"],
+      ] as const) {
+        await m.createClassRecord(where.clubId, {
+          coachId: coachRow.id,
+          spaceId: where.spaceOf("padel"),
+          date: day,
+          startTime: "10:00",
+          durationMinutes: 60,
+        })
+      }
+      const counts = await m.coachClassesByClub(coachRow.id)
+      expect(
+        Object.fromEntries(counts.map((c) => [c.clubId, c.classes]))
+      ).toEqual({ [a.clubId]: 1, [b.clubId]: 2 })
+      await m.deleteCoachRecord(coachRow.id)
+      const orphans = await db
+        .select({ coachId: coachClass.coachId })
+        .from(coachClass)
+        .where(inArray(coachClass.clubId, [a.clubId, b.clubId]))
+      expect(orphans).toHaveLength(3)
+      expect(orphans.every((o) => o.coachId === null)).toBe(true)
+      await dropClub(a.clubId)
+      await dropClub(b.clubId)
     })
   })
 

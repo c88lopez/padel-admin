@@ -6,6 +6,10 @@ import type { ClassSeries, CoachClass, NewClassSeries } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { assertSpaceBookable, findSpaceConflicts } from "@/lib/spaces.server"
 import { assertCoachTeaches } from "@/lib/coaches.server"
+import {
+  assertCoachFree,
+  findCoachClashes,
+} from "@/lib/coach-availability.server"
 import { logger } from "@/lib/logger.server"
 import {
   SERIES_HORIZON_MONTHS,
@@ -122,7 +126,7 @@ export async function createClassSeriesRecord(
 ): Promise<ClassSeries> {
   const { rule, ...fields } = data
   const activity = await assertSpaceBookable(clubId, fields.spaceId, "sessions")
-  await assertCoachTeaches(clubId, fields.coachId, activity.id)
+  await assertCoachTeaches(fields.coachId, activity)
   const generatedUntil = seriesHorizon(today ?? (await clubToday(clubId)))
   const dates = occurrences(rule, rule.startDate, generatedUntil)
   assertSeriesSize(dates)
@@ -138,6 +142,11 @@ export async function createClassSeriesRecord(
       ? (activity.config.sessions?.defaultCapacity ?? null)
       : fields.capacity
   return db.transaction(async (tx) => {
+    await assertCoachFree(
+      tx,
+      fields.coachId,
+      dates.map((date) => ({ ...fields, date }))
+    )
     const [created] = await tx
       .insert(classSeries)
       .values({
@@ -167,7 +176,8 @@ export async function createClassSeriesRecord(
 /**
  * Tops up the club's series with classes up to 12 months ahead, so series
  * that never end keep going. Runs lazily when classes are listed. A date
- * whose space is now taken is skipped and kept in the series' exdates.
+ * whose space is now taken, or whose coach now teaches elsewhere then, is
+ * skipped and kept in the series' exdates.
  */
 export async function fillSeriesAhead(
   clubId: string,
@@ -198,11 +208,22 @@ export async function fillSeriesAhead(
         addDays(series.generatedUntil, 1),
         horizon
       )
-      const skipped = await findSpaceConflicts(
+      const spaceTaken = await findSpaceConflicts(
         clubId,
         series.spaceId,
         dates,
         series
+      )
+      const coachBusy = series.coachId
+        ? await findCoachClashes(
+            tx,
+            series.coachId,
+            dates.map((date) => ({ ...series, date }))
+          )
+        : []
+      const skipped = dates.filter(
+        (date) =>
+          spaceTaken.includes(date) || coachBusy.some((c) => c.date === date)
       )
       const created = dates.filter((date) => !skipped.includes(date))
       if (created.length > 0) {
@@ -227,7 +248,7 @@ export async function fillSeriesAhead(
       if (skipped.length > 0) {
         logger.warn(
           { clubId, seriesId: series.id, dates: skipped },
-          "class series dates skipped: space taken"
+          "class series dates skipped: space taken or coach busy"
         )
       }
       await tx

@@ -12,19 +12,34 @@ import { DataTable } from "@/components/data-table"
 import { NewCoachDrawer } from "@/components/new-coach-drawer"
 import { RowActions } from "@/components/row-actions"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { deleteCoach, listCoaches } from "@/lib/coaches.functions"
+import {
+  coachDeleteImpact,
+  deleteCoach,
+  listCoaches,
+} from "@/lib/coaches.functions"
 import type { CoachRecord } from "@/lib/coaches.functions"
 import { listActivities } from "@/lib/activities.functions"
 import type { ActivityRecord } from "@/lib/activities.functions"
 import {
   activityDisplayName,
   activityProvides,
+  getTemplate,
 } from "@/lib/activities/templates"
 import { useCan } from "@/hooks/use-permissions"
 
@@ -41,6 +56,18 @@ export const Route = createFileRoute("/_authenticated/coaches/")({
   component: CoachesPage,
 })
 
+type DeleteImpact = Awaited<ReturnType<typeof coachDeleteImpact>>
+
+// Coaches are shared by the organization's clubs, so deleting one reaches
+// every club's classes.
+function deleteDescription(impact: DeleteImpact): string {
+  const base =
+    "Se elimina en todos los clubes de la organización. Esta acción no se puede deshacer."
+  if (impact.length === 0) return base
+  const clubs = impact.map((c) => `${c.clubName} (${c.classes})`).join(", ")
+  return `${base} Sus clases quedan sin entrenador: ${clubs}.`
+}
+
 function CoachActions({
   coach,
   activities,
@@ -51,8 +78,22 @@ function CoachActions({
   const router = useRouter()
   const canManage = useCan("coaches:manage")
   const [editOpen, setEditOpen] = useState(false)
+  // The classes, per club, that deleting leaves without a coach; set while
+  // the confirmation is open.
+  const [impact, setImpact] = useState<DeleteImpact | null>(null)
+
+  async function askDelete() {
+    try {
+      setImpact(await coachDeleteImpact({ data: { id: coach.id } }))
+    } catch {
+      toast.error("No se pudo eliminar el entrenador", {
+        description: "Inténtalo de nuevo.",
+      })
+    }
+  }
 
   async function handleDelete() {
+    setImpact(null)
     try {
       await deleteCoach({ data: { id: coach.id } })
       toast.success("Entrenador eliminado", { description: coach.name })
@@ -74,14 +115,40 @@ function CoachActions({
           name: coach.name,
           phone: coach.phone,
           birthDate: coach.birthDate ? parseISO(coach.birthDate) : undefined,
-          activityIds: coach.activityIds,
+          templateKeys: coach.templateKeys,
         }}
         activities={activities}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
-      <RowActions onEdit={() => setEditOpen(true)} onDelete={handleDelete} />
+      <RowActions
+        onEdit={() => setEditOpen(true)}
+        onDelete={askDelete}
+        confirmDelete={false}
+      />
+      <AlertDialog
+        open={impact !== null}
+        onOpenChange={(open) => !open && setImpact(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar a {coach.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteDescription(impact ?? [])}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="text-destructive-foreground bg-destructive hover:bg-destructive/90"
+              onClick={handleDelete}
+            >
+              Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   )
 }
@@ -91,12 +158,15 @@ function buildColumns(
   activities: ActivityRecord[],
   showActivities: boolean
 ): ColumnDef<CoachRecord>[] {
-  // Only active activities are listed; disabled ones stay linked but hidden.
-  const activeName = new Map(
+  // Named as this club calls them, else by the template's name (activities
+  // the coach teaches in other clubs).
+  const clubName = new Map(
     activities
       .filter((a) => activityProvides(a, "sessions"))
-      .map((a) => [a.id, activityDisplayName(a)])
+      .map((a) => [a.templateKey, activityDisplayName(a)])
   )
+  const nameOf = (key: string) =>
+    clubName.get(key) ?? getTemplate(key)?.name ?? key
   const columns: ColumnDef<CoachRecord>[] = [
     {
       accessorKey: "name",
@@ -109,9 +179,7 @@ function buildColumns(
             header: "Enseña",
             enableSorting: false,
             accessorFn: (c: CoachRecord) =>
-              c.activityIds
-                .flatMap((id) => activeName.get(id) ?? [])
-                .join(", "),
+              c.templateKeys.map(nameOf).join(", "),
           },
         ]
       : []),
@@ -167,10 +235,10 @@ function CoachesPage() {
   const showActivities = teachable.length > 1
   const navigate = useNavigate({ from: Route.fullPath })
   const { activity } = Route.useSearch()
-  const activityFilter =
-    showActivities && activity && teachable.some((a) => a.id === activity)
-      ? activity
-      : "all"
+  const filtered = showActivities
+    ? teachable.find((a) => a.id === activity)
+    : undefined
+  const activityFilter = filtered?.id ?? "all"
   function setActivityFilter(value: string) {
     void navigate({
       search: { activity: value === "all" ? undefined : value },
@@ -181,16 +249,15 @@ function CoachesPage() {
     () => buildColumns(canManage, activities, showActivities),
     [canManage, activities, showActivities]
   )
-  const visible =
-    activityFilter === "all"
-      ? coaches
-      : coaches.filter((c) => c.activityIds.includes(activityFilter))
+  const visible = filtered
+    ? coaches.filter((c) => c.templateKeys.includes(filtered.templateKey))
+    : coaches
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Entrenadores"
-        description="Administra los entrenadores del club."
+        description="Los entrenadores de la organización, compartidos por sus clubes."
         action={
           canManage && (
             <NewCoachDrawer

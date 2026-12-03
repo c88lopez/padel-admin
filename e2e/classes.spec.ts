@@ -7,6 +7,7 @@ import {
   selectFirstOption,
   selectOption,
   waitForHydration,
+  workerCoach,
   workerCourt,
   openRowMenu,
 } from "./helpers"
@@ -47,7 +48,7 @@ async function createClass(
 
   const court = workerCourt()
   const dialog = await openDrawer(page, "Nueva clase")
-  await selectFirstOption(page, dialog, "Entrenador")
+  await selectOption(page, dialog, "Entrenador", workerCoach())
   await selectOption(page, dialog, "Pista", court)
   await pickCalendarDay(page, dialog, slot.dateKey)
   await dialog.getByLabel("Hora de inicio").fill(startTime)
@@ -161,7 +162,7 @@ test("won't schedule two classes at once in a space", async ({ page }) => {
   await page.goto("/coaches/classes")
   await waitForHydration(page)
   const dialog = await openDrawer(page, "Nueva clase")
-  await selectFirstOption(page, dialog, "Entrenador")
+  await selectOption(page, dialog, "Entrenador", workerCoach())
   await selectOption(page, dialog, "Pista", court)
   await pickCalendarDay(page, dialog, slot.dateKey)
   await dialog.getByLabel("Hora de inicio").fill("10:30")

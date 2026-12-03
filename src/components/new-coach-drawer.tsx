@@ -34,15 +34,20 @@ import {
   activityProvides,
 } from "@/lib/activities/templates"
 import { errorMessage } from "@/lib/errors"
+import { hasPhoneDigits } from "@/lib/person-keys"
 
 // `pickActivities`: the club has several activities with classes, so the
-// coach's must be chosen (with one, it's given automatically).
+// coach's must be chosen (with one, it's given automatically). They're stored
+// by template (`padel`, `pilates`), the same in every club.
 function makeSchema(pickActivities: boolean) {
   return z.object({
     name: z.string().min(1, "El nombre es obligatorio"),
-    phone: z.string().min(1, "El teléfono es obligatorio"),
+    phone: z
+      .string()
+      .min(1, "El teléfono es obligatorio")
+      .refine(hasPhoneDigits, "El teléfono tiene que tener números."),
     birthDate: z.date().optional(),
-    activityIds: pickActivities
+    templateKeys: pickActivities
       ? z
           .array(z.string())
           .min(1, "Elige al menos una actividad que enseñe este entrenador.")
@@ -56,7 +61,7 @@ export interface CoachData {
   name: string
   phone: string
   birthDate?: Date
-  activityIds: string[]
+  templateKeys: string[]
 }
 
 interface Props {
@@ -89,7 +94,7 @@ export function NewCoachDrawer({
   const schema = useMemo(() => makeSchema(pickActivities), [pickActivities])
 
   const initialValues = useMemo<FormInput>(
-    () => coach ?? { name: "", phone: "", activityIds: [] },
+    () => coach ?? { name: "", phone: "", templateKeys: [] },
     [coach]
   )
   const form = useForm<FormInput>({
@@ -113,9 +118,10 @@ export function NewCoachDrawer({
         : null,
       // Only sent when chosen; otherwise the server gives a new coach the
       // club's only activity with classes and leaves an edited one's alone.
+      // Templates this club doesn't run stay on the server.
       ...(pickActivities && {
-        activityIds: values.activityIds.filter((id) =>
-          teachable.some((a) => a.id === id)
+        templateKeys: values.templateKeys.filter((key) =>
+          teachable.some((a) => a.templateKey === key)
         ),
       }),
     }
@@ -160,6 +166,12 @@ export function NewCoachDrawer({
             onSubmit={form.handleSubmit(onSubmit)}
             className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-2"
           >
+            {isEditing && (
+              <p className="text-sm text-muted-foreground">
+                Los cambios se aplican en todos los clubes de la organización.
+              </p>
+            )}
+
             <FormField
               control={form.control}
               name="name"
@@ -191,13 +203,13 @@ export function NewCoachDrawer({
             {pickActivities && (
               <FormField
                 control={form.control}
-                name="activityIds"
+                name="templateKeys"
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Enseña</FormLabel>
                     <div className="flex flex-col gap-2 rounded-md border p-3">
                       {teachable.map((a) => {
-                        const checked = field.value.includes(a.id)
+                        const checked = field.value.includes(a.templateKey)
                         const name = activityDisplayName(a)
                         return (
                           <label
@@ -211,8 +223,10 @@ export function NewCoachDrawer({
                               onCheckedChange={(on) =>
                                 field.onChange(
                                   on
-                                    ? [...field.value, a.id]
-                                    : field.value.filter((id) => id !== a.id)
+                                    ? [...field.value, a.templateKey]
+                                    : field.value.filter(
+                                        (key) => key !== a.templateKey
+                                      )
                                 )
                               }
                             />

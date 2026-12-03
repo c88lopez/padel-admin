@@ -142,9 +142,16 @@ export function NewClassDrawer({
     (c) =>
       c.activityId === activityId && (c.active || c.id === coachClass?.spaceId)
   )
-  // Coaches who teach the chosen activity, plus this class's current coach.
+  // Coaches who teach the chosen activity's template, plus this class's
+  // current coach.
+  const templateOf = (id: string) =>
+    activities.find((a) => a.id === id)?.templateKey
+  const activityTemplate = templateOf(activityId)
   const activityCoaches = coaches.filter(
-    (c) => c.activityIds.includes(activityId) || c.id === coachClass?.coachId
+    (c) =>
+      (activityTemplate !== undefined &&
+        c.templateKeys.includes(activityTemplate)) ||
+      c.id === coachClass?.coachId
   )
   const durations = useMemo(
     () =>
@@ -165,9 +172,10 @@ export function NewClassDrawer({
     form.setValue("activityId", id, { shouldValidate: true })
     form.setValue("spaceId", "")
     if (
+      !next ||
       !coaches
         .find((c) => c.id === form.getValues("coachId"))
-        ?.activityIds.includes(id)
+        ?.templateKeys.includes(next.templateKey)
     ) {
       form.setValue("coachId", "")
     }

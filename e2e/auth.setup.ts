@@ -18,7 +18,7 @@ setup("authenticate as admin", async ({ page }) => {
     if (new URL(page.url()).pathname !== "/login") return // already authenticated
     await waitForHydration(page)
     await page.getByLabel("Correo electrónico").fill(ADMIN_EMAIL)
-    await page.getByLabel("Contraseña").fill(ADMIN_PASSWORD)
+    await page.getByLabel("Contraseña", { exact: true }).fill(ADMIN_PASSWORD)
     await page.getByRole("button", { name: "Iniciar sesión" }).click()
     await page.waitForURL((url) => url.pathname === "/", { timeout: 8000 })
   }).toPass({ timeout: 60_000 })

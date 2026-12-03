@@ -245,7 +245,7 @@ test.describe("another organization", () => {
 
     // The same email, with the default organization's password, fails here.
     await page.getByLabel("Correo electrónico").fill(OWNER_EMAIL)
-    await page.getByLabel("Contraseña").fill(DEFAULT_PASSWORD)
+    await page.getByLabel("Contraseña", { exact: true }).fill(DEFAULT_PASSWORD)
     await page.getByRole("button", { name: "Iniciar sesión" }).click()
     await expect(
       page.getByText("Correo o contraseña no válidos.")

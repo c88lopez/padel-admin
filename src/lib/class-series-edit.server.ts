@@ -5,6 +5,7 @@ import { classSeries, coachClass, coachClassAttendee } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { assertSpaceBookable, findSpaceConflicts } from "@/lib/spaces.server"
 import { assertCoachTeaches } from "@/lib/coaches.server"
+import { assertCoachFree } from "@/lib/coach-availability.server"
 import { addDays, occurrences, sameRecurrence } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
 import { planReconcile } from "@/lib/classes"
@@ -138,7 +139,7 @@ export async function updateClassSeriesRecord(
     return { saved: true }
   }
   const activity = await assertSpaceBookable(clubId, fields.spaceId, "sessions")
-  await assertCoachTeaches(clubId, fields.coachId, activity.id)
+  await assertCoachTeaches(fields.coachId, activity)
   const clock = now ?? (await clubNow(clubId))
   const classes = await seriesClasses(series.id)
   const scoped = scopedClasses(
@@ -180,6 +181,12 @@ export async function updateClassSeriesRecord(
     await db.transaction(async (tx) => {
       await lockSeries(tx, series.id)
       await assertCapacityFits(tx, ids, fields.capacity)
+      await assertCoachFree(
+        tx,
+        fields.coachId,
+        scoped.map((c) => ({ ...fields, date: c.date })),
+        ids
+      )
       await tx.update(coachClass).set(values).where(inArray(coachClass.id, ids))
       await tx
         .update(classSeries)
@@ -223,6 +230,13 @@ export async function updateClassSeriesRecord(
       tx,
       plan.keep.map((k) => k.id),
       fields.capacity
+    )
+    // The classes in scope are the ones moving, so they don't count as busy.
+    await assertCoachFree(
+      tx,
+      fields.coachId,
+      [...seriesDateOf.keys()].map((date) => ({ ...fields, date })),
+      scoped.map((c) => c.id)
     )
     let targetId = series.id
     if (split) {

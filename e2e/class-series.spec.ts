@@ -6,6 +6,7 @@ import {
   selectFirstOption,
   selectOption,
   waitForHydration,
+  workerCoach,
   workerCourt,
   openRowMenu,
 } from "./helpers"
@@ -75,7 +76,7 @@ test("repeats a class, signs up to all, edits and deletes with scopes", async ({
   await page.goto("/coaches/classes")
   await waitForHydration(page)
   const drawer = await openDrawer(page, "Nueva clase")
-  await selectFirstOption(page, drawer, "Entrenador")
+  await selectOption(page, drawer, "Entrenador", workerCoach())
   await selectOption(page, drawer, "Pista", court)
   await pickCalendarDay(page, drawer, dateKey)
   await drawer.getByLabel("Hora de inicio").fill("15:00")

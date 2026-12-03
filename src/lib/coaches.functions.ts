@@ -1,28 +1,34 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, eq } from "drizzle-orm"
 import { z } from "zod"
-import { db } from "@/db"
-import { coach } from "@/db/schema"
 import { currentClubId, requireClubId } from "@/lib/auth.server"
 import {
+  coachClassesByClub,
   createCoachRecord,
+  deleteCoachRecord,
   listCoachRecords,
   updateCoachRecord,
 } from "@/lib/coaches.server"
 import { birthDateInput } from "@/lib/birth-date"
+import { hasPhoneDigits } from "@/lib/person-keys"
 
 const coachInput = z.object({
   name: z.string().min(1),
-  phone: z.string().min(1),
+  phone: z.string().min(1).refine(hasPhoneDigits),
   birthDate: birthDateInput,
   // See CoachInput (coaches.server.ts).
-  activityIds: z.array(z.string().min(1)).max(20).optional(),
+  templateKeys: z.array(z.string().min(1)).max(20).optional(),
 })
+
+const coachId = z.object({ id: z.string().min(1) })
 
 export type { CoachRecord } from "@/lib/coaches.server"
 
-export const listCoaches = createServerFn({ method: "GET" }).handler(async () =>
-  listCoachRecords(await currentClubId())
+// Coaches are the organization's; the club only scopes who may read them.
+export const listCoaches = createServerFn({ method: "GET" }).handler(
+  async () => {
+    await currentClubId()
+    return listCoachRecords()
+  }
 )
 
 export const createCoach = createServerFn({ method: "POST" })
@@ -32,19 +38,23 @@ export const createCoach = createServerFn({ method: "POST" })
   )
 
 export const updateCoach = createServerFn({ method: "POST" })
-  .validator((data: unknown) =>
-    coachInput.extend({ id: z.string().min(1) }).parse(data)
-  )
+  .validator((data: unknown) => coachInput.extend(coachId.shape).parse(data))
   .handler(async ({ data }) =>
     updateCoachRecord(await requireClubId("coaches:manage"), data)
   )
 
-export const deleteCoach = createServerFn({ method: "POST" })
-  .validator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
+// The classes, per club, that deleting the coach leaves without one.
+export const coachDeleteImpact = createServerFn({ method: "GET" })
+  .validator((data: unknown) => coachId.parse(data))
   .handler(async ({ data }) => {
-    const clubId = await requireClubId("coaches:manage")
-    await db
-      .delete(coach)
-      .where(and(eq(coach.id, data.id), eq(coach.clubId, clubId)))
+    await requireClubId("coaches:manage")
+    return coachClassesByClub(data.id)
+  })
+
+export const deleteCoach = createServerFn({ method: "POST" })
+  .validator((data: unknown) => coachId.parse(data))
+  .handler(async ({ data }) => {
+    await requireClubId("coaches:manage")
+    await deleteCoachRecord(data.id)
     return { id: data.id }
   })
