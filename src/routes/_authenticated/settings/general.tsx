@@ -15,6 +15,11 @@ import type { TimeFormat, WeekStart } from "@/lib/app-settings"
 import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 import { getClubContext, renameActiveClub } from "@/lib/clubs.functions"
 import { errorMessage } from "@/lib/errors"
+import { DEFAULT_UI_SETTINGS } from "@/lib/ui-settings"
+import {
+  ClubAccentSection,
+  useClubAccent,
+} from "@/components/club-accent-section"
 
 export const Route = createFileRoute("/_authenticated/settings/general")({
   beforeLoad: ({ context }) =>
@@ -52,6 +57,7 @@ function GeneralSettingsPage() {
   } = useAppSettingsSection("general")
   const timeFormats = useMemo(() => buildTimeFormats(), [])
   const weekStarts = useMemo(() => buildWeekStarts(), [])
+  const { accent, change: changeAccent } = useClubAccent()
 
   // The club name lives on the club row (the sidebar shows it), apart from the
   // rest of the profile in club_settings.
@@ -77,6 +83,9 @@ function GeneralSettingsPage() {
 
   function reset() {
     replace(DEFAULT_APP_SETTINGS.general)
+    if (accent !== DEFAULT_UI_SETTINGS.accent) {
+      void changeAccent(DEFAULT_UI_SETTINGS.accent)
+    }
     toast.success(
       "Configuración general restablecida a los valores predeterminados"
     )
@@ -88,7 +97,7 @@ function GeneralSettingsPage() {
         <div>
           <h2 className="text-lg font-medium">General</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            El perfil de tu club y las preferencias regionales.
+            El perfil de tu club, su color y las preferencias regionales.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={reset}>
@@ -145,6 +154,11 @@ function GeneralSettingsPage() {
             </div>
           </div>
         </SettingsSection>
+
+        <ClubAccentSection
+          accent={accent}
+          onChange={(next) => void changeAccent(next)}
+        />
 
         <SettingsSection
           title="Regional"

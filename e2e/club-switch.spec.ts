@@ -74,7 +74,7 @@ test("switching clubs rescopes tenant data", async ({ page }) => {
 test("changing a club's accent updates its sidebar brand color", async ({
   page,
 }) => {
-  await page.goto("/settings/ui")
+  await page.goto("/settings/general")
   await waitForHydration(page)
 
   // The active club's brand avatar in the sidebar is drawn in the club's

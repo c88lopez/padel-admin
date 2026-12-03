@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
-import {
-  IconCheck,
-  IconDeviceDesktop,
-  IconMoon,
-  IconSun,
-} from "@tabler/icons-react"
+import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react"
 import type { Icon } from "@tabler/icons-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -14,20 +9,15 @@ import {
   SettingsSectionList,
 } from "@/components/settings-section"
 import { cn } from "@/lib/utils"
-import { useCan } from "@/hooks/use-permissions"
 import { useUiSettings } from "@/hooks/use-ui-settings"
 import { errorMessage } from "@/lib/errors"
 import {
-  ACCENT_COLORS,
   applyUiSettings,
   DEFAULT_UI_SETTINGS,
   FONT_SIZES,
 } from "@/lib/ui-settings"
 import type { ThemeMode, UiSettings } from "@/lib/ui-settings"
-import {
-  updateClubAccent,
-  updateUiPreferences,
-} from "@/lib/ui-settings.functions"
+import { updateUiPreferences } from "@/lib/ui-settings.functions"
 
 export const Route = createFileRoute("/_authenticated/settings/ui")({
   component: UiSettingsPage,
@@ -57,9 +47,6 @@ const fontSizeLabels: Record<string, string> = {
 function UiSettingsPage() {
   const router = useRouter()
   const saved = useUiSettings() ?? DEFAULT_UI_SETTINGS
-  // The accent is the club's branding, so only club managers change it; theme
-  // and font size are each user's own.
-  const canEditAccent = useCan("settings:manage")
   // Shown and applied at once; the layout's data catches up after the save.
   const [settings, setSettings] = useState<UiSettings>(saved)
   useEffect(() => setSettings(saved), [saved])
@@ -86,19 +73,11 @@ function UiSettingsPage() {
     )
   }
 
-  function updateAccent(accent: string) {
-    void save({ ...settings, accent }, updateClubAccent({ data: { accent } }))
-  }
-
   function resetDefaults() {
     const { theme, fontSize } = DEFAULT_UI_SETTINGS
-    const accent = canEditAccent ? DEFAULT_UI_SETTINGS.accent : settings.accent
     void save(
-      { theme, fontSize, accent },
-      Promise.all([
-        updateUiPreferences({ data: { theme, fontSize } }),
-        canEditAccent && updateClubAccent({ data: { accent } }),
-      ])
+      { ...settings, theme, fontSize },
+      updateUiPreferences({ data: { theme, fontSize } })
     )
     toast.success("Apariencia restablecida a los valores predeterminados")
   }
@@ -109,7 +88,8 @@ function UiSettingsPage() {
         <div>
           <h2 className="text-lg font-medium">Interfaz</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Personaliza el tema, el color de acento y el tamaño del texto.
+            Tu tema y tamaño de texto, solo para ti. El color lo elige cada club
+            en General.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={resetDefaults}>
@@ -139,41 +119,6 @@ function UiSettingsPage() {
                 >
                   <opt.icon className="size-5" />
                   {opt.label}
-                </button>
-              )
-            })}
-          </div>
-        </SettingsSection>
-
-        <SettingsSection
-          title="Color de acento"
-          description={
-            canEditAccent
-              ? "El color del club, para todos sus usuarios: se usa en botones principales, resaltados y estados activos."
-              : "El color del club, para todos sus usuarios. Solo los administradores del club pueden cambiarlo."
-          }
-        >
-          <div className="flex flex-wrap gap-3">
-            {ACCENT_COLORS.map((color) => {
-              const active = settings.accent === color.key
-              return (
-                <button
-                  key={color.key}
-                  type="button"
-                  title={color.label}
-                  aria-label={color.label}
-                  disabled={!canEditAccent}
-                  onClick={() => updateAccent(color.key)}
-                  className={cn(
-                    "flex size-10 items-center justify-center rounded-full transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:hover:scale-100",
-                    active &&
-                      "ring-2 ring-ring ring-offset-2 ring-offset-background"
-                  )}
-                  style={{ backgroundColor: color.swatch }}
-                >
-                  {active && (
-                    <IconCheck className="size-5 text-white" stroke={3} />
-                  )}
                 </button>
               )
             })}
