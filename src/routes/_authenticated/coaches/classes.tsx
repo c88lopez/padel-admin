@@ -226,6 +226,7 @@ function SeriesActions({
   const router = useRouter()
   const canManage = useCan("coaches:manage")
   const [editOpen, setEditOpen] = useState(false)
+  const [attendeesOpen, setAttendeesOpen] = useState(false)
 
   async function handleDelete() {
     try {
@@ -251,7 +252,19 @@ function SeriesActions({
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
+      <ClassAttendeesDrawer
+        classId={next.id}
+        capacity={next.capacity}
+        inSeries
+        wholeSeriesFrom={next.date}
+        open={attendeesOpen}
+        onOpenChange={setAttendeesOpen}
+        onChanged={() => router.invalidate()}
+      />
       <RowActions
+        extraItems={[
+          { label: "Inscriptos", onClick: () => setAttendeesOpen(true) },
+        ]}
         onEdit={() => setEditOpen(true)}
         deleteLabel="Eliminar serie"
         deleteDescription="Se eliminan todas sus clases que aún no terminaron, con sus inscriptos. Las que ya terminaron se conservan."

@@ -37,6 +37,9 @@ interface Props {
   capacity: number | null
   // A series' class can sign customers up to its following classes too.
   inSeries?: boolean
+  // Opened from a series' row: adding and removing always apply to this
+  // class (the series' next, on this date) and every later one.
+  wholeSeriesFrom?: string
   open: boolean
   onOpenChange: (open: boolean) => void
   // On close, when anyone was added or removed, so the list's counts
@@ -50,6 +53,7 @@ export function ClassAttendeesDrawer({
   classId,
   capacity,
   inSeries = false,
+  wholeSeriesFrom,
   open,
   onOpenChange,
   onChanged,
@@ -65,7 +69,8 @@ export function ClassAttendeesDrawer({
   const [removing, setRemoving] = useState<string | null>(null)
   const adding = useSubmitLifecycle()
   const busy = removing !== null || adding.isBusy
-  const [following, setFollowing] = useState(false)
+  const [followingChecked, setFollowing] = useState(false)
+  const following = wholeSeriesFrom !== undefined || followingChecked
   const changed = useRef(false)
 
   function handleOpenChange(next: boolean) {
@@ -92,7 +97,12 @@ export function ClassAttendeesDrawer({
     )
   }, [open, load, adding.reset])
 
-  const full = capacity !== null && attendees.length >= capacity
+  // For the whole series a full class is skipped, and later ones may have
+  // room, so the picker stays.
+  const full =
+    wholeSeriesFrom === undefined &&
+    capacity !== null &&
+    attendees.length >= capacity
   const choices = (customers ?? []).filter(
     (p) => !attendees.some((a) => a.customerId === p.id)
   )
@@ -170,8 +180,13 @@ export function ClassAttendeesDrawer({
     <Drawer direction="right" open={open} onOpenChange={handleOpenChange}>
       <DrawerContent>
         <DrawerHeader>
-          <DrawerTitle>Inscriptos</DrawerTitle>
+          <DrawerTitle>
+            {wholeSeriesFrom ? "Inscriptos de la serie" : "Inscriptos"}
+          </DrawerTitle>
           <DrawerDescription>
+            {wholeSeriesFrom
+              ? `Se inscriben o se quitan en todas las clases desde el ${fullDateLabel(wholeSeriesFrom)}. Esa clase: `
+              : ""}
             {capacity === null
               ? `${attendees.length} inscriptos, sin límite`
               : `${attendees.length} de ${capacity} plazas ocupadas`}
@@ -241,11 +256,11 @@ export function ClassAttendeesDrawer({
           )}
 
           {/* Applies to adding and removing alike. */}
-          {inSeries && (
+          {inSeries && wholeSeriesFrom === undefined && (
             <div className="flex items-center gap-2">
               <Checkbox
                 id="attendees-following"
-                checked={following}
+                checked={followingChecked}
                 disabled={busy}
                 onCheckedChange={(checked) => setFollowing(checked === true)}
               />
