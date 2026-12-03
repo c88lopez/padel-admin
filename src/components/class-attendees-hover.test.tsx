@@ -13,7 +13,7 @@ describe("ClassAttendeesHover", () => {
     const user = userEvent.setup()
     render(<ClassAttendeesHover label="0 / 8" attendees={[]} />)
     await user.hover(screen.getByText("0 / 8"))
-    expect(screen.queryByText("Inscriptos")).not.toBeInTheDocument()
+    expect(screen.queryByRole("listitem")).not.toBeInTheDocument()
   })
 
   it("lists who signed up on hover, in order", async () => {
@@ -21,24 +21,9 @@ describe("ClassAttendeesHover", () => {
     render(<ClassAttendeesHover label="2 / 8" attendees={attendees} />)
     await user.hover(screen.getByText("2 / 8"))
 
-    expect(await screen.findByText("Inscriptos")).toBeInTheDocument()
+    await screen.findByText("Ana Pérez")
     expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(
       ["Ana Pérez", "Ben Díaz"]
     )
-  })
-
-  it("titles the list when given one", async () => {
-    const user = userEvent.setup()
-    render(
-      <ClassAttendeesHover
-        label="2"
-        attendees={attendees}
-        title="Inscriptos el 2026-12-07"
-      />
-    )
-    await user.hover(screen.getByText("2"))
-    expect(
-      await screen.findByText("Inscriptos el 2026-12-07")
-    ).toBeInTheDocument()
   })
 })

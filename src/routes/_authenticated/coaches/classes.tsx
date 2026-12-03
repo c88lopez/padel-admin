@@ -344,16 +344,12 @@ function buildColumns(
           ? String(c.attendeeCount)
           : `${c.attendeeCount} / ${c.capacity}`,
       // Who signed up, on hover. A series row's count is its next class's.
-      cell: ({ row, getValue }) => {
-        const { group, attendees, date } = row.original
-        return (
-          <ClassAttendeesHover
-            label={getValue<string>()}
-            attendees={attendees}
-            title={group ? `Inscriptos el ${date}` : undefined}
-          />
-        )
-      },
+      cell: ({ row, getValue }) => (
+        <ClassAttendeesHover
+          label={getValue<string>()}
+          attendees={row.original.attendees}
+        />
+      ),
     },
     {
       id: "status",
