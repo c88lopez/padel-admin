@@ -47,6 +47,8 @@ import { spaceNoun, spaceNumberLabel } from "@/lib/activities/spaces"
 import { classStatus, formatDuration } from "@/lib/classes"
 import type { ClassStatus } from "@/lib/classes"
 import { describeRule } from "@/lib/recurrence"
+import type { RecurrenceRule } from "@/lib/recurrence"
+import { groupBySeries } from "@/lib/series-groups"
 import { useCan } from "@/hooks/use-permissions"
 
 // `?activity=<id>` preselects the activity filter (the sidebar's activity
@@ -75,6 +77,61 @@ const statusVariant: Record<ClassStatus, "default" | "secondary" | "outline"> =
     Ongoing: "default",
     Completed: "outline",
   }
+
+// A table row: a class, or a series shown once (its next class's fields, or
+// its last one's once it's over) with its classes as nested rows.
+type ClassRow = ClassRecord & {
+  group?: { next: ClassRecord | null; remaining: number }
+  subRows?: ClassRow[]
+}
+
+function isCompleted(c: ClassRecord): boolean {
+  return classStatus(c.date, c.startTime, c.durationMinutes) === "Completed"
+}
+
+function toRows(classes: ClassRecord[], hideCompleted: boolean): ClassRow[] {
+  return groupBySeries(classes, isCompleted).flatMap((group): ClassRow[] => {
+    if (group.kind === "single") {
+      return hideCompleted && isCompleted(group.item) ? [] : [group.item]
+    }
+    if (hideCompleted && !group.next) return []
+    return [
+      {
+        ...(group.next ?? group.last),
+        id: `series:${group.seriesId}`,
+        group: { next: group.next, remaining: group.remaining },
+        subRows: hideCompleted
+          ? group.items.filter((c) => !isCompleted(c))
+          : group.items,
+      },
+    ]
+  })
+}
+
+function SeriesIcon({ rule }: { rule: RecurrenceRule }) {
+  const skipped = rule.exdates.length
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <IconRepeat
+          className="size-4 shrink-0 text-muted-foreground"
+          aria-label="Clase recurrente"
+          role="img"
+        />
+      </TooltipTrigger>
+      <TooltipContent>
+        <p>{describeRule(rule)}</p>
+        {skipped > 0 && (
+          <p>
+            {skipped === 1
+              ? `${skipped} fecha omitida`
+              : `${skipped} fechas omitidas`}
+          </p>
+        )}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
 
 // What the class drawers need to offer choices.
 interface ClassOptions {
@@ -156,11 +213,58 @@ function ClassActions({
   )
 }
 
+// A series row's menu: edits and deletes apply to the whole series, through
+// its next class.
+function SeriesActions({
+  next,
+  options,
+}: {
+  next: ClassRecord
+  options: ClassOptions
+}) {
+  const router = useRouter()
+  const canManage = useCan("coaches:manage")
+  const [editOpen, setEditOpen] = useState(false)
+
+  async function handleDelete() {
+    try {
+      await deleteClass({ data: { id: next.id, scope: "all" } })
+      await router.invalidate()
+      toast.success("Serie eliminada")
+    } catch {
+      toast.error("No se pudo eliminar la serie", {
+        description: "Inténtalo de nuevo.",
+      })
+    }
+  }
+
+  if (!canManage) return null
+
+  return (
+    <>
+      <NewClassDrawer
+        {...options}
+        coachClass={next}
+        seriesScope="all"
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        onSaved={() => router.invalidate()}
+      />
+      <RowActions
+        onEdit={() => setEditOpen(true)}
+        deleteLabel="Eliminar serie"
+        deleteDescription="Se eliminan todas sus clases que aún no terminaron, con sus inscriptos. Las que ya terminaron se conservan."
+        onDelete={() => void handleDelete()}
+      />
+    </>
+  )
+}
+
 function buildColumns(
   canManage: boolean,
   options: ClassOptions,
   showActivity: boolean
-): ColumnDef<ClassRecord>[] {
+): ColumnDef<ClassRow>[] {
   const activityName = new Map(
     options.activities.map((a) => [a.id, activityDisplayName(a)])
   )
@@ -170,7 +274,7 @@ function buildColumns(
     Completed: "Completada",
   }
 
-  const columns: ColumnDef<ClassRecord>[] = [
+  const columns: ColumnDef<ClassRow>[] = [
     {
       accessorKey: "coachName",
       header: "Entrenador",
@@ -180,7 +284,7 @@ function buildColumns(
           {
             id: "activity",
             header: "Actividad",
-            accessorFn: (c: ClassRecord) => activityName.get(c.activityId),
+            accessorFn: (c: ClassRow) => activityName.get(c.activityId),
           },
         ]
       : []),
@@ -197,32 +301,27 @@ function buildColumns(
       accessorKey: "date",
       header: "Fecha",
       cell: ({ row }) => {
-        const { date, series } = row.original
-        if (!series) return date
-        const skipped = series.rule.exdates.length
+        const { date, series, group } = row.original
+        // Nested under its series row, which already says it repeats.
+        if (!series || row.depth > 0) return date
+        if (!group) {
+          return (
+            <span className="inline-flex items-center gap-1.5">
+              {date}
+              <SeriesIcon rule={series.rule} />
+            </span>
+          )
+        }
         return (
-          <span className="inline-flex items-center gap-1.5">
-            {date}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <IconRepeat
-                  className="size-4 text-muted-foreground"
-                  aria-label="Clase recurrente"
-                  role="img"
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>{describeRule(series.rule)}</p>
-                {skipped > 0 && (
-                  <p>
-                    {skipped === 1
-                      ? `${skipped} fecha omitida`
-                      : `${skipped} fechas omitidas`}
-                  </p>
-                )}
-              </TooltipContent>
-            </Tooltip>
-          </span>
+          <div className="flex flex-col">
+            <span className="inline-flex items-center gap-1.5">
+              <SeriesIcon rule={series.rule} />
+              {describeRule(series.rule)}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {group.next ? `Próxima: ${date}` : `Última: ${date}`}
+            </span>
+          </div>
         )
       },
     },
@@ -250,6 +349,21 @@ function buildColumns(
       meta: { className: "text-center" },
       cell: ({ row }) => {
         const c = row.original
+        if (c.group) {
+          const { remaining } = c.group
+          return (
+            <div className="flex flex-col items-center gap-0.5">
+              <Badge variant={remaining > 0 ? "secondary" : "outline"}>
+                {remaining > 0 ? "Activa" : "Finalizada"}
+              </Badge>
+              {remaining > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {remaining === 1 ? "1 restante" : `${remaining} restantes`}
+                </span>
+              )}
+            </div>
+          )
+        }
         const status = classStatus(c.date, c.startTime, c.durationMinutes)
         return (
           <div className="flex justify-center">
@@ -265,9 +379,17 @@ function buildColumns(
       id: "actions",
       enableSorting: false,
       meta: { className: "text-right" },
-      cell: ({ row }) => (
-        <ClassActions coachClass={row.original} options={options} />
-      ),
+      cell: ({ row }) => {
+        const { group } = row.original
+        if (!group) {
+          return <ClassActions coachClass={row.original} options={options} />
+        }
+        // A finished series has nothing left to edit; its classes still
+        // have their own menus.
+        return (
+          group.next && <SeriesActions next={group.next} options={options} />
+        )
+      },
     })
   }
 
@@ -308,15 +430,13 @@ function ClassesPage() {
   const filtered = classes.filter(
     (c) => activityFilter === "all" || c.activityId === activityFilter
   )
-  // Series fill the list with classes, so finished ones can be hidden.
   const [hideCompleted, setHideCompleted] = useState(false)
-  const visible = filtered.filter(
-    (c) =>
-      !(
-        hideCompleted &&
-        classStatus(c.date, c.startTime, c.durationMinutes) === "Completed"
-      )
-  )
+  // A series shows once, with its classes nested; or every class on its own
+  // row, for scanning dates.
+  const [allDates, setAllDates] = useState(false)
+  const rows: ClassRow[] = allDates
+    ? filtered.filter((c) => !(hideCompleted && isCompleted(c)))
+    : toRows(filtered, hideCompleted)
 
   const todayISO = format(new Date(), "yyyy-MM-dd")
   const todayClasses: TimelineItem[] = filtered
@@ -388,7 +508,8 @@ function ClassesPage() {
         <h2 className="text-lg font-medium">Todas las clases</h2>
         <DataTable
           columns={columns}
-          data={visible}
+          data={rows}
+          getSubRows={(c) => c.subRows}
           searchPlaceholder="Buscar clases..."
           exportFileName="classes"
           onRowHover={(c) => setHoveredId(c ? c.id : null)}
@@ -403,6 +524,16 @@ function ClassesPage() {
                 />
                 <Label htmlFor="hide-completed" className="font-normal">
                   Ocultar completadas
+                </Label>
+              </div>
+              <div className="flex items-center gap-2 pr-2">
+                <Switch
+                  id="all-dates"
+                  checked={allDates}
+                  onCheckedChange={setAllDates}
+                />
+                <Label htmlFor="all-dates" className="font-normal">
+                  Ver todas las fechas
                 </Label>
               </div>
               {showActivity && (

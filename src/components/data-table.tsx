@@ -2,13 +2,20 @@ import { useState } from "react"
 import {
   flexRender,
   getCoreRowModel,
+  getExpandedRowModel,
   getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table"
-import type { ColumnDef, SortingState } from "@tanstack/react-table"
+import type {
+  ColumnDef,
+  ExpandedState,
+  Row,
+  SortingState,
+} from "@tanstack/react-table"
 import {
+  IconChevronRight,
   IconChevronUp,
   IconChevronDown,
   IconDownload,
@@ -52,6 +59,12 @@ interface DataTableProps<TData, TValue> {
   enableExport?: boolean
   /** Base name (without extension) for exported files. */
   exportFileName?: string
+  /**
+   * Nested rows (e.g. a series' classes), shown when their row is expanded.
+   * Search, sorting and paging apply to the top-level rows; export lists the
+   * nested rows in place of their parent.
+   */
+  getSubRows?: (row: TData) => TData[] | undefined
 }
 
 // Rows keyed by their record's id when they have one, so a row (and a
@@ -76,21 +89,30 @@ export function DataTable<TData, TValue>({
   isRowHighlighted,
   enableExport = true,
   exportFileName = "export",
+  getSubRows,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([])
   const [globalFilter, setGlobalFilter] = useState("")
+  const [expanded, setExpanded] = useState<ExpandedState>({})
 
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, globalFilter },
+    state: { sorting, globalFilter, expanded },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
+    onExpandedChange: setExpanded,
     getRowId: rowId,
+    getSubRows,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
+    getExpandedRowModel: getExpandedRowModel(),
+    // A parent's rows stay with it on its page, and all of them show when it
+    // matches the search.
+    paginateExpandedRows: false,
+    maxLeafRowFilterDepth: 0,
     initialState: { pagination: { pageSize } },
   })
 
@@ -104,9 +126,12 @@ export function DataTable<TData, TValue>({
       const header = accessorCols.find((c) => c.id === id)?.columnDef.header
       return typeof header === "string" ? header : id
     }
+    const leaves = (row: Row<TData>) =>
+      row.subRows.length ? row.getLeafRows() : [row]
     const records: ExportRecord[] = table
       .getFilteredRowModel()
-      .rows.map((row) =>
+      .rows.flatMap(leaves)
+      .map((row) =>
         Object.fromEntries(
           accessorCols.map((col) => [labelFor(col.id), row.getValue(col.id)])
         )
@@ -207,18 +232,24 @@ export function DataTable<TData, TValue>({
                   onMouseLeave={() => onRowHover?.(null)}
                   className={cn(
                     onRowHover && "cursor-default",
+                    row.depth > 0 && "bg-muted/30",
                     "data-[highlighted=true]:bg-muted"
                   )}
                 >
-                  {row.getVisibleCells().map((cell) => {
+                  {row.getVisibleCells().map((cell, index) => {
                     const metaClass = cell.column.columnDef.meta?.className
                     const isRight = metaClass?.includes("text-right")
+                    const content = flexRender(
+                      cell.column.columnDef.cell,
+                      cell.getContext()
+                    )
                     return (
                       <TableCell key={cell.id} className={metaClass}>
                         <div className={cn(isRight && "flex justify-end")}>
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext()
+                          {getSubRows && index === 0 ? (
+                            <ExpandableCell row={row}>{content}</ExpandableCell>
+                          ) : (
+                            content
                           )}
                         </div>
                       </TableCell>
@@ -263,6 +294,43 @@ export function DataTable<TData, TValue>({
           </Button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// The first cell of a table with nested rows: the expand toggle on a parent,
+// an indent on a nested row, and a blank of the toggle's width otherwise so
+// the column stays aligned.
+function ExpandableCell<TData>({
+  row,
+  children,
+}: {
+  row: Row<TData>
+  children: React.ReactNode
+}) {
+  const expanded = row.getIsExpanded()
+  return (
+    <div className={cn("flex items-center gap-1", row.depth > 0 && "pl-7")}>
+      {row.getCanExpand() ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          aria-label={expanded ? "Ocultar fechas" : "Ver fechas"}
+          aria-expanded={expanded}
+          onClick={row.getToggleExpandedHandler()}
+        >
+          <IconChevronRight
+            className={cn(
+              "size-4 transition-transform",
+              expanded && "rotate-90"
+            )}
+          />
+        </Button>
+      ) : (
+        row.depth === 0 && <span className="size-6 shrink-0" />
+      )}
+      {children}
     </div>
   )
 }
