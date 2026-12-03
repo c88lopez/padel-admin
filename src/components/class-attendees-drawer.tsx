@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { IconTrash } from "@tabler/icons-react"
+import { IconLoader2, IconTrash } from "@tabler/icons-react"
+import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
@@ -27,6 +28,7 @@ import {
 } from "@/lib/classes.functions"
 import type { AttendeeRecord } from "@/lib/classes.functions"
 import { listCustomers } from "@/lib/customers.functions"
+import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import { errorMessage } from "@/lib/errors"
 import { fullDateLabel } from "@/lib/recurrence"
 
@@ -59,7 +61,10 @@ export function ClassAttendeesDrawer({
     { id: string; fullName: string }[] | null
   >(null)
   const [selected, setSelected] = useState("")
-  const [busy, setBusy] = useState(false)
+  // The customer id being removed, so its row shows a spinner.
+  const [removing, setRemoving] = useState<string | null>(null)
+  const adding = useSubmitLifecycle()
+  const busy = removing !== null || adding.isBusy
   const [following, setFollowing] = useState(false)
   const changed = useRef(false)
 
@@ -77,6 +82,7 @@ export function ClassAttendeesDrawer({
 
   useEffect(() => {
     if (!open) return
+    adding.reset()
     setSelected("")
     setFollowing(false)
     setCustomers(null)
@@ -84,68 +90,80 @@ export function ClassAttendeesDrawer({
     void listCustomers().then((rows) =>
       setCustomers(rows.map((p) => ({ id: p.id, fullName: p.fullName })))
     )
-  }, [open, load])
+  }, [open, load, adding.reset])
 
   const full = capacity !== null && attendees.length >= capacity
   const choices = (customers ?? []).filter(
     (p) => !attendees.some((a) => a.customerId === p.id)
   )
 
-  async function change<T>(
-    action: () => Promise<T>,
-    success: string | ((result: T) => void)
+  function announceAdded(
+    name: string,
+    { classes, full: fullDates }: { classes: number; full: string[] }
   ) {
-    setBusy(true)
-    try {
-      const result = await action()
-      if (typeof success === "string") toast.success(success)
-      else success(result)
-      changed.current = true
-      await load()
-    } catch (err) {
-      toast.error(errorMessage(err, "Algo salió mal"))
-      await load()
-    } finally {
-      setBusy(false)
+    if (!following) {
+      toast.success(`${name} inscripto`)
+      return
     }
+    const message =
+      classes === 1
+        ? `${name} inscripto en ${classes} clase`
+        : `${name} inscripto en ${classes} clases`
+    if (fullDates.length === 0) {
+      toast.success(message)
+      return
+    }
+    // Signed up to the rest; say which dates were full.
+    toast.warning(message, {
+      description: `Completas, sin inscribir: ${fullDates.map((d) => fullDateLabel(d)).join(", ")}`,
+    })
   }
 
   function add() {
     const name = choices.find((p) => p.id === selected)?.fullName ?? ""
-    void change(
-      () =>
-        addClassAttendee({
+    let result = { classes: 1, full: [] as string[] }
+    adding.run({
+      action: async () => {
+        result = await addClassAttendee({
           data: { classId, customerId: selected, following },
-        }),
-      following
-        ? ({ classes, full: fullDates }) => {
-            const message =
-              classes === 1
-                ? `${name} inscripto en ${classes} clase`
-                : `${name} inscripto en ${classes} clases`
-            if (fullDates.length === 0) {
-              toast.success(message)
-              return
-            }
-            // Signed up to the rest; say which dates were full.
-            toast.warning(message, {
-              description: `Completas, sin inscribir: ${fullDates.map((d) => fullDateLabel(d)).join(", ")}`,
-            })
-          }
-        : `${name} inscripto`
-    ).then(() => setSelected(""))
+        })
+        changed.current = true
+        await load()
+      },
+      onSuccess: () => {
+        announceAdded(name, result)
+        // Let the finished bar show before the button is ready again.
+        adding.schedule(() => {
+          adding.reset()
+          setSelected("")
+        }, 900)
+      },
+      onError: (err) => {
+        toast.error(errorMessage(err, "Algo salió mal"))
+        adding.reset()
+        void load()
+      },
+    })
   }
 
-  function remove(attendee: AttendeeRecord) {
-    void change(
-      () =>
-        removeClassAttendee({
-          data: { classId, customerId: attendee.customerId, following },
-        }),
-      following
-        ? `${attendee.fullName} quitado de esta clase y las siguientes`
-        : `Se quitó a ${attendee.fullName}`
-    )
+  async function remove(attendee: AttendeeRecord) {
+    setRemoving(attendee.customerId)
+    try {
+      await removeClassAttendee({
+        data: { classId, customerId: attendee.customerId, following },
+      })
+      toast.success(
+        following
+          ? `${attendee.fullName} quitado de esta clase y las siguientes`
+          : `Se quitó a ${attendee.fullName}`
+      )
+      changed.current = true
+    } catch (err) {
+      toast.error(errorMessage(err, "Algo salió mal"))
+    } finally {
+      await load()
+      setRemoving(null)
+    }
   }
 
   return (
@@ -178,10 +196,14 @@ export function ClassAttendeesDrawer({
                     size="icon"
                     className="size-8 text-muted-foreground hover:text-destructive"
                     disabled={busy}
-                    onClick={() => remove(a)}
+                    onClick={() => void remove(a)}
                     aria-label={`Quitar a ${a.fullName}`}
                   >
-                    <IconTrash className="size-4" />
+                    {removing === a.customerId ? (
+                      <IconLoader2 className="size-4 animate-spin" />
+                    ) : (
+                      <IconTrash className="size-4" />
+                    )}
                   </Button>
                 </li>
               ))}
@@ -206,9 +228,15 @@ export function ClassAttendeesDrawer({
                   ))}
                 </SelectContent>
               </Select>
-              <Button disabled={!selected || busy} onClick={add}>
-                Agregar
-              </Button>
+              <DrawerSubmitButton
+                status={adding.status}
+                progress={adding.progress}
+                label="Agregar"
+                savingLabel="Agregando…"
+                successLabel="Agregado"
+                onClick={add}
+                disabled={!selected || removing !== null}
+              />
             </div>
           )}
 
@@ -218,6 +246,7 @@ export function ClassAttendeesDrawer({
               <Checkbox
                 id="attendees-following"
                 checked={following}
+                disabled={busy}
                 onCheckedChange={(checked) => setFollowing(checked === true)}
               />
               <Label htmlFor="attendees-following" className="font-normal">

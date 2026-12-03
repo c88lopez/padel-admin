@@ -88,6 +88,33 @@ describe("ClassAttendeesDrawer", () => {
     })
   })
 
+  it("shows progress on the add button while signing up", async () => {
+    let finish: (value: { classes: number; full: string[] }) => void = () => {}
+    vi.mocked(addClassAttendee).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const user = userEvent.setup()
+    renderDrawer(true)
+    await user.click(await screen.findByRole("combobox"))
+    await user.click(await screen.findByRole("option", { name: "Ana" }))
+    await user.click(screen.getByRole("button", { name: "Agregar" }))
+
+    expect(
+      await screen.findByRole("button", { name: "Agregando…" })
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Quitar a Ben" })).toBeDisabled()
+
+    finish({ classes: 1, full: [] })
+    expect(
+      await screen.findByRole("button", { name: "Agregado" })
+    ).toBeDisabled()
+    expect(
+      await screen.findByRole("button", { name: "Agregar" }, { timeout: 2000 })
+    ).toBeInTheDocument()
+  })
+
   it("removes from the following classes too", async () => {
     const user = userEvent.setup()
     renderDrawer(true)
