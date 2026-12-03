@@ -15,8 +15,8 @@ import { createClassRecord, updateClassRecord } from "@/lib/classes.server"
 import {
   createClassSeriesRecord,
   fillSeriesAhead,
-  seriesRule,
 } from "@/lib/class-series.server"
+import { seriesRule } from "@/lib/series"
 import {
   deleteClassRecord,
   updateClassSeriesRecord,

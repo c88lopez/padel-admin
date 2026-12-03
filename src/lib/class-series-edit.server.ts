@@ -8,7 +8,6 @@ import { assertCoachTeaches } from "@/lib/coaches.server"
 import { assertCoachFree } from "@/lib/coach-availability.server"
 import { addDays, occurrences, sameRecurrence } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
-import { planReconcile } from "@/lib/classes"
 import { calendarDaysBetween } from "@/lib/tz"
 import {
   classWithSeries,
@@ -16,17 +15,16 @@ import {
   updateClassRecord,
 } from "@/lib/classes.server"
 import type { ClubNow } from "@/lib/classes.server"
+import { endSeries, lockSeries, seriesClasses } from "@/lib/class-series.server"
 import {
   assertSeriesSize,
-  endSeries,
-  lockSeries,
-  scopedClasses,
-  seriesClasses,
+  planReconcile,
+  ruleColumns,
+  scopedOccurrences,
   seriesConflictsError,
   seriesHorizon,
-  ruleColumns,
   seriesRule,
-} from "@/lib/class-series.server"
+} from "@/lib/series"
 
 // Deleting and editing classes with a series scope ("this", "following",
 // "all"), as Google Calendar does.
@@ -64,9 +62,9 @@ export async function deleteClassRecord(
     return
   }
   const classes = await seriesClasses(series.id)
-  const target = scopedClasses(
+  const target = scopedOccurrences(
     classes,
-    { ...cls, seriesDate: cls.seriesDate, attendeeCount: 0 },
+    { ...cls, seriesDate: cls.seriesDate },
     scope,
     now ?? (await clubNow(clubId))
   )
@@ -142,9 +140,9 @@ export async function updateClassSeriesRecord(
   await assertCoachTeaches(fields.coachId, activity)
   const clock = now ?? (await clubNow(clubId))
   const classes = await seriesClasses(series.id)
-  const scoped = scopedClasses(
+  const scoped = scopedOccurrences(
     classes,
-    { ...cls, seriesDate: cls.seriesDate, attendeeCount: 0 },
+    { ...cls, seriesDate: cls.seriesDate },
     data.scope,
     clock
   )
@@ -175,7 +173,10 @@ export async function updateClassSeriesRecord(
     )
     if (conflicts.length > 0) {
       const byDate = new Map(scoped.map((c) => [c.date, c.seriesDate]))
-      throw seriesConflictsError(conflicts.map((d) => byDate.get(d) ?? d))
+      throw seriesConflictsError(
+        "class",
+        conflicts.map((d) => byDate.get(d) ?? d)
+      )
     }
     const ids = scoped.map((c) => c.id)
     await db.transaction(async (tx) => {
@@ -198,7 +199,7 @@ export async function updateClassSeriesRecord(
 
   const horizon = seriesHorizon(clock.date)
   const newDates = occurrences(rule, start, horizon)
-  assertSeriesSize(newDates)
+  assertSeriesSize("class", newDates)
   const plan = planReconcile(scoped, newDates, shift)
   if (plan.remove.length > 0 && !data.confirmed) {
     return {
@@ -219,7 +220,10 @@ export async function updateClassSeriesRecord(
     { seriesId: series.id }
   )
   if (conflicts.length > 0) {
-    throw seriesConflictsError(conflicts.map((d) => seriesDateOf.get(d) ?? d))
+    throw seriesConflictsError(
+      "class",
+      conflicts.map((d) => seriesDateOf.get(d) ?? d)
+    )
   }
   // Split unless the scope starts at the series' first class.
   const split = classes.some((c) => c.seriesDate < from)
