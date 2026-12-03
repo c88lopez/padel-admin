@@ -82,8 +82,7 @@ const statusVariant: Record<ClassStatus, "default" | "secondary" | "outline"> =
 // A table row: a class, or a series shown once (its next class's fields, or
 // its last one's once it's over) with its classes as nested rows.
 type ClassRow = ClassRecord & {
-  // `classId` is the class whose fields the row shows.
-  group?: { next: ClassRecord | null; remaining: number; classId: string }
+  group?: { next: ClassRecord | null; remaining: number }
   subRows?: ClassRow[]
 }
 
@@ -97,16 +96,11 @@ function toRows(classes: ClassRecord[], hideCompleted: boolean): ClassRow[] {
       return hideCompleted && isCompleted(group.item) ? [] : [group.item]
     }
     if (hideCompleted && !group.next) return []
-    const shown = group.next ?? group.last
     return [
       {
-        ...shown,
+        ...(group.next ?? group.last),
         id: `series:${group.seriesId}`,
-        group: {
-          next: group.next,
-          remaining: group.remaining,
-          classId: shown.id,
-        },
+        group: { next: group.next, remaining: group.remaining },
         subRows: hideCompleted
           ? group.items.filter((c) => !isCompleted(c))
           : group.items,
@@ -351,12 +345,11 @@ function buildColumns(
           : `${c.attendeeCount} / ${c.capacity}`,
       // Who signed up, on hover. A series row's count is its next class's.
       cell: ({ row, getValue }) => {
-        const { group, id, attendeeCount, date } = row.original
+        const { group, attendees, date } = row.original
         return (
           <ClassAttendeesHover
-            classId={group?.classId ?? id}
             label={getValue<string>()}
-            count={attendeeCount}
+            attendees={attendees}
             title={group ? `Inscriptos el ${date}` : undefined}
           />
         )
