@@ -7,6 +7,9 @@ interface DrawerSubmitButtonProps {
   label: string
   savingLabel?: string
   successLabel?: string
+  // Without one it submits its form; with one it's a plain button.
+  onClick?: () => void
+  disabled?: boolean
 }
 
 export function DrawerSubmitButton({
@@ -15,10 +18,17 @@ export function DrawerSubmitButton({
   label,
   savingLabel,
   successLabel,
+  onClick,
+  disabled = false,
 }: DrawerSubmitButtonProps) {
   const busy = status === "submitting" || status === "success"
   return (
-    <Button type="submit" disabled={busy} className="relative overflow-hidden">
+    <Button
+      type={onClick ? "button" : "submit"}
+      onClick={onClick}
+      disabled={busy || disabled}
+      className="relative overflow-hidden"
+    >
       {busy && (
         <span
           aria-hidden
