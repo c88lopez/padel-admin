@@ -111,6 +111,23 @@ test("repeats a class, signs up to all, edits and deletes with scopes", async ({
     ).toHaveCount(1)
   }
 
+  // Sign a customer up to all four, from the series' row (expanded, so its
+  // first class matches too: the series row comes first).
+  const attendees = page.getByRole("dialog", {
+    name: "Inscriptos de la serie",
+  })
+  await openFromRow(page, seriesRow.first(), "Inscriptos", attendees)
+  await selectFirstOption(page, attendees, "Elige un cliente")
+  await attendees.getByRole("button", { name: "Agregar", exact: true }).click()
+  const signedUp = page.getByText(/inscripto en 4 clases$/)
+  await expect(signedUp).toBeVisible()
+  const customer = (await signedUp.textContent())?.replace(
+    / inscripto en 4 clases$/,
+    ""
+  )
+  await attendees.getByRole("button", { name: "Cerrar" }).click()
+  await expect(attendees).toBeHidden()
+
   // The rest works on each class's own row.
   await page.getByLabel("Ver todas las fechas").click()
   for (const date of dates) {
@@ -121,29 +138,6 @@ test("repeats a class, signs up to all, edits and deletes with scopes", async ({
     ).toBeVisible()
   }
 
-  // Sign a customer up to all four.
-  const attendees = page.getByRole("dialog", { name: "Inscriptos" })
-  await openFromRow(
-    page,
-    await classRow(page, court, dates[0]),
-    "Inscriptos",
-    attendees
-  )
-  await selectFirstOption(page, attendees, "Elige un cliente")
-  await attendees
-    .getByRole("checkbox", {
-      name: "También todas las clases siguientes de la serie",
-    })
-    .check()
-  await attendees.getByRole("button", { name: "Agregar", exact: true }).click()
-  const signedUp = page.getByText(/inscripto en 4 clases$/)
-  await expect(signedUp).toBeVisible()
-  const customer = (await signedUp.textContent())?.replace(
-    / inscripto en 4 clases$/,
-    ""
-  )
-  await attendees.getByRole("button", { name: "Cerrar" }).click()
-  await expect(attendees).toBeHidden()
   const count = (await classRow(page, court, dates[3])).getByRole("cell", {
     name: "1",
     exact: true,

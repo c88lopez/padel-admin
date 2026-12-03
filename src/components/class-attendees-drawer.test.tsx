@@ -131,4 +131,63 @@ describe("ClassAttendeesDrawer", () => {
       "Ben quitado de esta clase y las siguientes"
     )
   })
+
+  describe("from a series' row", () => {
+    function renderWholeSeries(capacity: number | null = 8) {
+      render(
+        <ClassAttendeesDrawer
+          classId="class-1"
+          capacity={capacity}
+          inSeries
+          wholeSeriesFrom="2026-03-09"
+          open
+          onOpenChange={vi.fn()}
+        />
+      )
+    }
+
+    it("says it applies from the next class on, without the checkbox", async () => {
+      renderWholeSeries()
+      expect(screen.getByText("Inscriptos de la serie")).toBeInTheDocument()
+      expect(
+        screen.getByText(/todas las clases desde el 9 de marzo de 2026/)
+      ).toBeInTheDocument()
+      expect(await screen.findByText("Ben")).toBeInTheDocument()
+      expect(screen.queryByLabelText(following)).not.toBeInTheDocument()
+    })
+
+    it("signs up to every following class", async () => {
+      const user = userEvent.setup()
+      renderWholeSeries()
+      await user.click(await screen.findByRole("combobox"))
+      await user.click(await screen.findByRole("option", { name: "Ana" }))
+      await user.click(screen.getByRole("button", { name: "Agregar" }))
+      await waitFor(() =>
+        expect(addClassAttendee).toHaveBeenCalledWith({
+          data: { classId: "class-1", customerId: "p-1", following: true },
+        })
+      )
+    })
+
+    it("removes from every following class", async () => {
+      const user = userEvent.setup()
+      renderWholeSeries()
+      await user.click(
+        await screen.findByRole("button", { name: "Quitar a Ben" })
+      )
+      await waitFor(() =>
+        expect(removeClassAttendee).toHaveBeenCalledWith({
+          data: { classId: "class-1", customerId: "p-2", following: true },
+        })
+      )
+    })
+
+    it("still offers sign-ups when the next class is full", async () => {
+      renderWholeSeries(1)
+      expect(await screen.findByRole("combobox")).toBeInTheDocument()
+      expect(
+        screen.queryByText("Esta clase está completa.")
+      ).not.toBeInTheDocument()
+    })
+  })
 })
