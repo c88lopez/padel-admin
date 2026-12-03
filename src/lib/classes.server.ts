@@ -6,6 +6,7 @@ import type { CoachClass } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { assertSpaceBookable, assertSpaceFree } from "@/lib/spaces.server"
 import { assertCoachTeaches } from "@/lib/coaches.server"
+import { assertCoachFree } from "@/lib/coach-availability.server"
 import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
 import { nowInZone, todayInZone } from "@/lib/tz"
 
@@ -31,21 +32,24 @@ export async function createClassRecord(
 ): Promise<CoachClass> {
   // The class is for its space's activity, which its coach must teach.
   const activity = await assertSpaceBookable(clubId, data.spaceId, "sessions")
-  await assertCoachTeaches(clubId, data.coachId, activity.id)
+  await assertCoachTeaches(data.coachId, activity)
   await assertSpaceFree(clubId, data)
-  const [created] = await db
-    .insert(coachClass)
-    .values({
-      ...data,
-      clubId,
-      activityId: activity.id,
-      capacity:
-        data.capacity === undefined
-          ? (activity.config.sessions?.defaultCapacity ?? null)
-          : data.capacity,
-    })
-    .returning()
-  return created
+  return db.transaction(async (tx) => {
+    await assertCoachFree(tx, data.coachId, [data])
+    const [created] = await tx
+      .insert(coachClass)
+      .values({
+        ...data,
+        clubId,
+        activityId: activity.id,
+        capacity:
+          data.capacity === undefined
+            ? (activity.config.sessions?.defaultCapacity ?? null)
+            : data.capacity,
+      })
+      .returning()
+    return created
+  })
 }
 
 export async function updateClassRecord(
@@ -55,12 +59,13 @@ export async function updateClassRecord(
   const { id, ...values } = data
   // Moving a class to another activity's space moves it to that activity.
   const activity = await assertSpaceBookable(clubId, values.spaceId, "sessions")
-  await assertCoachTeaches(clubId, values.coachId, activity.id)
+  await assertCoachTeaches(values.coachId, activity)
   await assertSpaceFree(clubId, values, { classId: id })
   return db.transaction(async (tx) => {
     // Locked so a sign-up can't slip in while the capacity is lowered.
     const locked = await lockClass(tx, clubId, id)
     if (!locked) return undefined
+    await assertCoachFree(tx, values.coachId, [values], [id])
     if (typeof values.capacity === "number") {
       const signedUp = await countAttendees(tx, id)
       if (signedUp > values.capacity) {

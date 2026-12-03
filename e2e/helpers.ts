@@ -60,7 +60,7 @@ export async function loginAs(
     if (new URL(page.url()).pathname !== "/login") return // already signed in
     await waitForHydration(page)
     await page.getByLabel("Correo electrónico").fill(email)
-    await page.getByLabel("Contraseña").fill(password)
+    await page.getByLabel("Contraseña", { exact: true }).fill(password)
     await page.getByRole("button", { name: "Iniciar sesión" }).click()
     await page.waitForURL((url) => url.pathname === "/", { timeout: 8000 })
   }).toPass({ timeout: 60_000 })
@@ -148,6 +148,27 @@ export async function openRowMenu(page: Page, row: Locator): Promise<void> {
 export function workerCourt(): string {
   const worker = Number(process.env.TEST_PARALLEL_INDEX ?? 0)
   return `Pista ${(worker % 4) + 1}`
+}
+
+// A seeded coach per parallel worker, for the same reason: a coach teaches one
+// class at a time, in any club, so workers sharing one would clash.
+const WORKER_COACHES = [
+  "Elena Vidal",
+  "Jorge Salinas",
+  "Marcos Delgado",
+  "Patricia Ríos",
+]
+
+export function workerCoach(): string {
+  const worker = Number(process.env.TEST_PARALLEL_INDEX ?? 0)
+  return WORKER_COACHES[worker % WORKER_COACHES.length]
+}
+
+// A phone number no other coach has: the phone identifies a coach in the
+// organization.
+export function uniquePhone(): string {
+  const digits = `${Date.now()}${Math.floor(Math.random() * 1e4)}`.slice(-10)
+  return `+54 9 ${digits}`
 }
 
 // Computes the locale date string (matching the calendar's data-day attribute) a

@@ -260,6 +260,13 @@
       "when": 1796250868801,
       "tag": "0036_series_column_names",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796320852376,
+      "tag": "0037_organization_coaches",
+      "breakpoints": true
     }
   ]
 }

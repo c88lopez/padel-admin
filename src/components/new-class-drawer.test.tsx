@@ -46,7 +46,7 @@ vi.mock("sonner", () => ({
 
 function activityOf(templateKey: string, sortOrder: number): ActivityRecord {
   return {
-    id: templateKey,
+    id: `${templateKey}-activity`,
     templateKey,
     name: null,
     active: true,
@@ -69,7 +69,7 @@ const spaces: SpaceRecord[] = [
     indoor: true,
     active: true,
     sortOrder: 1,
-    activityId: "padel",
+    activityId: "padel-activity",
   },
   {
     id: "studio-1",
@@ -78,19 +78,23 @@ const spaces: SpaceRecord[] = [
     indoor: true,
     active: true,
     sortOrder: 1,
-    activityId: "pilates",
+    activityId: "pilates-activity",
   },
 ]
 
-function coachOf(id: string, name: string, activityIds: string[]): CoachRecord {
+function coachOf(
+  id: string,
+  name: string,
+  templateKeys: string[]
+): CoachRecord {
   return {
     id,
     name,
     phone: "+54 9 11 5000 0000",
     birthDate: null,
-    clubId: "club-1",
+    organizationId: "org-1",
     createdAt: new Date(),
-    activityIds,
+    templateKeys,
   }
 }
 
@@ -101,7 +105,7 @@ const coaches: CoachRecord[] = [
 
 const pilatesClass: ClassData = {
   id: "class-1",
-  activityId: "pilates",
+  activityId: "pilates-activity",
   coachId: "coach-1",
   spaceId: "studio-1",
   date: "2026-03-02",

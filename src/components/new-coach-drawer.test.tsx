@@ -35,7 +35,7 @@ vi.mock("sonner", () => ({
 
 function activityOf(templateKey: string, sortOrder: number): ActivityRecord {
   return {
-    id: templateKey,
+    id: `${templateKey}-activity`,
     templateKey,
     name: null,
     active: true,
@@ -97,7 +97,7 @@ describe("NewCoachDrawer", () => {
           name: "Coach K",
           phone: "+54 9 11 1111 1111",
           birthDate: new Date(1990, 4, 15), // local midnight → 1990-05-15
-          activityIds: ["padel"],
+          templateKeys: ["padel"],
         }}
         activities={[padel]}
         onOpenChange={vi.fn()}
@@ -150,7 +150,7 @@ describe("NewCoachDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Agregar entrenador" }))
     await waitFor(() =>
       expect(createCoach).toHaveBeenCalledWith({
-        data: expect.objectContaining({ activityIds: ["pilates"] }),
+        data: expect.objectContaining({ templateKeys: ["pilates"] }),
       })
     )
   })
