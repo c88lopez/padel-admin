@@ -13,7 +13,9 @@ test("invalid credentials show an error", async ({ page }) => {
   await page.goto("/login")
   await waitForHydration(page)
   await page.getByLabel("Correo electrónico").fill("admin@club.test")
-  await page.getByLabel("Contraseña").fill("definitely-the-wrong-password")
+  await page
+    .getByLabel("Contraseña", { exact: true })
+    .fill("definitely-the-wrong-password")
   await page.getByRole("button", { name: "Iniciar sesión" }).click()
 
   await expect(page.getByText("Correo o contraseña no válidos.")).toBeVisible()
@@ -26,7 +28,7 @@ test("archived users cannot sign in", async ({ page }) => {
   await page.goto("/login")
   await waitForHydration(page)
   await page.getByLabel("Correo electrónico").fill("pedro@padelclub.com")
-  await page.getByLabel("Contraseña").fill("padel1234")
+  await page.getByLabel("Contraseña", { exact: true }).fill("padel1234")
   await page.getByRole("button", { name: "Iniciar sesión" }).click()
 
   await expect(
