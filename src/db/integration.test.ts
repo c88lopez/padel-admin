@@ -24,6 +24,7 @@ import {
   saleItem,
   clubProduct,
   product,
+  tournament,
   user,
 } from "@/db/schema"
 import { bypassRlsForProcess } from "@/db/tenant"
@@ -142,8 +143,22 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     await db.delete(coach)
     await db.delete(reservation)
     await db.delete(customer)
+    await db.delete(tournament)
     await db.delete(user)
   })
+
+  function tournamentValues(clubId: string, name: string) {
+    return {
+      name,
+      date: "2030-01-01",
+      category: "C6",
+      format: "round_robin",
+      maxTeams: 8,
+      clubId,
+    }
+  }
+  const INSERT_TOURNAMENT =
+    "INSERT INTO tournament (id, name, date, category, format, max_teams, club_id, created_at) VALUES ($1, 'X', '2030-01-01', 'C6', 'round_robin', 8, $2, now())"
 
   describe("customers", () => {
     it("supports create / list / update / delete", async () => {
@@ -154,7 +169,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           email: "tp@test.dev",
           phone: "+54 9 11 5000 0000",
           gender: "Male",
-          clubId: CLUB_ID,
         })
         .returning()
       expect(created.id).toBeTruthy()
@@ -183,7 +197,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           email: "tp@test.dev",
           phone: "+54 9 11 5000 0000",
           gender: sql`'Other'`,
-          clubId: CLUB_ID,
         })
       ).rejects.toMatchObject({
         cause: { constraint: "customer_gender_check" },
@@ -929,6 +942,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "club_member",
       "coach",
       "coach_activity",
+      "customer",
+      "customer_activity_profile",
       "product",
       "session",
       "user",
@@ -988,16 +1003,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await plain.end()
     })
 
-    async function customerIn(clubId: string, fullName: string) {
+    // Tournaments stand in for any club table: they need nothing else.
+    async function tournamentIn(clubId: string, name: string) {
       const [row] = await db
-        .insert(customer)
-        .values({
-          fullName,
-          email: `${randomUUID()}@test.dev`,
-          phone: "",
-          gender: "Female",
-          clubId,
-        })
+        .insert(tournament)
+        .values(tournamentValues(clubId, name))
         .returning()
       return row
     }
@@ -1066,34 +1076,31 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("shows no club rows without a club", async () => {
-      await customerIn(CLUB_ID, "Unscoped")
-      const { rows } = await plain.query("SELECT id FROM customer")
+      await tournamentIn(CLUB_ID, "Unscoped")
+      const { rows } = await plain.query("SELECT id FROM tournament")
       expect(rows).toHaveLength(0)
       await expect(
-        plain.query(
-          "INSERT INTO customer (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
-          [randomUUID(), CLUB_ID]
-        )
+        plain.query(INSERT_TOURNAMENT, [randomUUID(), CLUB_ID])
       ).rejects.toThrow(/row-level security/)
     })
 
     it("shows and writes only the scoped club's rows through the app's db", async () => {
       const { db: appDb, createScopedDb } = await import("@/db")
       const { withClubScope } = await import("@/db/tenant")
-      const mine = await customerIn(CLUB_ID, "Mine")
-      const theirs = await customerIn(CLUB_B_ID, "Theirs")
+      const mine = await tournamentIn(CLUB_ID, "Mine")
+      const theirs = await tournamentIn(CLUB_B_ID, "Theirs")
       // A db over a connection without the session bypass, as in the app.
       const scopedDb = createScopedDb(new Pool({ connectionString: TEST_URL }))
       try {
         // No club filter in the query: the policy does the scoping.
         const seen = await withClubScope(CLUB_ID, () =>
-          scopedDb.select({ id: customer.id }).from(customer)
+          scopedDb.select({ id: tournament.id }).from(tournament)
         )
         expect(seen.map((r) => r.id)).toEqual([mine.id])
 
         const inTx = await withClubScope(CLUB_B_ID, () =>
           scopedDb.transaction((tx) =>
-            tx.select({ id: customer.id }).from(customer)
+            tx.select({ id: tournament.id }).from(tournament)
           )
         )
         expect(inTx.map((r) => r.id)).toEqual([theirs.id])
@@ -1101,20 +1108,16 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         // Writing another club's row, or touching one, is refused or a no-op.
         await expect(
           withClubScope(CLUB_ID, () =>
-            scopedDb.insert(customer).values({
-              fullName: "Smuggled",
-              email: "smuggled@test.dev",
-              phone: "",
-              gender: "Male",
-              clubId: CLUB_B_ID,
-            })
+            scopedDb
+              .insert(tournament)
+              .values(tournamentValues(CLUB_B_ID, "Smuggled"))
           )
         ).rejects.toThrow()
         const updated = await withClubScope(CLUB_ID, () =>
           scopedDb
-            .update(customer)
-            .set({ fullName: "Hijacked" })
-            .where(eq(customer.id, theirs.id))
+            .update(tournament)
+            .set({ name: "Hijacked" })
+            .where(eq(tournament.id, theirs.id))
             .returning()
         )
         expect(updated).toHaveLength(0)
@@ -1123,7 +1126,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       }
       // The shared app db runs with the process bypass in this suite.
       expect(
-        (await appDb.select({ id: customer.id }).from(customer)).length
+        (await appDb.select({ id: tournament.id }).from(tournament)).length
       ).toBeGreaterThanOrEqual(2)
     })
   })
@@ -1307,14 +1310,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     it("hides every club table's rows when the club belongs to another organization", async () => {
       // The default club has data in every table the suite has filled; a
-      // customer makes sure at least one row is there.
-      await db.insert(customer).values({
-        fullName: "Default Org Customer",
-        email: `${randomUUID()}@test.dev`,
-        phone: "",
-        gender: "Female",
-        clubId: CLUB_ID,
-      })
+      // tournament makes sure at least one row is there.
+      await db.insert(tournament).values(tournamentValues(CLUB_ID, "Default"))
       // A connection without the bypass, like the app's.
       const plain = new Pool({ connectionString: TEST_URL, max: 1 })
       const client = await plain.connect()
@@ -1344,9 +1341,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         const tables = await clubTables(client)
         expect(tables.length).toBeGreaterThan(10)
         const none = Object.fromEntries(tables.map((t) => [t, 0]))
-        // Sanity: the club's own organization sees its customer.
+        // Sanity: the club's own organization sees its tournament.
         const own = await countsIn(DEFAULT_ORGANIZATION_ID, tables)
-        expect(own.customer).toBeGreaterThan(0)
+        expect(own.tournament).toBeGreaterThan(0)
         // Another organization naming this club, or no organization at all.
         expect(await countsIn(ORG_B_ID, tables)).toEqual(none)
         expect(await countsIn(null, tables)).toEqual(none)
@@ -1359,10 +1356,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             [ORG_B_ID, CLUB_ID]
           )
           await expect(
-            client.query(
-              "INSERT INTO customer (id, full_name, email, phone, gender, club_id, created_at) VALUES ($1, 'X', 'x@test.dev', '', 'Male', $2, now())",
-              [randomUUID(), CLUB_ID]
-            )
+            client.query(INSERT_TOURNAMENT, [randomUUID(), CLUB_ID])
           ).rejects.toThrow(/row-level security/)
         } finally {
           await client.query("ROLLBACK")
@@ -1869,16 +1863,21 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     // Customers of the club, inserted directly.
-    async function customers(clubId: string, n: number): Promise<string[]> {
+    // Customers are the organization's; clubId only documents the caller.
+    async function customers(
+      _clubId: string,
+      n: number,
+      organizationId = DEFAULT_ORGANIZATION_ID
+    ): Promise<string[]> {
       const rows = await db
         .insert(customer)
         .values(
           Array.from({ length: n }, (_, i) => ({
             fullName: `Customer ${i + 1}`,
             email: `c${i + 1}@example.com`,
-            phone: "600000000",
+            phone: uniquePhone(),
             gender: "Female" as const,
-            clubId,
+            organizationId,
           }))
         )
         .returning()
@@ -1925,7 +1924,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .select()
         .from(customerActivityProfile)
         .where(eq(customerActivityProfile.customerId, a))
-      expect(profiles.map((p) => p.activityId)).toEqual([pilates.id])
+      expect(profiles.map((p) => p.templateKey)).toEqual([pilates.templateKey])
       await db.delete(club).where(eq(club.id, clubId))
     })
 
@@ -2003,7 +2002,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await db.delete(club).where(eq(club.id, clubId))
     })
 
-    it("keeps attendees within the club", async () => {
+    it("keeps attendees within the club's class and organization", async () => {
       const { clubId, studio, base } = await clubWithClasses()
       const other = await clubWithClasses()
       const cls = await classes.createClassRecord(clubId, {
@@ -2011,14 +2010,23 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         spaceId: studio.id,
       })
       const [mine] = await customers(clubId, 1)
-      const [theirs] = await customers(other.clubId, 1)
+      const outsiderOrg = randomUUID()
+      await db.insert(schema.organization).values({
+        id: outsiderOrg,
+        slug: `outsider-${outsiderOrg}`,
+        name: "Outsider",
+      })
+      const [outsider] = await customers(clubId, 1, outsiderOrg)
 
       await expect(
-        classes.addAttendeeRecord(clubId, cls.id, theirs)
-      ).rejects.toThrow("errors.class.customerNotFound")
+        classes.addAttendeeRecord(clubId, cls.id, outsider)
+      ).rejects.toThrow("errors.customer.notFound")
       await expect(
-        classes.addAttendeeRecord(other.clubId, cls.id, theirs)
+        classes.addAttendeeRecord(other.clubId, cls.id, mine)
       ).rejects.toThrow("errors.class.notFound")
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, outsiderOrg))
 
       await classes.addAttendeeRecord(clubId, cls.id, mine)
       expect(await classes.listAttendeeRecords(other.clubId, cls.id)).toEqual(
@@ -3399,7 +3407,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .select()
         .from(customerActivityProfile)
         .where(eq(customerActivityProfile.customerId, created.id))
-      expect(profile).toMatchObject({ activityId: padelId, level: "C5" })
+      expect(profile).toMatchObject({ templateKey: "padel", level: "C5" })
 
       await customers.updateCustomerRecord(CLUB_ID, {
         id: created.id,
@@ -3420,11 +3428,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         fullName: "Has Profile",
         category: "C6",
       })
-      await db.insert(customer).values({
-        ...base,
-        fullName: "No Profile",
-        clubId: CLUB_ID,
-      })
+      await db.insert(customer).values({ ...base, fullName: "No Profile" })
       const list = await customers.listCustomerRecords(CLUB_ID)
       const levelOf = (name: string) =>
         list.find((p) => p.fullName === name)?.category
@@ -3438,24 +3442,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         fullName: "Ana Ruiz",
         category: "C5",
       })
-      expect(await customers.findCustomerIdByName(CLUB_ID, "  ana ruiz ")).toBe(
-        ana.id
-      )
-      expect(await customers.findCustomerIdByName(CLUB_ID, "Ana")).toBeNull()
-      // Another club never matches.
-      expect(
-        await customers.findCustomerIdByName(CLUB_B_ID, "Ana Ruiz")
-      ).toBeNull()
+      expect(await customers.findCustomerIdByName("  ana   ruiz ")).toBe(ana.id)
+      expect(await customers.findCustomerIdByName("Ana")).toBeNull()
 
-      // Two customers with the same name are ambiguous.
+      // Two customers with the same name (other phones) are ambiguous.
       await customers.createCustomerRecord(CLUB_ID, {
         ...base,
+        phone: "611111111",
         fullName: "ANA RUIZ",
         category: "C6",
       })
-      expect(
-        await customers.findCustomerIdByName(CLUB_ID, "Ana Ruiz")
-      ).toBeNull()
+      expect(await customers.findCustomerIdByName("Ana Ruiz")).toBeNull()
     })
 
     it("removes the profile and unlinks bookings when a customer is deleted", async () => {
@@ -3479,7 +3476,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
         .returning()
 
-      await customers.deleteCustomerRecord(CLUB_ID, gone.id)
+      await customers.deleteCustomerRecord(gone.id)
 
       const profiles = await db
         .select()
@@ -3544,13 +3541,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
   // separately in reservation-settings.test.ts).
   describe("customer activities (customers.server)", () => {
     const loadCustomers = () => import("@/lib/customers.server")
-    const loadActivities = () => import("@/lib/activities.server")
     let customers: Awaited<ReturnType<typeof loadCustomers>>
-    let activities: Awaited<ReturnType<typeof loadActivities>>
 
     beforeAll(async () => {
       customers = await loadCustomers()
-      activities = await loadActivities()
     })
 
     const person = {
@@ -3590,12 +3584,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       )
       expect(student.category).toBeNull()
 
-      const names = async (activityId?: string) =>
-        (await customers.listCustomerRecords(clubId, activityId)).map(
+      const names = async (templateKey?: string) =>
+        (await customers.listCustomerRecords(clubId, templateKey)).map(
           (p) => p.fullName
         )
-      expect(await names(padelId)).toEqual(["Padel Only"])
-      expect(await names(pilatesId)).toEqual(["Pilates Only"])
+      expect(await names("padel")).toEqual(["Padel Only"])
+      expect(await names("pilates")).toEqual(["Pilates Only"])
       // Without an activity: everyone, e.g. to sign someone up to a class.
       expect(await names()).toEqual(["Padel Only", "Pilates Only"])
       await db.delete(club).where(eq(club.id, clubId))
@@ -3639,40 +3633,202 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         pilatesId
       )
       // Saving from the students list keeps the padel level.
-      const [inPadel] = await customers.listCustomerRecords(clubId, padelId)
+      const [inPadel] = await customers.listCustomerRecords(clubId, "padel")
       expect(inPadel.category).toBe("D6")
 
       expect(
-        await customers.removeCustomerFromActivity(clubId, both.id, pilatesId)
+        await customers.removeCustomerFromActivity(both.id, "pilates")
       ).toEqual({ id: both.id, deleted: false })
-      expect(await customers.listCustomerRecords(clubId, pilatesId)).toEqual([])
-      expect(await customers.listCustomerRecords(clubId, padelId)).toHaveLength(
+      expect(await customers.listCustomerRecords(clubId, "pilates")).toEqual([])
+      expect(await customers.listCustomerRecords(clubId, "padel")).toHaveLength(
         1
       )
 
       expect(
-        await customers.removeCustomerFromActivity(clubId, both.id, padelId)
+        await customers.removeCustomerFromActivity(both.id, "padel")
       ).toEqual({ id: both.id, deleted: true })
       expect(await customers.listCustomerRecords(clubId)).toEqual([])
       await db.delete(club).where(eq(club.id, clubId))
     })
 
-    it("puts a club's existing customers in the default activity it gets", async () => {
-      const clubId = randomUUID()
-      await db
-        .insert(club)
-        .values({ id: clubId, name: `Club ${clubId}`, slug: `club-${clubId}` })
-      await db
-        .insert(customer)
-        .values({ ...person, fullName: "Legacy", clubId, gender: "Male" })
-      await activities.ensureDefaultActivities(clubId)
-      const [padel] = await activities.listActivityRecords(clubId)
+    it("shares customers and their levels across the organization's clubs", async () => {
+      const a = await padelAndPilatesClub()
+      const b = await padelAndPilatesClub()
+      const shared = await customers.createCustomerRecord(
+        a.clubId,
+        { ...person, fullName: "Shared", category: "D5" },
+        a.padelId
+      )
+      // Club B lists them in its own padel, with the same level.
+      expect(await customers.listCustomerRecords(b.clubId, "padel")).toEqual([
+        expect.objectContaining({ id: shared.id, category: "D5" }),
+      ])
+      // A level changed from club B is the level everywhere.
+      await customers.updateCustomerRecord(
+        b.clubId,
+        { id: shared.id, ...person, fullName: "Shared", category: "D4" },
+        b.padelId
+      )
       expect(
-        (await customers.listCustomerRecords(clubId, padel.id)).map(
-          (p) => p.fullName
+        (await customers.listCustomerRecords(a.clubId, "padel"))[0].category
+      ).toBe("D4")
+      // Removing them from padel in club B removes them in club A too (and
+      // deletes them, since padel was their only activity).
+      expect(
+        await customers.removeCustomerFromActivity(shared.id, "padel")
+      ).toEqual({ id: shared.id, deleted: true })
+      expect(await customers.listCustomerRecords(a.clubId, "padel")).toEqual([])
+      // Deleting a club leaves the organization's customers.
+      const kept = await customers.createCustomerRecord(
+        a.clubId,
+        { ...person, fullName: "Kept", category: "D5" },
+        a.padelId
+      )
+      await db.delete(club).where(eq(club.id, a.clubId))
+      expect(
+        (await customers.listCustomerRecords(b.clubId, "padel")).map(
+          (c) => c.id
         )
-      ).toEqual(["Legacy"])
+      ).toEqual([kept.id])
+      await db.delete(club).where(eq(club.id, b.clubId))
+    })
+
+    it("identifies a customer by phone digits and name", async () => {
+      const { clubId, padelId, pilatesId } = await padelAndPilatesClub()
+      const marta = await customers.createCustomerRecord(
+        clubId,
+        {
+          ...person,
+          phone: "+54 9 11 4000-1000",
+          fullName: "Marta Gil",
+          category: "D5",
+        },
+        padelId
+      )
+      // A family shares the phone: another name is another customer.
+      await customers.createCustomerRecord(
+        clubId,
+        {
+          ...person,
+          phone: "5491140001000",
+          fullName: "Lucía Gil",
+          category: "D6",
+        },
+        padelId
+      )
+      // The same person, written differently, in the same activity.
+      await expect(
+        customers.createCustomerRecord(
+          clubId,
+          {
+            ...person,
+            phone: "54 9 11 4000 1000",
+            fullName: " marta  GIL ",
+            category: "D5",
+          },
+          padelId
+        )
+      ).rejects.toThrow("errors.customer.exists")
+      // In another activity: the form can add them there instead.
+      const outside = customers.createCustomerRecord(
+        clubId,
+        {
+          ...person,
+          phone: "5491140001000",
+          fullName: "Marta Gil",
+          category: null,
+        },
+        pilatesId
+      )
+      await expect(outside).rejects.toThrow(
+        "errors.customer.existsOutsideActivity"
+      )
+      await expect(outside).rejects.toThrow(marta.id)
+      await customers.addCustomerToActivity(clubId, marta.id, pilatesId, null)
+      expect(
+        (await customers.listCustomerRecords(clubId, "pilates")).map(
+          (c) => c.id
+        )
+      ).toEqual([marta.id])
+      // Renaming someone onto Marta is refused outright.
+      const other = await customers.createCustomerRecord(
+        clubId,
+        { ...person, phone: "600 111 222", fullName: "Other", category: "D5" },
+        padelId
+      )
+      await expect(
+        customers.updateCustomerRecord(
+          clubId,
+          {
+            id: other.id,
+            ...person,
+            phone: "5491140001000",
+            fullName: "Marta Gil",
+            category: "D5",
+          },
+          padelId
+        )
+      ).rejects.toThrow("errors.customer.exists")
+      // A phone needs digits; the index backs the check up.
+      await expect(
+        customers.createCustomerRecord(
+          clubId,
+          {
+            ...person,
+            phone: "sin teléfono",
+            fullName: "Nadie",
+            category: "D5",
+          },
+          padelId
+        )
+      ).rejects.toThrow("errors.customer.phoneInvalid")
+      await expect(
+        db
+          .insert(customer)
+          .values({ ...person, phone: "5491140001000", fullName: "MARTA GIL" })
+      ).rejects.toMatchObject({
+        cause: {
+          constraint: "customer_organization_id_phone_key_name_key_unique",
+        },
+      })
       await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("keeps customers within their organization", async () => {
+      const { withOrganizationScope } = await import("@/db/tenant")
+      const orgId = randomUUID()
+      await db.insert(schema.organization).values({
+        id: orgId,
+        slug: `customers-${orgId}`,
+        name: "Customers Other",
+      })
+      const theirs = await customers.createCustomerRecord(CLUB_ID, {
+        ...person,
+        fullName: "Same Name",
+        category: "D5",
+      })
+      // The same name and phone is a different customer in another one.
+      const [elsewhere] = await db
+        .insert(customer)
+        .values({ ...person, fullName: "Same Name", organizationId: orgId })
+        .returning()
+      expect(elsewhere.id).not.toBe(theirs.id)
+      await withOrganizationScope(orgId, async () => {
+        await expect(
+          customers.requireOrganizationCustomer(theirs.id)
+        ).rejects.toThrow("errors.customer.notFound")
+        expect(await customers.findCustomerIdByName("Same Name")).toBe(
+          elsewhere.id
+        )
+        // Deleting by another organization's id is a no-op.
+        await customers.deleteCustomerRecord(theirs.id)
+      })
+      expect(
+        await customers.requireOrganizationCustomer(theirs.id)
+      ).toMatchObject({ id: theirs.id })
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, orgId))
     })
   })
 

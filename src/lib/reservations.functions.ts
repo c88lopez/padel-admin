@@ -54,7 +54,7 @@ export const createReservation = createServerFn({ method: "POST" })
       .insert(reservation)
       .values({
         ...data,
-        customerId: await findCustomerIdByName(clubId, data.customerName),
+        customerId: await findCustomerIdByName(data.customerName),
         bookedBy: session.user.name,
         bookedByUserId: session.user.id,
         clubId,
@@ -77,7 +77,7 @@ export const updateReservation = createServerFn({ method: "POST" })
       .update(reservation)
       .set({
         ...values,
-        customerId: await findCustomerIdByName(clubId, values.customerName),
+        customerId: await findCustomerIdByName(values.customerName),
       })
       .where(and(eq(reservation.id, id), eq(reservation.clubId, clubId)))
       .returning()

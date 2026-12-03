@@ -31,11 +31,14 @@ import type { CustomerRecord } from "@/lib/customers.functions"
 import { listActivities } from "@/lib/activities.functions"
 import { allLevels, levelRank, NO_LEVELS } from "@/lib/activities/levels"
 import type { LevelScale } from "@/lib/activities/levels"
-import { activityProvides } from "@/lib/activities/templates"
+import {
+  activityDisplayName,
+  activityProvides,
+} from "@/lib/activities/templates"
 import { useCustomerView } from "@/hooks/use-customer-view"
 import type { CustomerView } from "@/hooks/use-customer-view"
 import { parseISO } from "date-fns"
-import { AppError } from "@/lib/errors"
+import { AppError, errorMessage } from "@/lib/errors"
 import { ageOn } from "@/lib/birth-date"
 
 // `?activity=<id>` picks whose customers to list (padel players, pilates
@@ -103,9 +106,9 @@ function CustomerActions({
         description: customer.fullName,
       })
       router.invalidate()
-    } catch {
+    } catch (err) {
       toast.error("No se pudo eliminar el cliente", {
-        description: "Inténtalo de nuevo.",
+        description: errorMessage(err, "Inténtalo de nuevo."),
       })
     }
   }
@@ -127,7 +130,11 @@ function CustomerActions({
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
-      <RowActions onEdit={() => setEditOpen(true)} onDelete={handleDelete} />
+      <RowActions
+        onEdit={() => setEditOpen(true)}
+        onDelete={handleDelete}
+        deleteDescription={`Se quita de ${activityDisplayName(view.activity)} en todos los clubes de la organización, y se elimina si no queda en ninguna actividad.`}
+      />
     </>
   )
 }
@@ -225,7 +232,7 @@ function CustomersPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={view.text("title")}
-        description="Administra los socios del club."
+        description="Los clientes de la organización, compartidos por sus clubes."
         action={
           canManage && (
             <NewCustomerDrawer

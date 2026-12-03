@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { hasPhoneDigits, phoneKey } from "./person-keys"
+import { hasPhoneDigits, nameKey, phoneKey } from "./person-keys"
 
 describe("phoneKey", () => {
   it("keeps only the digits", () => {
@@ -21,5 +21,16 @@ describe("hasPhoneDigits", () => {
   it("needs at least one digit", () => {
     expect(hasPhoneDigits("+54 9 11")).toBe(true)
     expect(hasPhoneDigits(" - ")).toBe(false)
+  })
+})
+
+describe("nameKey", () => {
+  it("ignores case and extra spaces", () => {
+    expect(nameKey("  Ana   María  López ")).toBe("ana maría lópez")
+    expect(nameKey("ANA MARÍA LÓPEZ")).toBe(nameKey("ana maría lópez"))
+  })
+
+  it("keeps accents apart", () => {
+    expect(nameKey("Martín")).not.toBe(nameKey("Martin"))
   })
 })

@@ -5,6 +5,7 @@ import { db } from "@/db"
 import {
   space,
   customer,
+  customerActivityProfile,
   reservation,
   sale,
   saleItem,
@@ -12,6 +13,7 @@ import {
 } from "@/db/schema"
 import { currentClubId } from "@/lib/auth.server"
 import { activityIdsProviding } from "@/lib/spaces.server"
+import { listActivityRecords } from "@/lib/activities.server"
 import { endTime } from "@/lib/classes"
 import {
   busiestCourt,
@@ -78,10 +80,18 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
       const d = subMonths(now, 6 - i)
       return { end: endOfMonth(d), label: format(d, "MMM") }
     })
+    // The organization's customers in an activity this club runs.
+    const templateKeys = (await listActivityRecords(clubId))
+      .filter((a) => a.active)
+      .map((a) => a.templateKey)
     const customers = await db
-      .select({ createdAt: customer.createdAt })
+      .selectDistinct({ id: customer.id, createdAt: customer.createdAt })
       .from(customer)
-      .where(eq(customer.clubId, clubId))
+      .innerJoin(
+        customerActivityProfile,
+        eq(customerActivityProfile.customerId, customer.id)
+      )
+      .where(inArray(customerActivityProfile.templateKey, templateKeys))
 
     const weekly = reservationsPerDay(weekRes, days)
     const subscribers = cumulativeCustomersByMonth(customers, months)

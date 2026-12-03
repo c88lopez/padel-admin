@@ -1,9 +1,12 @@
 import { and, asc, eq, gte, inArray } from "drizzle-orm"
 import { db } from "@/db"
-import { coachClass, coachClassAttendee, customer } from "@/db/schema"
+import { activity, coachClass, coachClassAttendee, customer } from "@/db/schema"
 import type { CoachClass } from "@/db/schema"
 import { AppError } from "@/lib/errors"
-import { joinActivity } from "@/lib/customers.server"
+import {
+  joinActivity,
+  requireOrganizationCustomer,
+} from "@/lib/customers.server"
 import {
   classWithSeries,
   countAttendees,
@@ -55,15 +58,7 @@ export async function addAttendeeRecord(
     const locked = await lockClass(tx, clubId, classId)
     if (!locked)
       throw new AppError("errors.class.notFound", "Esa clase ya no existe.")
-    const customers = await tx
-      .select({ id: customer.id })
-      .from(customer)
-      .where(and(eq(customer.id, customerId), eq(customer.clubId, clubId)))
-    if (customers.length === 0)
-      throw new AppError(
-        "errors.class.customerNotFound",
-        "Ese cliente ya no existe."
-      )
+    await requireOrganizationCustomer(customerId, tx)
     const existing = await tx
       .select({ customerId: coachClassAttendee.customerId })
       .from(coachClassAttendee)
@@ -85,7 +80,11 @@ export async function addAttendeeRecord(
       .values({ coachClassId: classId, customerId, clubId })
     // Taking a class makes them a customer of its activity (e.g. a student).
     if (locked.activityId) {
-      await joinActivity(tx, clubId, customerId, locked.activityId)
+      const [{ templateKey }] = await tx
+        .select({ templateKey: activity.templateKey })
+        .from(activity)
+        .where(eq(activity.id, locked.activityId))
+      await joinActivity(tx, customerId, templateKey)
     }
   })
 }

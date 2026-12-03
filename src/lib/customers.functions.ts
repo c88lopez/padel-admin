@@ -4,7 +4,9 @@ import { GENDERS } from "@/lib/customers"
 import { birthDateInput } from "@/lib/birth-date"
 import { currentClubId, requireClubId } from "@/lib/auth.server"
 import { requireActiveActivity } from "@/lib/activities.server"
+import { hasPhoneDigits } from "@/lib/person-keys"
 import {
+  addCustomerToActivity,
   createCustomerRecord,
   deleteCustomerRecord,
   listCustomerRecords,
@@ -21,7 +23,7 @@ const activityInput = z.object({ activityId: z.string().min(1).optional() })
 const customerInput = activityInput.extend({
   fullName: z.string().min(1),
   email: z.string().email(),
-  phone: z.string().min(1),
+  phone: z.string().min(1).refine(hasPhoneDigits),
   birthDate: birthDateInput,
   gender: z.enum(GENDERS),
   // Required by activities with levels; checked against the activity.
@@ -32,8 +34,10 @@ export const listCustomers = createServerFn({ method: "GET" })
   .validator((data: unknown) => activityInput.parse(data ?? {}))
   .handler(async ({ data }) => {
     const clubId = await currentClubId()
-    if (data.activityId) await requireActiveActivity(clubId, data.activityId)
-    return listCustomerRecords(clubId, data.activityId)
+    const activity = data.activityId
+      ? await requireActiveActivity(clubId, data.activityId)
+      : undefined
+    return listCustomerRecords(clubId, activity?.templateKey)
   })
 
 export const createCustomer = createServerFn({ method: "POST" })
@@ -58,15 +62,36 @@ export const updateCustomer = createServerFn({ method: "POST" })
     )
   )
 
-// With an activity, takes the customer out of that list only (deleting them
-// once they're in none); without one, deletes them.
+// Puts a customer who already exists (the form found them by name and phone)
+// in this activity, with the level chosen there.
+export const addCustomerToActivityList = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        id: z.string().min(1),
+        activityId: z.string().min(1),
+        category: z.string().min(1).nullable(),
+      })
+      .parse(data)
+  )
+  .handler(async ({ data }) =>
+    addCustomerToActivity(
+      await requireClubId("customers:manage"),
+      data.id,
+      data.activityId,
+      data.category
+    )
+  )
+
+// With an activity, takes the customer out of that list in every club
+// (deleting them once they're in none); without one, deletes them.
 export const deleteCustomer = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     activityInput.extend({ id: z.string().min(1) }).parse(data)
   )
   .handler(async ({ data }) => {
     const clubId = await requireClubId("customers:manage")
-    if (!data.activityId) return deleteCustomerRecord(clubId, data.id)
-    await requireActiveActivity(clubId, data.activityId)
-    return removeCustomerFromActivity(clubId, data.id, data.activityId)
+    if (!data.activityId) return deleteCustomerRecord(data.id)
+    const activity = await requireActiveActivity(clubId, data.activityId)
+    return removeCustomerFromActivity(data.id, activity.templateKey)
   })

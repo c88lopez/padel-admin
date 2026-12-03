@@ -481,7 +481,7 @@ async function seedOtherClubData(clubId: string) {
   await createCustomerRecord(clubId, {
     fullName: "Olga Otraorg",
     email: "olga@otraorg.test",
-    phone: "",
+    phone: "+54 9 11 7000 0002",
     gender: "Female",
     category: "C6",
   })

@@ -29,6 +29,8 @@ interface RowActionsProps {
   // Off when onDelete asks for confirmation itself (e.g. which classes of a
   // series to delete).
   confirmDelete?: boolean
+  // What deleting does, in the confirmation (default: it can't be undone).
+  deleteDescription?: string
 }
 
 export function RowActions({
@@ -38,6 +40,7 @@ export function RowActions({
   onDelete,
   deleteLabel,
   confirmDelete = true,
+  deleteDescription = "Esta acción no se puede deshacer.",
 }: RowActionsProps) {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const resolvedDeleteLabel = deleteLabel ?? "Eliminar"
@@ -74,9 +77,7 @@ export function RowActions({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>¿Estás seguro?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Esta acción no se puede deshacer.
-            </AlertDialogDescription>
+            <AlertDialogDescription>{deleteDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
