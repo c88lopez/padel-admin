@@ -267,6 +267,13 @@
       "when": 1796320852376,
       "tag": "0037_organization_coaches",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796327763685,
+      "tag": "0038_organization_customers",
+      "breakpoints": true
     }
   ]
 }

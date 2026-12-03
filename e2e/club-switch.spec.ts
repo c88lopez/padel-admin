@@ -6,8 +6,10 @@ import { saving, waitForHydration } from "./helpers"
 // Switching sets an http-only cookie on this test's context only (each test gets
 // a fresh context from storageState), so it never leaks to other tests.
 
-// A customer seeded only into Default Club — used to prove tenant scoping.
+// A customer seeded into the organization, and a booking of theirs seeded only
+// into Default Club: customers are shared by the clubs, bookings aren't.
 const DEFAULT_CUSTOMER = "Carlos López"
+const DEFAULT_BOOKING = "Maria García"
 
 // Opens the sidebar club switcher (its trigger shows the active club name) and
 // selects another club, waiting for the brand to reflect the change.
@@ -42,33 +44,35 @@ test("lists every accessible club in the switcher", async ({ page }) => {
   ).toBeVisible()
 })
 
-test("switching clubs rescopes tenant data", async ({ page }) => {
-  await page.goto("/customers")
+test("switching clubs rescopes club data but keeps the organization's customers", async ({
+  page,
+}) => {
+  const seesBooking = async () => {
+    await page.goto("/reservations")
+    await waitForHydration(page)
+    await page.getByPlaceholder("Buscar reservas...").fill(DEFAULT_BOOKING)
+    return page.getByRole("cell", { name: DEFAULT_BOOKING, exact: true })
+  }
+  const seesCustomer = async () => {
+    await page.goto("/customers")
+    await waitForHydration(page)
+    await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
+    return page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
+  }
+
+  // Default Club has the seeded booking.
+  await expect((await seesBooking()).first()).toBeVisible()
+
+  // North Branch has no bookings, but the same customers.
+  await page.goto("/")
   await waitForHydration(page)
-
-  // Default Club has the seeded roster.
-  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
-  await expect(
-    page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
-  ).toBeVisible()
-
-  // Switch to North Branch — a separate tenant with no customers.
   await switchClub(page, "Default Club", "North Branch")
-  await page.goto("/customers")
-  await waitForHydration(page)
-  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
-  await expect(
-    page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
-  ).toHaveCount(0)
+  await expect(await seesBooking()).toHaveCount(0)
+  await expect(await seesCustomer()).toBeVisible()
 
   // Switching back restores the Default Club's data.
   await switchClub(page, "North Branch", "Default Club")
-  await page.goto("/customers")
-  await waitForHydration(page)
-  await page.getByPlaceholder("Buscar jugadores...").fill(DEFAULT_CUSTOMER)
-  await expect(
-    page.getByRole("cell", { name: DEFAULT_CUSTOMER, exact: true })
-  ).toBeVisible()
+  await expect((await seesBooking()).first()).toBeVisible()
 })
 
 test("changing a club's accent updates its sidebar brand color", async ({

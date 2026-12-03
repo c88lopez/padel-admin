@@ -1,10 +1,10 @@
 import { and, asc, eq, inArray, ne, notInArray } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
-import { currentOrganizationId } from "@/db/tenant"
 import { coach, coachActivity } from "@/db/schema"
 import type { Coach } from "@/db/schema"
 import { AppError } from "@/lib/errors"
+import { organizationScope } from "@/lib/organization-scope.server"
 import { listActivityRecords } from "@/lib/activities.server"
 import { activityProvides } from "@/lib/activities/templates"
 import { hasPhoneDigits, phoneKey } from "@/lib/person-keys"
@@ -33,16 +33,6 @@ export interface CoachInput {
 }
 
 const PHONE_UNIQUE = "coach_organization_id_phone_key_unique"
-
-function organizationScope(): string {
-  const id = currentOrganizationId()
-  if (!id)
-    throw new AppError(
-      "errors.organization.notFound",
-      "No se encontró la organización."
-    )
-  return id
-}
 
 // The club's active activities that run classes, as templates: the ones a
 // coach can be given from this club.

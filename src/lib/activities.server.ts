@@ -1,6 +1,6 @@
 import { and, asc, count, eq, max, ne } from "drizzle-orm"
 import { db } from "@/db"
-import { activity, customerActivityProfile, customer } from "@/db/schema"
+import { activity } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import {
   DEFAULT_TEMPLATE_KEY,
@@ -25,10 +25,11 @@ export interface ActivityRecord extends ActivitySummary {
 }
 
 /**
- * Idempotent: gives a club the default activity when it has none, with the
- * club's existing customers in it. Runs on club creation and lazily on reads,
- * which also covers databases that were baselined without running the
- * backfills of migrations 0011 and 0019.
+ * Idempotent: gives a club the default activity when it has none. Runs on club
+ * creation and lazily on reads, which also covers databases that were
+ * baselined without running the backfill of migration 0011. (Customers are the
+ * organization's and in activities by template, so a new club needs no
+ * customer rows.)
  */
 export async function ensureDefaultActivities(clubId: string): Promise<void> {
   const existing = await db
@@ -37,21 +38,9 @@ export async function ensureDefaultActivities(clubId: string): Promise<void> {
     .where(eq(activity.clubId, clubId))
     .limit(1)
   if (existing.length > 0) return
-  const created = await db
+  await db
     .insert(activity)
     .values({ clubId, templateKey: DEFAULT_TEMPLATE_KEY })
-    .onConflictDoNothing()
-    .returning({ id: activity.id })
-  const activityId = created.at(0)?.id
-  if (!activityId) return
-  const customers = await db
-    .select({ id: customer.id })
-    .from(customer)
-    .where(eq(customer.clubId, clubId))
-  if (customers.length === 0) return
-  await db
-    .insert(customerActivityProfile)
-    .values(customers.map((c) => ({ clubId, customerId: c.id, activityId })))
     .onConflictDoNothing()
 }
 

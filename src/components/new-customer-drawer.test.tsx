@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { NewCustomerDrawer } from "./new-customer-drawer"
-import { createCustomer, updateCustomer } from "@/lib/customers.functions"
+import {
+  addCustomerToActivityList,
+  createCustomer,
+  updateCustomer,
+} from "@/lib/customers.functions"
+import { AppError } from "@/lib/errors"
 import { NO_LEVELS } from "@/lib/activities/levels"
 import { getTemplate } from "@/lib/activities/templates"
 import type { CustomerView } from "@/hooks/use-customer-view"
@@ -26,6 +31,7 @@ vi.mock("@/components/ui/drawer", () => {
 vi.mock("@/lib/customers.functions", () => ({
   createCustomer: vi.fn(() => Promise.resolve({})),
   updateCustomer: vi.fn(() => Promise.resolve({})),
+  addCustomerToActivityList: vi.fn(() => Promise.resolve({})),
 }))
 
 vi.mock("sonner", () => ({
@@ -204,5 +210,71 @@ describe("NewCustomerDrawer", () => {
         },
       })
     )
+  })
+
+  it("offers to add a customer who exists outside this activity", async () => {
+    const user = userEvent.setup()
+    vi.mocked(createCustomer).mockRejectedValueOnce(
+      new AppError(
+        "errors.customer.existsOutsideActivity",
+        "Ya existe un cliente con ese nombre y teléfono, pero no está en esta actividad.",
+        { customerId: "customer-9" }
+      )
+    )
+    render(
+      <NewCustomerDrawer
+        view={viewFor("pilates")}
+        open
+        onOpenChange={vi.fn()}
+      />
+    )
+
+    await user.type(screen.getByLabelText("Nombre completo"), "Marta Gil")
+    await user.type(
+      screen.getByLabelText("Correo electrónico"),
+      "marta@example.com"
+    )
+    await user.type(screen.getByLabelText("Teléfono"), "+54 9 11 4000 1000")
+    await user.click(screen.getByRole("combobox"))
+    await user.click(await screen.findByRole("option", { name: "Femenino" }))
+    await user.click(screen.getByRole("button", { name: "Agregar alumno" }))
+
+    await user.click(
+      await screen.findByRole("button", { name: "Añadir a Pilates" })
+    )
+    await waitFor(() =>
+      expect(addCustomerToActivityList).toHaveBeenCalledWith({
+        data: { id: "customer-9", activityId: "pilates-id", category: null },
+      })
+    )
+  })
+
+  it("refuses a phone without digits", async () => {
+    const user = userEvent.setup()
+    render(<NewCustomerDrawer view={padel} open onOpenChange={vi.fn()} />)
+
+    await user.type(screen.getByLabelText("Teléfono"), "no tengo")
+    await user.click(screen.getByRole("button", { name: "Agregar jugador" }))
+
+    expect(
+      await screen.findByText("El teléfono tiene que tener números")
+    ).toBeInTheDocument()
+    expect(createCustomer).not.toHaveBeenCalled()
+  })
+
+  it("says edits apply in every club", () => {
+    render(
+      <NewCustomerDrawer
+        view={padel}
+        customer={existingCustomer}
+        open
+        onOpenChange={vi.fn()}
+      />
+    )
+    expect(
+      screen.getByText(
+        "Los cambios se aplican en todos los clubes de la organización."
+      )
+    ).toBeInTheDocument()
   })
 })

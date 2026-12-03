@@ -22,8 +22,10 @@ import {
 import { assertBookingAllowed } from "@/lib/reservation-settings.server"
 import {
   createCustomerRecord,
+  addCustomerToActivity,
   findCustomerIdByName,
-  levelsActivityId,
+  requireOrganizationCustomer,
+  levelsTemplateKey,
 } from "@/lib/customers.server"
 import { AppError } from "@/lib/errors"
 import { bulkLoadClubProducts } from "@/lib/products.server"
@@ -55,6 +57,23 @@ function readableError(error: unknown): string {
 // Tools run while the response streams, after the request's own scope may be
 // gone, so each execute sets the organization and club for row-level security
 // itself.
+// The same name and phone is the same person: return them (in the default
+// activity) instead of failing.
+async function existingCustomer(
+  clubId: string,
+  error: unknown,
+  data: { category: string }
+) {
+  if (!(error instanceof AppError)) throw error
+  const customerId = error.params?.customerId
+  if (typeof customerId !== "string") throw error
+  if (error.code === "errors.customer.existsOutsideActivity")
+    return addCustomerToActivity(clubId, customerId, undefined, data.category)
+  if (error.code === "errors.customer.exists")
+    return requireOrganizationCustomer(customerId)
+  throw error
+}
+
 export function buildAiTools(ctx: AiToolContext) {
   const inClub = <T>(fn: () => PromiseLike<T>) =>
     withOrganizationScope(ctx.organizationId, () =>
@@ -101,8 +120,8 @@ export function buildAiTools(ctx: AiToolContext) {
               minAge != null && inAgeRange(minAge) ? minAge : undefined,
               maxAge != null && inAgeRange(maxAge) ? maxAge : undefined
             )
-            const activityId = (await levelsActivityId(ctx.clubId)) ?? null
-            const conds = [eq(customer.clubId, ctx.clubId)]
+            const templateKey = (await levelsTemplateKey(ctx.clubId)) ?? null
+            const conds = [eq(customer.organizationId, ctx.organizationId)]
             if (latest) conds.push(lte(customer.birthDate, latest))
             if (earliest) conds.push(gte(customer.birthDate, earliest))
             if (gender) conds.push(eq(customer.gender, gender))
@@ -125,7 +144,7 @@ export function buildAiTools(ctx: AiToolContext) {
                 customerActivityProfile,
                 and(
                   eq(customerActivityProfile.customerId, customer.id),
-                  sql`${customerActivityProfile.activityId} = ${activityId}`
+                  sql`${customerActivityProfile.templateKey} = ${templateKey}`
                 )
               )
               .where(and(...conds))
@@ -149,7 +168,7 @@ export function buildAiTools(ctx: AiToolContext) {
 
     createCustomer: tool({
       description:
-        "Create a new customer in the active club (requires user approval before it runs). Category codes are C4–C8 (men) and D4–D8 (women).",
+        "Create a new customer in the organization, shared by its clubs (requires user approval before it runs). When a customer with the same name and phone exists, returns them instead. Category codes are C4–C8 (men) and D4–D8 (women).",
       inputSchema: z.object({
         fullName: z.string().min(1),
         email: z.string().email(),
@@ -172,7 +191,9 @@ export function buildAiTools(ctx: AiToolContext) {
                 ok: false as const,
                 error: "Invalid birth date: use a real YYYY-MM-DD in the past.",
               }
-            const created = await createCustomerRecord(ctx.clubId, data)
+            const created = await createCustomerRecord(ctx.clubId, data).catch(
+              (error: unknown) => existingCustomer(ctx.clubId, error, data)
+            )
             return {
               ok: true as const,
               customer: { id: created.id, fullName: created.fullName },
@@ -261,10 +282,7 @@ export function buildAiTools(ctx: AiToolContext) {
               .values({
                 spaceId: courtRow.id,
                 customerName,
-                customerId: await findCustomerIdByName(
-                  ctx.clubId,
-                  customerName
-                ),
+                customerId: await findCustomerIdByName(customerName),
                 bookedBy: ctx.userName,
                 bookedByUserId: ctx.userId,
                 date,

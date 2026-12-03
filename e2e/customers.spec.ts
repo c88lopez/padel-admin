@@ -4,6 +4,7 @@ import {
   openDrawer,
   openRowMenu,
   selectOption,
+  uniquePhone,
   waitForHydration,
 } from "./helpers"
 
@@ -14,7 +15,7 @@ async function createCustomer(page: Page): Promise<string> {
   const dialog = await openDrawer(page, "Nuevo jugador")
   await dialog.getByLabel("Nombre completo").fill(name)
   await dialog.getByLabel("Correo electrónico").fill(`p${Date.now()}@e2e.test`)
-  await dialog.getByLabel("Teléfono").fill("+54 9 11 5011 1222")
+  await dialog.getByLabel("Teléfono").fill(uniquePhone())
   await selectOption(page, dialog, "Género", "Masculino")
   await selectOption(page, dialog, "Categoría", "C4")
   await dialog.getByRole("button", { name: "Agregar jugador" }).click()

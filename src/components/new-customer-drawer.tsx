@@ -8,7 +8,14 @@ import { BirthDatePicker } from "@/components/birth-date-picker"
 import { Button } from "@/components/ui/button"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
-import { createCustomer, updateCustomer } from "@/lib/customers.functions"
+import {
+  addCustomerToActivityList,
+  createCustomer,
+  updateCustomer,
+} from "@/lib/customers.functions"
+import { appErrorPayload, errorMessage } from "@/lib/errors"
+import { hasPhoneDigits } from "@/lib/person-keys"
+import { activityDisplayName } from "@/lib/activities/templates"
 import {
   Drawer,
   DrawerClose,
@@ -41,7 +48,10 @@ function makeSchema(hasLevels: boolean) {
   return z.object({
     fullName: z.string().min(1, "El nombre completo es obligatorio"),
     email: z.string().email("Correo electrónico no válido"),
-    phone: z.string().min(1, "El teléfono es obligatorio"),
+    phone: z
+      .string()
+      .min(1, "El teléfono es obligatorio")
+      .refine(hasPhoneDigits, "El teléfono tiene que tener números"),
     birthDate: z.date().optional(),
     gender: z.enum(["Male", "Female"], {
       error: "El género es obligatorio",
@@ -89,6 +99,10 @@ export function NewCustomerDrawer({
   const open = controlledOpen ?? internalOpen
   const setOpen = controlledOnOpenChange ?? setInternalOpen
   const isEditing = !!customer
+  // The organization's customer with this name and phone, when they exist but
+  // aren't in this activity yet: the form offers to add them instead.
+  const [existingId, setExistingId] = useState<string | null>(null)
+  const activityName = activityDisplayName(view.activity)
 
   const { status, progress, run, reset, schedule } = useSubmitLifecycle()
   const { levelScale } = view
@@ -120,6 +134,7 @@ export function NewCustomerDrawer({
         }
       )
       reset()
+      setExistingId(null)
     }
   }, [open, customer, form, reset])
 
@@ -131,6 +146,7 @@ export function NewCustomerDrawer({
   )
 
   function onSubmit(values: FormInput) {
+    setExistingId(null)
     const payload = {
       fullName: values.fullName,
       email: values.email,
@@ -154,9 +170,51 @@ export function NewCustomerDrawer({
         onSaved?.()
         schedule(() => setOpen(false), 900)
       },
-      onError: () => {
+      onError: (err) => {
+        const failure = appErrorPayload(err)
+        const customerId = failure?.params?.customerId
+        if (
+          failure?.code === "errors.customer.existsOutsideActivity" &&
+          typeof customerId === "string"
+        ) {
+          setExistingId(customerId)
+          return
+        }
         toast.error("Algo salió mal", {
-          description: "No se pudo guardar el cliente. Inténtalo de nuevo.",
+          description: errorMessage(
+            err,
+            "No se pudo guardar el cliente. Inténtalo de nuevo."
+          ),
+        })
+      },
+    })
+  }
+
+  function addExisting() {
+    if (!existingId) return
+    const values = form.getValues()
+    run({
+      action: () =>
+        addCustomerToActivityList({
+          data: {
+            id: existingId,
+            activityId: view.activity.id,
+            category: hasLevels ? values.category : null,
+          },
+        }),
+      onSuccess: () => {
+        toast.success(`Añadido a ${activityName}`, {
+          description: `${values.fullName} ya está en la lista.`,
+        })
+        onSaved?.()
+        schedule(() => setOpen(false), 900)
+      },
+      onError: (err) => {
+        toast.error("Algo salió mal", {
+          description: errorMessage(
+            err,
+            "No se pudo añadir el cliente. Inténtalo de nuevo."
+          ),
         })
       },
     })
@@ -176,6 +234,12 @@ export function NewCustomerDrawer({
             onSubmit={form.handleSubmit(onSubmit)}
             className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-2"
           >
+            {isEditing && (
+              <p className="text-sm text-muted-foreground">
+                Los cambios se aplican en todos los clubes de la organización.
+              </p>
+            )}
+
             <FormField
               control={form.control}
               name="fullName"
@@ -304,6 +368,26 @@ export function NewCustomerDrawer({
                   </FormItem>
                 )}
               />
+            )}
+
+            {existingId && (
+              <div
+                role="alert"
+                className="flex flex-col gap-3 rounded-2xl border p-3 text-sm"
+              >
+                <p>
+                  Ya existe un cliente con ese nombre y teléfono en otro club o
+                  actividad. ¿Quieres añadirlo a {activityName}?
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={addExisting}
+                  disabled={status === "submitting"}
+                >
+                  Añadir a {activityName}
+                </Button>
+              </div>
             )}
 
             <DrawerFooter className="px-0 pt-4">

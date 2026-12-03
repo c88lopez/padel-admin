@@ -1,7 +1,8 @@
-import { and, asc, count, eq, sql } from "drizzle-orm"
+import { and, asc, count, eq, ne, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
 import { customerActivityProfile, customer } from "@/db/schema"
+import type { Customer } from "@/db/schema"
 import {
   defaultCustomerActivity,
   primaryActivityFor,
@@ -9,16 +10,23 @@ import {
 } from "@/lib/activities.server"
 import { activityProvides } from "@/lib/activities/templates"
 import { AppError } from "@/lib/errors"
+import { organizationScope } from "@/lib/organization-scope.server"
+import { hasPhoneDigits, nameKey, phoneKey } from "@/lib/person-keys"
 import type { Gender } from "@/lib/customers"
 
-// Data access for the club's customers (no auth). Server-only so the
-// Postgres driver stays out of the client bundle. Wrapped by
-// customers.functions.ts and reused by reservations and the AI tools.
+// Data access for the organization's customers (no auth). Customers are shared
+// by the organization's clubs; their bookings and class sign-ups stay
+// club-scoped. Server-only so the Postgres driver stays out of the client
+// bundle. Wrapped by customers.functions.ts and reused by reservations and the
+// AI tools.
 //
 // A customer belongs to an activity when they have a customer_activity_profile
-// row for it (padel players, pilates students); one person can be in several.
-// The row also holds the activity's level, exposed as `category`. Calls that
-// name no activity use the club's default (see defaultCustomerActivity).
+// row for its template (padel players, pilates students), in every club of the
+// organization; one person can be in several. The row also holds the level,
+// exposed as `category`. Calls that name no activity use the club's default
+// (see defaultCustomerActivity).
+
+type Executor = typeof db | Tx
 
 export interface CustomerData {
   fullName: string
@@ -30,18 +38,32 @@ export interface CustomerData {
   category: string | null
 }
 
-export type CustomerRecord = typeof customer.$inferSelect & {
+export type CustomerRecord = Omit<Customer, "phoneKey" | "nameKey"> & {
   category: string | null
 }
 
-export async function levelsActivityId(
+const IDENTITY_UNIQUE = "customer_organization_id_phone_key_name_key_unique"
+
+const customerColumns = {
+  id: customer.id,
+  organizationId: customer.organizationId,
+  fullName: customer.fullName,
+  email: customer.email,
+  phone: customer.phone,
+  birthDate: customer.birthDate,
+  gender: customer.gender,
+  createdAt: customer.createdAt,
+}
+
+/** The template whose levels the club shows outside an activity's list. */
+export async function levelsTemplateKey(
   clubId: string
 ): Promise<string | undefined> {
-  return (await primaryActivityFor(clubId, "levels"))?.id
+  return (await primaryActivityFor(clubId, "levels"))?.templateKey
 }
 
 interface Membership {
-  activityId: string
+  templateKey: string
   level: string | null
 }
 
@@ -62,78 +84,180 @@ async function resolveMembership(
       "errors.activity.levelRequired",
       "Elige un nivel para esta actividad."
     )
-  return { activityId: target.id, level: hasLevels ? level : null }
+  return { templateKey: target.templateKey, level: hasLevels ? level : null }
 }
 
 async function saveMembership(
-  clubId: string,
+  executor: Executor,
   customerId: string,
-  { activityId, level }: Membership
+  { templateKey, level }: Membership
 ): Promise<void> {
-  await db
+  await executor
     .insert(customerActivityProfile)
-    .values({ clubId, customerId, activityId, level })
+    .values({
+      customerId,
+      templateKey,
+      level,
+      organizationId: organizationScope(),
+    })
     .onConflictDoUpdate({
       target: [
         customerActivityProfile.customerId,
-        customerActivityProfile.activityId,
+        customerActivityProfile.templateKey,
       ],
       set: { level },
     })
 }
 
+async function hasMembership(
+  customerId: string,
+  templateKey: string
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: customerActivityProfile.id })
+    .from(customerActivityProfile)
+    .where(
+      and(
+        eq(customerActivityProfile.customerId, customerId),
+        eq(customerActivityProfile.templateKey, templateKey)
+      )
+    )
+    .limit(1)
+  return rows.length > 0
+}
+
 /** Puts a customer in an activity, keeping any level they already have. */
 export async function joinActivity(
   tx: Tx,
-  clubId: string,
   customerId: string,
-  activityId: string
+  templateKey: string
 ): Promise<void> {
   await tx
     .insert(customerActivityProfile)
-    .values({ clubId, customerId, activityId })
+    .values({
+      customerId,
+      templateKey,
+      organizationId: organizationScope(),
+    })
     .onConflictDoNothing()
 }
 
+// Refuses a phone without digits, or the name and phone of another customer
+// of the organization. A shared phone with a different name (a family) is
+// fine. When that customer isn't in the activity yet the error says so
+// (existsOutsideActivity), so the form can offer to add them instead.
+async function assertIdentityFree(
+  data: { fullName: string; phone: string },
+  membership: Membership | undefined,
+  exceptId?: string
+): Promise<void> {
+  if (!hasPhoneDigits(data.phone))
+    throw new AppError(
+      "errors.customer.phoneInvalid",
+      "El teléfono tiene que tener números."
+    )
+  const rows = await db
+    .select({ id: customer.id })
+    .from(customer)
+    .where(
+      and(
+        eq(customer.organizationId, organizationScope()),
+        eq(customer.phoneKey, phoneKey(data.phone)),
+        eq(customer.nameKey, nameKey(data.fullName)),
+        exceptId ? ne(customer.id, exceptId) : undefined
+      )
+    )
+    .limit(1)
+  const taken = rows.at(0)
+  if (!taken) return
+  if (membership && !(await hasMembership(taken.id, membership.templateKey)))
+    throw new AppError(
+      "errors.customer.existsOutsideActivity",
+      "Ya existe un cliente con ese nombre y teléfono, pero no está en esta actividad.",
+      { customerId: taken.id }
+    )
+  throw new AppError(
+    "errors.customer.exists",
+    "Ya existe un cliente con ese nombre y teléfono.",
+    { customerId: taken.id }
+  )
+}
+
+// A save that lost a race to the unique index gets the same error.
+async function rethrowIdentityTaken(
+  error: unknown,
+  data: { fullName: string; phone: string },
+  membership: Membership | undefined,
+  exceptId?: string
+): Promise<never> {
+  const cause = (error as { cause?: { constraint?: string } }).cause
+  if (cause?.constraint === IDENTITY_UNIQUE)
+    await assertIdentityFree(data, membership, exceptId)
+  throw error
+}
+
 /**
- * The customers of one activity, with their level in it; or, without an
- * activity, every customer in the club with their level in the levels
- * activity (e.g. to pick a class attendee).
+ * The organization's customer, read in the request's scope: foreign keys
+ * ignore row-level security, so every write that takes a customer id checks it
+ * here first.
+ */
+export async function requireOrganizationCustomer(
+  customerId: string,
+  executor: Executor = db
+): Promise<CustomerRecord> {
+  const rows = await executor
+    .select(customerColumns)
+    .from(customer)
+    .where(
+      and(
+        eq(customer.id, customerId),
+        eq(customer.organizationId, organizationScope())
+      )
+    )
+    .limit(1)
+  const row = rows.at(0)
+  if (!row)
+    throw new AppError("errors.customer.notFound", "Ese cliente ya no existe.")
+  return { ...row, category: null }
+}
+
+/**
+ * The organization's customers of one activity (by template), with their
+ * level in it; or, without one, every customer of the organization with their
+ * level in the club's levels activity (e.g. to pick a class attendee).
  */
 export async function listCustomerRecords(
   clubId: string,
-  activityId?: string
+  templateKey?: string
 ): Promise<CustomerRecord[]> {
-  if (activityId) {
+  const organizationId = organizationScope()
+  if (templateKey) {
     const rows = await db
-      .select({ row: customer, level: customerActivityProfile.level })
+      .select({ row: customerColumns, level: customerActivityProfile.level })
       .from(customer)
       .innerJoin(
         customerActivityProfile,
         and(
           eq(customerActivityProfile.customerId, customer.id),
-          eq(customerActivityProfile.activityId, activityId)
+          eq(customerActivityProfile.templateKey, templateKey)
         )
       )
-      .where(eq(customer.clubId, clubId))
+      .where(eq(customer.organizationId, organizationId))
       .orderBy(asc(customer.fullName))
     return rows.map(({ row, level }) => ({ ...row, category: level }))
   }
-  const levelsId = (await levelsActivityId(clubId)) ?? null
+  const levelsKey = (await levelsTemplateKey(clubId)) ?? null
   const rows = await db
-    .select({
-      row: customer,
-      level: customerActivityProfile.level,
-    })
+    .select({ row: customerColumns, level: customerActivityProfile.level })
     .from(customer)
     .leftJoin(
       customerActivityProfile,
       and(
         eq(customerActivityProfile.customerId, customer.id),
-        sql`${customerActivityProfile.activityId} = ${levelsId}`
+        sql`${customerActivityProfile.templateKey} = ${levelsKey}`
       )
     )
-    .where(eq(customer.clubId, clubId))
+    .where(eq(customer.organizationId, organizationId))
     .orderBy(asc(customer.fullName))
   return rows.map(({ row, level }) => ({ ...row, category: level }))
 }
@@ -145,14 +269,22 @@ export async function createCustomerRecord(
 ): Promise<CustomerRecord> {
   const { category, ...values } = data
   const membership = await resolveMembership(clubId, activityId, category)
-  const [created] = await db
-    .insert(customer)
-    .values({ ...values, clubId })
-    .returning()
-  if (membership) await saveMembership(clubId, created.id, membership)
-  return { ...created, category: membership?.level ?? null }
+  await assertIdentityFree(values, membership)
+  try {
+    return await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(customer)
+        .values({ ...values, organizationId: organizationScope() })
+        .returning(customerColumns)
+      if (membership) await saveMembership(tx, created.id, membership)
+      return { ...created, category: membership?.level ?? null }
+    })
+  } catch (error) {
+    return rethrowIdentityTaken(error, values, membership)
+  }
 }
 
+/** Edits a customer for every club of the organization. */
 export async function updateCustomerRecord(
   clubId: string,
   data: { id: string } & CustomerData,
@@ -160,44 +292,75 @@ export async function updateCustomerRecord(
 ): Promise<CustomerRecord | undefined> {
   const { id, category, ...values } = data
   const membership = await resolveMembership(clubId, activityId, category)
-  const rows = await db
-    .update(customer)
-    .set(values)
-    .where(and(eq(customer.id, id), eq(customer.clubId, clubId)))
-    .returning()
-  const updated = rows.at(0)
-  if (!updated) return undefined
-  if (membership) await saveMembership(clubId, updated.id, membership)
-  return { ...updated, category: membership?.level ?? null }
+  // Renaming onto someone else is refused outright, never "add them instead".
+  await assertIdentityFree(values, undefined, id)
+  try {
+    return await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(customer)
+        .set(values)
+        .where(
+          and(
+            eq(customer.id, id),
+            eq(customer.organizationId, organizationScope())
+          )
+        )
+        .returning(customerColumns)
+      const updated = rows.at(0)
+      if (!updated) return undefined
+      if (membership) await saveMembership(tx, updated.id, membership)
+      return { ...updated, category: membership?.level ?? null }
+    })
+  } catch (error) {
+    return rethrowIdentityTaken(error, values, undefined, id)
+  }
 }
 
-export async function deleteCustomerRecord(
+/**
+ * Adds an existing customer to an activity (the form's way out when the
+ * person it was creating already exists), with the level chosen there.
+ */
+export async function addCustomerToActivity(
   clubId: string,
+  id: string,
+  activityId: string | undefined,
+  level: string | null
+): Promise<CustomerRecord> {
+  const membership = await resolveMembership(clubId, activityId, level)
+  const found = await requireOrganizationCustomer(id)
+  if (membership) await saveMembership(db, id, membership)
+  return { ...found, category: membership?.level ?? null }
+}
+
+/** Deletes a customer from the organization, with their sign-ups everywhere. */
+export async function deleteCustomerRecord(
   id: string
 ): Promise<{ id: string }> {
   await db
     .delete(customer)
-    .where(and(eq(customer.id, id), eq(customer.clubId, clubId)))
+    .where(
+      and(eq(customer.id, id), eq(customer.organizationId, organizationScope()))
+    )
   return { id }
 }
 
 /**
- * Takes a customer out of one activity's list. Someone left in no activity is
- * deleted, as deleteCustomerRecord does.
+ * Takes a customer out of one activity's list, in every club. Someone left in
+ * no activity is deleted, as deleteCustomerRecord does.
  */
 export async function removeCustomerFromActivity(
-  clubId: string,
   id: string,
-  activityId: string
+  templateKey: string
 ): Promise<{ id: string; deleted: boolean }> {
+  const organizationId = organizationScope()
   return db.transaction(async (tx) => {
     await tx
       .delete(customerActivityProfile)
       .where(
         and(
           eq(customerActivityProfile.customerId, id),
-          eq(customerActivityProfile.activityId, activityId),
-          eq(customerActivityProfile.clubId, clubId)
+          eq(customerActivityProfile.templateKey, templateKey),
+          eq(customerActivityProfile.organizationId, organizationId)
         )
       )
     const [{ value }] = await tx
@@ -207,29 +370,30 @@ export async function removeCustomerFromActivity(
     if (value > 0) return { id, deleted: false }
     await tx
       .delete(customer)
-      .where(and(eq(customer.id, id), eq(customer.clubId, clubId)))
+      .where(
+        and(eq(customer.id, id), eq(customer.organizationId, organizationId))
+      )
     return { id, deleted: true }
   })
 }
 
 /**
- * The customer a free-text booking name refers to: an exact match on the full
- * name (ignoring case and surrounding spaces) that identifies exactly one
- * customer in the club. Ambiguous or unknown names return null.
+ * The customer a free-text booking name refers to: the normalized name
+ * (nameKey) of exactly one customer in the organization. Ambiguous or unknown
+ * names return null.
  */
 export async function findCustomerIdByName(
-  clubId: string,
   name: string
 ): Promise<string | null> {
-  const normalized = name.trim().toLowerCase()
-  if (!normalized) return null
+  const key = nameKey(name)
+  if (!key) return null
   const matches = await db
     .select({ id: customer.id })
     .from(customer)
     .where(
       and(
-        eq(customer.clubId, clubId),
-        sql`lower(trim(${customer.fullName})) = ${normalized}`
+        eq(customer.organizationId, organizationScope()),
+        eq(customer.nameKey, key)
       )
     )
     .limit(2)

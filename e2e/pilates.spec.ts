@@ -4,6 +4,7 @@ import {
   PLATFORM_CLUBS,
   openDrawer,
   selectOption,
+  uniquePhone,
   waitForHydration,
 } from "./helpers"
 
@@ -87,4 +88,46 @@ test("pilates customers are students, listed apart from customers", async ({
   await expect(page.getByRole("heading", { name: "Jugadores" })).toBeVisible()
   await page.getByPlaceholder("Buscar jugadores...").fill(name)
   await expect(page.getByRole("cell", { name, exact: true })).toHaveCount(0)
+})
+
+test("a padel player signing up for pilates is added, not duplicated", async ({
+  page,
+}) => {
+  const name = `E2E Both ${Date.now()}`
+  const phone = uniquePhone()
+  const fill = async (title: string, gender: string) => {
+    const dialog = await openDrawer(page, title)
+    await dialog.getByLabel("Nombre completo").fill(name)
+    await dialog
+      .getByLabel("Correo electrónico")
+      .fill(`b${Date.now()}@e2e.test`)
+    await dialog.getByLabel("Teléfono").fill(phone)
+    await selectOption(page, dialog, "Género", gender)
+    return dialog
+  }
+
+  await page.goto("/customers")
+  await waitForHydration(page)
+  await expect(page.getByRole("heading", { name: "Jugadores" })).toBeVisible()
+  const player = await fill("Nuevo jugador", "Femenino")
+  await selectOption(page, player, "Categoría", "D5")
+  await player.getByRole("button", { name: "Agregar jugador" }).click()
+  await expect(page.getByText("Jugador creado")).toBeVisible()
+
+  // The same name and phone (written differently) from the students list.
+  const sidebar = page.locator('[data-sidebar="content"]')
+  await page.goto("/")
+  await waitForHydration(page)
+  await sidebar.getByRole("link", { name: "Alumnos", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Alumnos" })).toBeVisible()
+  const student = await fill("Nuevo alumno", "Femenino")
+  await student.getByLabel("Teléfono").fill(phone.replace(/\D/g, ""))
+  await student.getByRole("button", { name: "Agregar alumno" }).click()
+  await student.getByRole("button", { name: "Añadir a Pilates" }).click()
+  await expect(page.getByText("Añadido a Pilates")).toBeVisible()
+
+  await page.reload()
+  await waitForHydration(page)
+  await page.getByPlaceholder("Buscar alumnos...").fill(name)
+  await expect(page.getByRole("cell", { name, exact: true })).toHaveCount(1)
 })
