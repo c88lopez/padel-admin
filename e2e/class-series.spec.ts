@@ -136,15 +136,26 @@ test("repeats a class, signs up to all, edits and deletes with scopes", async ({
     })
     .check()
   await attendees.getByRole("button", { name: "Agregar", exact: true }).click()
-  await expect(page.getByText(/inscripto en 4 clases$/)).toBeVisible()
+  const signedUp = page.getByText(/inscripto en 4 clases$/)
+  await expect(signedUp).toBeVisible()
+  const customer = (await signedUp.textContent())?.replace(
+    / inscripto en 4 clases$/,
+    ""
+  )
   await attendees.getByRole("button", { name: "Cerrar" }).click()
   await expect(attendees).toBeHidden()
-  await expect(
-    (await classRow(page, court, dates[3])).getByRole("cell", {
-      name: "1",
-      exact: true,
-    })
-  ).toBeVisible()
+  const count = (await classRow(page, court, dates[3])).getByRole("cell", {
+    name: "1",
+    exact: true,
+  })
+  await expect(count).toBeVisible()
+
+  // Hovering the count lists who signed up.
+  await count.getByText("1", { exact: true }).hover()
+  const signUps = page.locator('[data-slot="hover-card-content"]')
+  await expect(signUps.getByRole("listitem")).toHaveText([customer ?? ""])
+  await page.mouse.move(0, 0)
+  await expect(signUps).toBeHidden()
 
   // Move the rest of the series (from the second class) to 16:00.
   const edit = page.getByRole("dialog", { name: "Editar clase" })

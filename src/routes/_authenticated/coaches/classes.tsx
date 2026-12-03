@@ -25,6 +25,7 @@ import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
 import { NewClassDrawer } from "@/components/new-class-drawer"
 import { ClassAttendeesDrawer } from "@/components/class-attendees-drawer"
+import { ClassAttendeesHover } from "@/components/class-attendees-hover"
 import { SeriesScopeDialog } from "@/components/series-scope-dialog"
 import { RowActions } from "@/components/row-actions"
 import { SpaceTimeline } from "@/components/space-timeline"
@@ -81,7 +82,8 @@ const statusVariant: Record<ClassStatus, "default" | "secondary" | "outline"> =
 // A table row: a class, or a series shown once (its next class's fields, or
 // its last one's once it's over) with its classes as nested rows.
 type ClassRow = ClassRecord & {
-  group?: { next: ClassRecord | null; remaining: number }
+  // `classId` is the class whose fields the row shows.
+  group?: { next: ClassRecord | null; remaining: number; classId: string }
   subRows?: ClassRow[]
 }
 
@@ -95,11 +97,16 @@ function toRows(classes: ClassRecord[], hideCompleted: boolean): ClassRow[] {
       return hideCompleted && isCompleted(group.item) ? [] : [group.item]
     }
     if (hideCompleted && !group.next) return []
+    const shown = group.next ?? group.last
     return [
       {
-        ...(group.next ?? group.last),
+        ...shown,
         id: `series:${group.seriesId}`,
-        group: { next: group.next, remaining: group.remaining },
+        group: {
+          next: group.next,
+          remaining: group.remaining,
+          classId: shown.id,
+        },
         subRows: hideCompleted
           ? group.items.filter((c) => !isCompleted(c))
           : group.items,
@@ -342,6 +349,18 @@ function buildColumns(
         c.capacity === null
           ? String(c.attendeeCount)
           : `${c.attendeeCount} / ${c.capacity}`,
+      // Who signed up, on hover. A series row's count is its next class's.
+      cell: ({ row, getValue }) => {
+        const { group, id, attendeeCount, date } = row.original
+        return (
+          <ClassAttendeesHover
+            classId={group?.classId ?? id}
+            label={getValue<string>()}
+            count={attendeeCount}
+            title={group ? `Inscriptos el ${date}` : undefined}
+          />
+        )
+      },
     },
     {
       id: "status",
