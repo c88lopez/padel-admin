@@ -4,9 +4,9 @@ import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
 import { format } from "date-fns"
 import { toast } from "sonner"
-import { IconCalendar, IconPlus, IconTrash } from "@tabler/icons-react"
+import { IconPlus, IconTrash } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
+import { FormDateField } from "@/components/form-date-field"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import {
@@ -28,18 +28,12 @@ import {
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/app-settings"
 import { createSale } from "@/lib/sales.functions"
 import { errorMessage } from "@/lib/errors"
@@ -147,41 +141,7 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
             onSubmit={form.handleSubmit(onSubmit)}
             className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-2"
           >
-            <FormField
-              control={form.control}
-              name="date"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Fecha</FormLabel>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <FormControl>
-                        <Button
-                          variant="outline"
-                          className={cn(
-                            "w-full justify-start text-left font-normal",
-                            !field.value && "text-muted-foreground"
-                          )}
-                        >
-                          <IconCalendar className="mr-2 size-4" />
-                          {field.value
-                            ? format(field.value, "PPP")
-                            : "Elige una fecha"}
-                        </Button>
-                      </FormControl>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <Calendar
-                        mode="single"
-                        selected={field.value}
-                        onSelect={field.onChange}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            <FormDateField control={form.control} name="date" label="Fecha" />
 
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">

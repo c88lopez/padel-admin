@@ -4,9 +4,8 @@ import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
 import { format } from "date-fns"
 import { toast } from "sonner"
-import { IconCalendar } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
-import { Calendar } from "@/components/ui/calendar"
+import { FormDateField, beforeToday } from "@/components/form-date-field"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import {
@@ -28,11 +27,6 @@ import {
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -41,7 +35,6 @@ import {
 } from "@/components/ui/select"
 import { allLevels } from "@/lib/activities/levels"
 import type { LevelScale } from "@/lib/activities/levels"
-import { cn } from "@/lib/utils"
 import { createTournament, updateTournament } from "@/lib/tournaments.functions"
 
 const TOURNAMENT_FORMATS = [
@@ -182,43 +175,11 @@ export function NewTournamentDrawer({
               )}
             />
 
-            <FormField
+            <FormDateField
               control={form.control}
               name="date"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Fecha</FormLabel>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <FormControl>
-                        <Button
-                          variant="outline"
-                          className={cn(
-                            "w-full justify-start text-left font-normal",
-                            !field.value && "text-muted-foreground"
-                          )}
-                        >
-                          <IconCalendar className="mr-2 size-4" />
-                          {field.value
-                            ? format(field.value, "PPP")
-                            : "Elige una fecha"}
-                        </Button>
-                      </FormControl>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0" align="start">
-                      <Calendar
-                        mode="single"
-                        selected={field.value}
-                        onSelect={field.onChange}
-                        disabled={(date) =>
-                          date < new Date(new Date().setHours(0, 0, 0, 0))
-                        }
-                      />
-                    </PopoverContent>
-                  </Popover>
-                  <FormMessage />
-                </FormItem>
-              )}
+              label="Fecha"
+              disabledDates={beforeToday}
             />
 
             <FormField

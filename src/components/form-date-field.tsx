@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { format } from "date-fns"
 import { IconCalendar } from "@tabler/icons-react"
 import type { Control, FieldPath, FieldValues } from "react-hook-form"
@@ -39,33 +40,58 @@ export function FormDateField<T extends FieldValues>({
       render={({ field }) => (
         <FormItem>
           <FormLabel>{label}</FormLabel>
-          <Popover>
-            <PopoverTrigger asChild>
-              <FormControl>
-                <Button
-                  variant="outline"
-                  className={cn(
-                    "w-full justify-start text-left font-normal",
-                    !field.value && "text-muted-foreground"
-                  )}
-                >
-                  <IconCalendar className="mr-2 size-4" />
-                  {field.value ? format(field.value, "PPP") : "Elige una fecha"}
-                </Button>
-              </FormControl>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="single"
-                selected={field.value}
-                onSelect={field.onChange}
-                disabled={disabledDates}
-              />
-            </PopoverContent>
-          </Popover>
+          <DatePopover
+            value={field.value}
+            onChange={field.onChange}
+            disabledDates={disabledDates}
+          />
           <FormMessage />
         </FormItem>
       )}
     />
+  )
+}
+
+/** Days before today, for fields that only take today or later. */
+export function beforeToday(date: Date) {
+  return date < new Date(new Date().setHours(0, 0, 0, 0))
+}
+
+interface DatePopoverProps {
+  value?: Date
+  onChange: (date: Date | undefined) => void
+  disabledDates?: (date: Date) => boolean
+}
+
+function DatePopover({ value, onChange, disabledDates }: DatePopoverProps) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <FormControl>
+          <Button
+            variant="outline"
+            className={cn(
+              "w-full justify-start text-left font-normal",
+              !value && "text-muted-foreground"
+            )}
+          >
+            <IconCalendar className="mr-2 size-4" />
+            {value ? format(value, "PPP") : "Elige una fecha"}
+          </Button>
+        </FormControl>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={value}
+          onSelect={(date) => {
+            onChange(date)
+            setOpen(false)
+          }}
+          disabled={disabledDates}
+        />
+      </PopoverContent>
+    </Popover>
   )
 }
