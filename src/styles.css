@@ -162,3 +162,47 @@
 [data-sidebar="menu-sub-button"][data-active="true"] > svg {
   @apply text-sidebar-primary-foreground;
 }
+
+/* The club switch overlay (club-switch-overlay.tsx): a band of the new club's
+   color sweeping across the blur, and its avatar breathing in the middle. */
+@keyframes club-switch-sweep {
+  from {
+    transform: translateX(-100%) skewX(-20deg);
+  }
+  to {
+    transform: translateX(300%) skewX(-20deg);
+  }
+}
+@keyframes club-switch-breathe {
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 14px
+      color-mix(in oklch, var(--club-switch-color) 18%, transparent);
+  }
+}
+.club-switch-sweep {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 40%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklch, var(--club-switch-color) 22%, transparent),
+    transparent
+  );
+  animation: club-switch-sweep 1.6s ease-in-out infinite;
+}
+.club-switch-logo {
+  box-shadow: 0 0 0 0
+    color-mix(in oklch, var(--club-switch-color) 18%, transparent);
+  animation: club-switch-breathe 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .club-switch-sweep {
+    display: none;
+  }
+  .club-switch-logo {
+    animation: none;
+  }
+}

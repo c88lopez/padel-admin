@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react"
-import type { CSSProperties } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   IconSettings,
   IconDotsVertical,
@@ -18,11 +17,12 @@ import {
 import { authClient } from "@/lib/auth-client"
 import { setActiveClub } from "@/lib/clubs.functions"
 import type { ClubContext } from "@/lib/clubs.functions"
-import { accentColor } from "@/lib/ui-settings"
+import { clubAvatarStyle, initialsFromName } from "@/lib/club-avatar"
 import { activeSidebarItem, sidebarGroups } from "@/lib/navigation"
 import { activityDisplayName } from "@/lib/activities/templates"
 import type { SidebarNavItem } from "@/lib/navigation"
 import { errorMessage } from "@/lib/errors"
+import { ClubSwitchOverlay } from "@/components/club-switch-overlay"
 
 import {
   Sidebar,
@@ -73,23 +73,6 @@ function NavGroup({
   )
 }
 
-function initialsFromName(name: string | undefined | null) {
-  if (!name) return "?"
-  return name
-    .split(" ")
-    .map((p) => p[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase()
-}
-
-// Background/foreground for a club's avatar in its own accent color.
-function clubAvatarStyle(accent: string): CSSProperties {
-  const color = accentColor(accent)
-  return { backgroundColor: color.swatch, color: color.primaryForeground }
-}
-
 // The active club's avatar uses `bg-primary`, which is already its accent.
 function ClubBrand({ initials, name }: { initials: string; name: string }) {
   return (
@@ -112,20 +95,37 @@ function ClubSwitcher({
   activeInitials: string
 }) {
   const router = useRouter()
-  const [pending, setPending] = useState(false)
+  const [switchingTo, setSwitchingTo] = useState<{
+    id: string
+    name: string
+    accent: string | null
+  } | null>(null)
 
-  async function switchClub(clubId: string) {
-    if (clubId === context.activeClubId) return
-    setPending(true)
+  // router.invalidate() resolves while the stale data is still on screen (the
+  // loaders refetch in the background), so the overlay stays up until the
+  // rendered context is the new club's. The timeout only guards against it
+  // never arriving.
+  useEffect(() => {
+    if (!switchingTo) return
+    if (switchingTo.id === context.activeClubId) {
+      setSwitchingTo(null)
+      return
+    }
+    const timeout = setTimeout(() => setSwitchingTo(null), 15_000)
+    return () => clearTimeout(timeout)
+  }, [switchingTo, context.activeClubId])
+
+  async function switchClub(club: ClubContext["clubs"][number]) {
+    if (club.id === context.activeClubId) return
+    setSwitchingTo({ id: club.id, name: club.name, accent: club.accent })
     try {
-      await setActiveClub({ data: { clubId } })
+      await setActiveClub({ data: { clubId: club.id } })
       await router.invalidate()
     } catch (error) {
+      setSwitchingTo(null)
       toast.error("No se pudo cambiar de club", {
         description: errorMessage(error, "Inténtalo de nuevo."),
       })
-    } finally {
-      setPending(false)
     }
   }
 
@@ -141,10 +141,11 @@ function ClubSwitcher({
 
   return (
     <DropdownMenu>
+      <ClubSwitchOverlay target={switchingTo} />
       <DropdownMenuTrigger asChild>
         <SidebarMenuButton
           className="h-11 data-[state=open]:bg-sidebar-accent"
-          disabled={pending}
+          disabled={switchingTo !== null}
         >
           <ClubBrand initials={activeInitials} name={activeName} />
           <IconSelector className="ml-auto size-4 shrink-0 opacity-50" />
@@ -154,7 +155,7 @@ function ClubSwitcher({
         {context.clubs.map((club) => (
           <DropdownMenuItem
             key={club.id}
-            onSelect={() => void switchClub(club.id)}
+            onSelect={() => void switchClub(club)}
             className="gap-2"
           >
             <div
