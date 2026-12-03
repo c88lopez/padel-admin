@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { format } from "date-fns"
 import { es } from "react-day-picker/locale"
 import { IconCalendar } from "@tabler/icons-react"
@@ -21,8 +22,9 @@ interface Props {
 // dropdowns, since a birth date is usually decades back from today.
 export function BirthDatePicker({ value, onChange }: Props) {
   const today = new Date()
+  const [open, setOpen] = useState(false)
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <FormControl>
           <Button
@@ -47,7 +49,10 @@ export function BirthDatePicker({ value, onChange }: Props) {
           defaultMonth={value ?? new Date(today.getFullYear() - 30, 0)}
           disabled={{ after: today }}
           selected={value}
-          onSelect={onChange}
+          onSelect={(date) => {
+            onChange(date)
+            setOpen(false)
+          }}
         />
       </PopoverContent>
     </Popover>
