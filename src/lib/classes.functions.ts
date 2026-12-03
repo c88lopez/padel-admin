@@ -8,6 +8,7 @@ import {
   coach,
   coachClass,
   coachClassAttendee,
+  customer,
   space,
 } from "@/db/schema"
 import { currentClubId, requireClubId } from "@/lib/auth.server"
@@ -88,6 +89,11 @@ const classSeriesInput = classInput
   .omit({ date: true })
   .extend({ rule: recurrenceRule })
 
+export interface ClassAttendeeName {
+  id: string
+  name: string
+}
+
 export interface ClassRecord {
   id: string
   coachId: string | null
@@ -102,6 +108,8 @@ export interface ClassRecord {
   durationMinutes: number
   capacity: number | null
   attendeeCount: number
+  // Who signed up, in sign-up order (the list's hover shows them).
+  attendees: ClassAttendeeName[]
   // The series the class belongs to; null for a one-off class.
   series: { id: string; rule: RecurrenceRule } | null
 }
@@ -124,8 +132,16 @@ export const listClasses = createServerFn({ method: "GET" }).handler(
         startTime: coachClass.startTime,
         durationMinutes: coachClass.durationMinutes,
         capacity: coachClass.capacity,
-        attendeeCount: sql<number>`(
-          select count(*)::int from ${coachClassAttendee}
+        attendees: sql<ClassAttendeeName[]>`(
+          select coalesce(
+            json_agg(
+              json_build_object('id', ${customer.id}, 'name', ${customer.fullName})
+              order by ${coachClassAttendee.createdAt}
+            ),
+            '[]'
+          )
+          from ${coachClassAttendee}
+          join ${customer} on ${customer.id} = ${coachClassAttendee.customerId}
           where ${coachClassAttendee.coachClassId} = ${coachClass.id}
         )`,
         series: classSeries,
@@ -140,6 +156,7 @@ export const listClasses = createServerFn({ method: "GET" }).handler(
     return rows.map(({ series, ...row }) => ({
       ...row,
       coachName: row.coachName ?? "—",
+      attendeeCount: row.attendees.length,
       series: series && { id: series.id, rule: seriesRule(series) },
     }))
   }

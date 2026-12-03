@@ -25,6 +25,7 @@ import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
 import { NewClassDrawer } from "@/components/new-class-drawer"
 import { ClassAttendeesDrawer } from "@/components/class-attendees-drawer"
+import { ClassAttendeesHover } from "@/components/class-attendees-hover"
 import { SeriesScopeDialog } from "@/components/series-scope-dialog"
 import { RowActions } from "@/components/row-actions"
 import { SpaceTimeline } from "@/components/space-timeline"
@@ -342,6 +343,13 @@ function buildColumns(
         c.capacity === null
           ? String(c.attendeeCount)
           : `${c.attendeeCount} / ${c.capacity}`,
+      // Who signed up, on hover. A series row's count is its next class's.
+      cell: ({ row, getValue }) => (
+        <ClassAttendeesHover
+          label={getValue<string>()}
+          attendees={row.original.attendees}
+        />
+      ),
     },
     {
       id: "status",
