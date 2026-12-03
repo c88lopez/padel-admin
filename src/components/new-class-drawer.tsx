@@ -65,6 +65,8 @@ interface Props {
   courts: SpaceRecord[]
   activities: ActivityRecord[]
   coachClass?: ClassData
+  // Editing a series' class for these classes, without asking which.
+  seriesScope?: SeriesScope
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onSaved?: () => void
@@ -76,6 +78,7 @@ export function NewClassDrawer({
   courts: allCourts,
   activities,
   coachClass,
+  seriesScope,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSaved,
@@ -194,6 +197,12 @@ export function NewClassDrawer({
 
   // A series' class asks which classes the change is for first.
   function onSubmit(values: ClassFormInput) {
+    if (series && rule && seriesScope) {
+      // Kept for confirming removals, which saves again with it.
+      setScope(seriesScope)
+      save(values, { saveScope: seriesScope })
+      return
+    }
     if (series && rule) {
       setPending(values)
       setScopeOpen(true)
@@ -311,7 +320,11 @@ export function NewClassDrawer({
       <DrawerContent>
         <DrawerHeader>
           <DrawerTitle>
-            {isEditing ? "Editar clase" : "Nueva clase"}
+            {seriesScope === "all"
+              ? "Editar serie"
+              : isEditing
+                ? "Editar clase"
+                : "Nueva clase"}
           </DrawerTitle>
         </DrawerHeader>
         <Form {...form}>

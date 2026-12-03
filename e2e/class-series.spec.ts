@@ -96,6 +96,23 @@ test("repeats a class, signs up to all, edits and deletes with scopes", async ({
   await expect(page.getByText("Clase recurrente programada")).toBeVisible()
   await expect(drawer).toBeHidden()
 
+  // The list shows the series once, with its classes nested under it.
+  const seriesRow = await classRow(page, court, dates[0])
+  await expect(seriesRow).toHaveCount(1)
+  await expect(seriesRow).toContainText("Cada 2 semanas el lun., mié., 4 veces")
+  await expect(seriesRow).toContainText(`Próxima: ${dates[0]}`)
+  await expect(seriesRow).toContainText("4 restantes")
+  await seriesRow.getByRole("button", { name: "Ver fechas" }).click()
+  for (const date of dates.slice(1)) {
+    await expect(
+      page.getByRole("row", { name: new RegExp(court) }).filter({
+        hasText: date,
+      })
+    ).toHaveCount(1)
+  }
+
+  // The rest works on each class's own row.
+  await page.getByLabel("Ver todas las fechas").click()
   for (const date of dates) {
     const row = await classRow(page, court, date)
     await expect(row).toContainText("15:00")
@@ -191,4 +208,19 @@ test("repeats a class, signs up to all, edits and deletes with scopes", async ({
   await expect(await classRow(page, court, dates[1])).toHaveCount(0)
   await expect(await classRow(page, court, dates[3])).toHaveCount(0)
   await expect(await classRow(page, court, dates[0])).toHaveCount(1)
+
+  // And the series as a whole, from its row (still expanded from before, so
+  // its class shows under it).
+  await page.getByLabel("Ver todas las fechas").click()
+  const confirm = page.getByRole("alertdialog", { name: "¿Estás seguro?" })
+  await openFromRow(
+    page,
+    (await classRow(page, court, dates[0])).first(),
+    "Eliminar serie",
+    confirm
+  )
+  await confirm.getByRole("button", { name: "Eliminar serie" }).click()
+  await expect(confirm).toBeHidden()
+  await expect(page.getByText("Serie eliminada")).toBeVisible()
+  await expect(await classRow(page, court, dates[0])).toHaveCount(0)
 })
