@@ -274,6 +274,13 @@
       "when": 1796327763685,
       "tag": "0038_organization_customers",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796360070109,
+      "tag": "0039_drop_booking_limit",
+      "breakpoints": true
     }
   ]
 }

@@ -302,23 +302,6 @@ function ReservationSettingsPage() {
                 onBlur={flush}
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="maxConcurrentPerCustomer">
-                Máx. de reservas activas por jugador
-              </Label>
-              <Input
-                id="maxConcurrentPerCustomer"
-                type="number"
-                min={1}
-                value={reservations.maxConcurrentPerCustomer}
-                onChange={(e) =>
-                  updateLocal({
-                    maxConcurrentPerCustomer: clampNumber(e.target.value, 1),
-                  })
-                }
-                onBlur={flush}
-              />
-            </div>
           </div>
         </SettingsSection>
       </SettingsSectionList>

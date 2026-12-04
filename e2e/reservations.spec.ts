@@ -100,17 +100,12 @@ test("rejects a booking too far in advance", async ({ page }) => {
   await expect(page.getByText(/más de 30 días de antelación/i)).toBeVisible()
 })
 
-test("enforces the per-customer booking limit", async ({ page }) => {
-  const customer = `E2E Limit ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
-  // Default limit is 2 upcoming bookings per customer.
-  await createReservation(page, { customer })
-  await expect(page.getByText("Reserva creada")).toBeVisible()
-  await createReservation(page, { customer })
-  await expect(page.getByText("Reserva creada")).toBeVisible()
-
-  // The third booking for the same customer must be rejected.
-  await createReservation(page, { customer })
-  await expect(page.getByText(/límite por jugador/i)).toBeVisible()
+test("lets one customer hold several upcoming bookings", async ({ page }) => {
+  const customer = `E2E Many ${Date.now()}-${Math.floor(Math.random() * 1e4)}`
+  for (let i = 0; i < 3; i++) {
+    await createReservation(page, { customer })
+    await expect(page.getByText("Reserva creada").last()).toBeVisible()
+  }
 })
 
 test("edits a reservation", async ({ page }) => {

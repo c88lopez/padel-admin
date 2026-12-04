@@ -71,7 +71,7 @@ export const updateReservation = createServerFn({ method: "POST" })
     const clubId = await requireClubId("reservations:manage")
     const { id, ...values } = data
     await assertSpaceBookable(clubId, values.spaceId, "bookings")
-    await assertBookingAllowed(clubId, values, { excludeId: id })
+    await assertBookingAllowed(clubId, values)
     await assertSpaceFree(clubId, values, { reservationId: id })
     const [updated] = await db
       .update(reservation)

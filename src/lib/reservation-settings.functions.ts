@@ -36,7 +36,6 @@ const updateInput = z
     minAdvanceHours: z.coerce.number().int().min(0).max(720),
     maxAdvanceDays: z.coerce.number().int().min(1).max(365),
     cancellationCutoffHours: z.coerce.number().int().min(0).max(720),
-    maxConcurrentPerCustomer: z.coerce.number().int().min(1).max(50),
   })
   .partial()
 

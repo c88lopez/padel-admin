@@ -428,7 +428,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .where(eq(clubReservationSettings.clubId, CLUB_ID))
       expect(row.timezone).toBe(DEFAULT_RESERVATION_SETTINGS.timezone)
       expect(row.hours.sun.closed).toBe(true)
-      expect(row.maxConcurrentPerCustomer).toBe(2)
 
       await db
         .update(clubReservationSettings)
@@ -3536,9 +3535,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     }
   })
 
-  // Exercises the DB-backed per-customer concurrency rule in
-  // reservation-settings.server.ts (the pure window/cutoff rules are unit-tested
-  // separately in reservation-settings.test.ts).
   describe("customer activities (customers.server)", () => {
     const loadCustomers = () => import("@/lib/customers.server")
     let customers: Awaited<ReturnType<typeof loadCustomers>>
@@ -3829,93 +3825,6 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await db
         .delete(schema.organization)
         .where(eq(schema.organization.id, orgId))
-    })
-  })
-
-  describe("per-customer booking limit (reservation-settings.server)", () => {
-    const loadSettings = () => import("@/lib/reservation-settings.server")
-    let settingsServer: Awaited<ReturnType<typeof loadSettings>>
-
-    // A weekday a few days out: comfortably inside the advance window and on an
-    // open day (default hours close only on Sunday).
-    function futureOpenDate(daysAhead = 5): string {
-      // All in UTC, like the ISO date it returns: a local weekday can be
-      // another day in UTC late in the evening.
-      const d = new Date()
-      d.setUTCDate(d.getUTCDate() + daysAhead)
-      if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1)
-      return d.toISOString().slice(0, 10)
-    }
-
-    const CUSTOMER = "Concurrency Customer"
-
-    beforeAll(async () => {
-      settingsServer = await loadSettings()
-      // Pin a known rule set so the window checks pass and the limit is 2.
-      await settingsServer.upsertReservationSettingsRecord(CLUB_ID, {
-        maxConcurrentPerCustomer: 2,
-        minAdvanceHours: 1,
-        maxAdvanceDays: 30,
-      })
-    })
-
-    async function seedUpcoming(date: string) {
-      return db
-        .insert(reservation)
-        .values([
-          {
-            spaceId: COURT1_ID,
-            customerName: CUSTOMER,
-            bookedBy: "Front Desk",
-            date,
-            startTime: "10:00",
-            durationMinutes: 60,
-            paymentStatus: "paid",
-            clubId: CLUB_ID,
-          },
-          {
-            spaceId: COURT2_ID,
-            customerName: CUSTOMER,
-            bookedBy: "Front Desk",
-            date,
-            startTime: "11:00",
-            durationMinutes: 60,
-            paymentStatus: "paid",
-            clubId: CLUB_ID,
-          },
-        ])
-        .returning({ id: reservation.id })
-    }
-
-    it("rejects a booking that exceeds the per-customer limit", async () => {
-      const date = futureOpenDate()
-      await seedUpcoming(date)
-      await expect(
-        settingsServer.assertBookingAllowed(CLUB_ID, {
-          customerName: CUSTOMER,
-          date,
-          startTime: "12:00",
-          durationMinutes: 60,
-        })
-      ).rejects.toThrow(/errors\.booking\.concurrency/)
-    })
-
-    it("does not count the reservation being edited against the limit", async () => {
-      const date = futureOpenDate()
-      const [first] = await seedUpcoming(date)
-      // Editing one of the two existing bookings: excluding itself leaves 1 < 2.
-      await expect(
-        settingsServer.assertBookingAllowed(
-          CLUB_ID,
-          {
-            customerName: CUSTOMER,
-            date,
-            startTime: "12:00",
-            durationMinutes: 60,
-          },
-          { excludeId: first.id }
-        )
-      ).resolves.toBeUndefined()
     })
   })
 })
