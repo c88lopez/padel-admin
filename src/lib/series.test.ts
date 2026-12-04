@@ -5,8 +5,10 @@ import {
   assertSeriesSize,
   occurrenceEnded,
   planReconcile,
+  planScopedDelete,
   ruleColumns,
   scopedOccurrences,
+  seriesClosedError,
   seriesConflictsError,
   seriesHorizon,
   seriesRule,
@@ -65,6 +67,25 @@ describe("seriesConflictsError", () => {
     expect(err.code).toBe("errors.class.seriesConflictsMore")
     expect(err.message).toContain("y 1 fechas más")
     expect(err.params).toMatchObject({ count: 1, all: dates.join(",") })
+  })
+})
+
+describe("seriesClosedError", () => {
+  it("names the closed dates under the kind's code", () => {
+    const err = seriesClosedError("reservation", ["2026-12-06"])
+    expect(err.code).toBe("errors.reservation.seriesClosed")
+    expect(err.message).toContain(
+      "El club está cerrado a esa hora el 2026-12-06. Omite esas fechas, o elige otra hora."
+    )
+    expect(err.params).toEqual({ dates: "2026-12-06", all: "2026-12-06" })
+  })
+
+  it("counts the rest", () => {
+    const dates = ["2026-12-06", "2026-12-13", "2026-12-20", "2026-12-27"]
+    expect(seriesClosedError("reservation", dates)).toMatchObject({
+      code: "errors.reservation.seriesClosedMore",
+      params: { count: 1, all: dates.join(",") },
+    })
   })
 })
 
@@ -150,6 +171,41 @@ describe("scopedOccurrences", () => {
     expect(
       scopedOccurrences(list, list[1], "all", now).map((o) => o.id)
     ).toEqual(["b"])
+  })
+})
+
+describe("planScopedDelete", () => {
+  const occ = (id: string, seriesDate: string) => ({
+    id,
+    seriesDate,
+    date: seriesDate,
+    startTime: "10:00",
+    durationMinutes: 60,
+  })
+  const list = [
+    occ("a", "2026-06-08"),
+    occ("b", "2026-06-15"),
+    occ("c", "2026-06-22"),
+  ]
+  const now = { date: "2026-06-15", time: "10:30" }
+
+  it("ends the series the day before for following", () => {
+    const plan = planScopedDelete(list, list[1], "following", now)
+    expect(plan.remove.map((o) => o.id)).toEqual(["b", "c"])
+    expect(plan.until).toBe("2026-06-14")
+  })
+
+  it("ends it on the last one it keeps for all", () => {
+    // a is over and stays; b hasn't ended yet, so it goes.
+    const plan = planScopedDelete(list, list[2], "all", now)
+    expect(plan.remove.map((o) => o.id)).toEqual(["b", "c"])
+    expect(plan.until).toBe("2026-06-08")
+  })
+
+  it("deletes the series when it keeps none", () => {
+    const plan = planScopedDelete(list, list[0], "following", now)
+    expect(plan.remove).toHaveLength(3)
+    expect(plan.until).toBeNull()
   })
 })
 

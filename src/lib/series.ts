@@ -4,21 +4,25 @@ import { SERIES_HORIZON_MONTHS, addDays, addMonths } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
 import { calendarDaysBetween } from "@/lib/tz"
 
-// What every recurring thing (classes; reservations next) shares, free of the
+// What every recurring thing (classes, reservations) shares, free of the
 // table it lives in: the rule's columns, how far ahead occurrences exist, the
 // errors a series write refuses with, and which occurrences an edit covers.
 
 // What a series is of, for its error codes and wording.
-export type SeriesKind = "class"
+export type SeriesKind = "class" | "reservation"
 
 const NOUN: Record<SeriesKind, string> = {
   class: "clases",
+  reservation: "reservas",
 }
 
 // Most occurrences one request creates (a daily series' first year fits).
 const MAX_SERIES_OCCURRENCES = 400
 // Conflicting dates named in the error before "and n more".
 const CONFLICT_DATES_SHOWN = 3
+
+// Which occurrences of a series an edit or delete applies to, as in Calendar.
+export type SeriesScope = "this" | "following" | "all"
 
 export function seriesHorizon(today: string): string {
   return addMonths(today, SERIES_HORIZON_MONTHS)
@@ -63,26 +67,51 @@ export function ruleColumns(rule: RecurrenceRule): RuleColumns {
   }
 }
 
-// The series dates on which the space is taken; `all` lists every one, for
-// the drawer to resend them as exdates.
-export function seriesConflictsError(
-  kind: SeriesKind,
-  seriesDates: string[]
+// Refuses a series over some of its dates, naming the first few; `all` lists
+// every one, for the drawer to resend them as exdates. `code` gets a "More"
+// suffix when some dates go unnamed.
+function seriesDatesError(
+  code: string,
+  seriesDates: string[],
+  message: (dates: string) => string,
+  advice: string
 ): AppError {
   const more = seriesDates.length - CONFLICT_DATES_SHOWN
   const dates = seriesDates.slice(0, CONFLICT_DATES_SHOWN).join(", ")
   const all = seriesDates.join(",")
   if (more > 0) {
     return new AppError(
-      `errors.${kind}.seriesConflictsMore`,
-      `El espacio está ocupado a esa hora el ${dates} y ${more} fechas más. Omite esas fechas, o elige otra hora u otro espacio.`,
+      `${code}More`,
+      `${message(`${dates} y ${more} fechas más`)}. ${advice}`,
       { dates, count: more, all }
     )
   }
-  return new AppError(
+  return new AppError(code, `${message(dates)}. ${advice}`, { dates, all })
+}
+
+// The series dates on which the space is taken.
+export function seriesConflictsError(
+  kind: SeriesKind,
+  seriesDates: string[]
+): AppError {
+  return seriesDatesError(
     `errors.${kind}.seriesConflicts`,
-    `El espacio está ocupado a esa hora el ${dates}. Omite esas fechas, o elige otra hora u otro espacio.`,
-    { dates, all }
+    seriesDates,
+    (dates) => `El espacio está ocupado a esa hora el ${dates}`,
+    "Omite esas fechas, o elige otra hora u otro espacio."
+  )
+}
+
+// The series dates on which the club is closed at that time.
+export function seriesClosedError(
+  kind: SeriesKind,
+  seriesDates: string[]
+): AppError {
+  return seriesDatesError(
+    `errors.${kind}.seriesClosed`,
+    seriesDates,
+    (dates) => `El club está cerrado a esa hora el ${dates}`,
+    "Omite esas fechas, o elige otra hora."
   )
 }
 
@@ -177,4 +206,33 @@ export function planReconcile<T extends SeriesOccurrenceRef>(
     }
   }
   return { keep, remove, add: newDates.filter((d) => open.has(d)) }
+}
+
+/**
+ * What deleting "following" or "all" from an occurrence does: the
+ * occurrences it removes (see scopedOccurrences), and the date the series
+ * then ends on, or null when it keeps none and is deleted.
+ */
+export function planScopedDelete<
+  T extends SeriesOccurrenceRef & {
+    startTime: string
+    durationMinutes: number
+  },
+>(
+  occurrences: T[],
+  from: SeriesOccurrenceRef,
+  scope: "following" | "all",
+  now: { date: string; time: string }
+): { remove: T[]; until: string | null } {
+  const remove = scopedOccurrences(occurrences, from, scope, now)
+  const removed = new Set(remove.map((o) => o.id))
+  const kept = occurrences.filter((o) => !removed.has(o.id))
+  if (kept.length === 0) return { remove, until: null }
+  return {
+    remove,
+    until:
+      scope === "following"
+        ? addDays(from.seriesDate, -1)
+        : (kept.at(-1)?.seriesDate ?? null),
+  }
 }
