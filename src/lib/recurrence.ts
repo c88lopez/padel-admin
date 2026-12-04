@@ -361,6 +361,11 @@ export function fullDateLabel(date: string): string {
   return `${day} de ${MONTH_NAMES[month - 1]} de ${year}`
 }
 
+/** "jueves 18 de marzo de 2027". */
+export function weekdayDateLabel(date: string): string {
+  return `${weekdayName(isoWeekday(date))} ${fullDateLabel(date)}`
+}
+
 /** "el día 18", "el tercer martes", "el último martes". */
 export function monthlyOptionLabel(by: MonthlyBy, date: string): string {
   if (by === "day_of_month") return `el día ${parts(date).day}`

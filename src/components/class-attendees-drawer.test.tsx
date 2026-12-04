@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event"
 import { toast } from "sonner"
 import { ClassAttendeesDrawer } from "./class-attendees-drawer"
 import { addClassAttendee, removeClassAttendee } from "@/lib/classes.functions"
+import { listCustomers } from "@/lib/customers.functions"
 
 // `vaul` crashes under jsdom; swap the drawer shell for passthroughs.
 vi.mock("@/components/ui/drawer", () => {
@@ -68,6 +69,22 @@ describe("ClassAttendeesDrawer", () => {
     renderDrawer(false)
     expect(await screen.findByText("Ben")).toBeInTheDocument()
     expect(screen.queryByLabelText(following)).not.toBeInTheDocument()
+  })
+
+  it("lists customers with a Player login first, under their heading", async () => {
+    vi.mocked(listCustomers).mockResolvedValueOnce([
+      { id: "p-1", fullName: "Ana", hasAccount: false },
+      { id: "p-3", fullName: "Cata", hasAccount: true },
+    ] as Awaited<ReturnType<typeof listCustomers>>)
+    const user = userEvent.setup()
+    renderDrawer(false)
+    await user.click(await screen.findByRole("combobox"))
+    expect(await screen.findByText("Jugadores con usuario")).toBeInTheDocument()
+    expect(screen.getByText("Otros clientes")).toBeInTheDocument()
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Cata",
+      "Ana",
+    ])
   })
 
   it("signs up to the following classes and names the full dates", async () => {

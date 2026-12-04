@@ -14,7 +14,7 @@ import {
   updateCustomerRecord,
 } from "@/lib/customers.server"
 
-export type { CustomerRecord } from "@/lib/customers.server"
+export type { CustomerListRecord, CustomerRecord } from "@/lib/customers.server"
 
 // The activity whose list the call is about (players, students…). Omitted, a
 // save uses the club's default activity and a list returns every customer.

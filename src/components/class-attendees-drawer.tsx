@@ -17,10 +17,10 @@ import {
 import {
   Select,
   SelectContent,
-  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { CustomerSelectItems } from "@/components/customer-select-items"
 import {
   addClassAttendee,
   listClassAttendees,
@@ -62,7 +62,7 @@ export function ClassAttendeesDrawer({
   // null until loaded: the picker waits for them, so its options don't
   // appear (and shift) under a click.
   const [customers, setCustomers] = useState<
-    { id: string; fullName: string }[] | null
+    { id: string; fullName: string; hasAccount: boolean }[] | null
   >(null)
   const [selected, setSelected] = useState("")
   // The customer id being removed, so its row shows a spinner.
@@ -93,7 +93,13 @@ export function ClassAttendeesDrawer({
     setCustomers(null)
     void load()
     void listCustomers().then((rows) =>
-      setCustomers(rows.map((p) => ({ id: p.id, fullName: p.fullName })))
+      setCustomers(
+        rows.map((p) => ({
+          id: p.id,
+          fullName: p.fullName,
+          hasAccount: p.hasAccount,
+        }))
+      )
     )
   }, [open, load, adding.reset])
 
@@ -236,11 +242,7 @@ export function ClassAttendeesDrawer({
                   <SelectValue placeholder="Elige un cliente" />
                 </SelectTrigger>
                 <SelectContent>
-                  {choices.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.fullName}
-                    </SelectItem>
-                  ))}
+                  <CustomerSelectItems customers={choices} />
                 </SelectContent>
               </Select>
               <DrawerSubmitButton

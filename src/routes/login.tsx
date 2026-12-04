@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { ProgressButton } from "@/components/progress-button"
 import { Input } from "@/components/ui/input"
@@ -28,12 +28,19 @@ function LoginPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
+  const emailRef = useRef<HTMLInputElement>(null)
 
   // No user and no club here: reset <html> to the default UI, or a client-side
   // navigation (sign-out, an expired session) would keep the last user's theme
   // and club's branding.
   useEffect(() => {
     applyUiSettings(DEFAULT_UI_SETTINGS)
+  }, [])
+
+  // From an effect, not autoFocus: React leaves autoFocus out of the
+  // server-rendered HTML, so the field wouldn't be focused on a full load.
+  useEffect(() => {
+    emailRef.current?.focus()
   }, [])
 
   async function handleSubmit(e: React.FormEvent) {
@@ -73,6 +80,7 @@ function LoginPage() {
               <Label htmlFor="email">Correo electrónico</Label>
               <Input
                 id="email"
+                ref={emailRef}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

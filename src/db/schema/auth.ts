@@ -1,8 +1,18 @@
-import { pgTable, text, timestamp, boolean, unique } from "drizzle-orm/pg-core"
+import {
+  pgTable,
+  text,
+  timestamp,
+  boolean,
+  unique,
+  uniqueIndex,
+  check,
+} from "drizzle-orm/pg-core"
+import { sql } from "drizzle-orm"
 import { organizationId, organizationIsolation } from "./organization-isolation"
 import { utcNow } from "./timestamps"
 import { oneOf } from "./checks"
-import { USER_ROLES, USER_STATUSES } from "@/lib/users"
+import { customer } from "./customer"
+import { PLAYER_ROLE, USER_ROLES, USER_STATUSES } from "@/lib/users"
 import type { UserRole, UserStatus } from "@/lib/users"
 
 // Better Auth core tables. These match the schema Better Auth's drizzle adapter
@@ -27,6 +37,12 @@ export const user = pgTable(
     // App-specific fields (declared as Better Auth additionalFields in auth.ts).
     role: text("role").$type<UserRole>().notNull().default("Front Desk"),
     status: text("status").$type<UserStatus>().notNull().default("active"),
+    // A Player's customer: the login belongs to that person. One login per
+    // customer. Deleting the customer keeps the login, unlinked, for an admin
+    // to link again or delete.
+    customerId: text("customer_id").references(() => customer.id, {
+      onDelete: "set null",
+    }),
     // UI preferences (src/lib/ui-settings.ts). Per user, not per club: they
     // follow the person across their clubs.
     theme: text("theme").notNull().default("light"),
@@ -41,6 +57,11 @@ export const user = pgTable(
     organizationIsolation(),
     oneOf("user_role_check", t.role, USER_ROLES),
     oneOf("user_status_check", t.status, USER_STATUSES),
+    uniqueIndex("user_customer_id_unique").on(t.customerId),
+    check(
+      "user_customer_id_player_check",
+      sql`${t.customerId} IS NULL OR ${t.role} = ${sql.raw(`'${PLAYER_ROLE}'`)}`
+    ),
   ]
 )
 

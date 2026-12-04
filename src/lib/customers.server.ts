@@ -1,7 +1,7 @@
 import { and, asc, count, eq, ne, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
-import { customerActivityProfile, customer } from "@/db/schema"
+import { customerActivityProfile, customer, user } from "@/db/schema"
 import type { Customer } from "@/db/schema"
 import {
   defaultCustomerActivity,
@@ -41,6 +41,10 @@ export interface CustomerData {
 export type CustomerRecord = Omit<Customer, "phoneKey" | "nameKey"> & {
   category: string | null
 }
+
+// A listed customer, and whether they have a Player login (user.customer_id),
+// so pickers can tell them apart.
+export type CustomerListRecord = CustomerRecord & { hasAccount: boolean }
 
 const IDENTITY_UNIQUE = "customer_organization_id_phone_key_name_key_unique"
 
@@ -229,11 +233,25 @@ export async function requireOrganizationCustomer(
 export async function listCustomerRecords(
   clubId: string,
   templateKey?: string
-): Promise<CustomerRecord[]> {
+): Promise<CustomerListRecord[]> {
   const organizationId = organizationScope()
+  const columns = {
+    row: customerColumns,
+    level: customerActivityProfile.level,
+    accountId: user.id,
+  }
+  const toRecord = ({
+    row,
+    level,
+    accountId,
+  }: {
+    row: Omit<CustomerRecord, "category">
+    level: string | null
+    accountId: string | null
+  }) => ({ ...row, category: level, hasAccount: accountId !== null })
   if (templateKey) {
     const rows = await db
-      .select({ row: customerColumns, level: customerActivityProfile.level })
+      .select(columns)
       .from(customer)
       .innerJoin(
         customerActivityProfile,
@@ -242,13 +260,14 @@ export async function listCustomerRecords(
           eq(customerActivityProfile.templateKey, templateKey)
         )
       )
+      .leftJoin(user, eq(user.customerId, customer.id))
       .where(eq(customer.organizationId, organizationId))
       .orderBy(asc(customer.fullName))
-    return rows.map(({ row, level }) => ({ ...row, category: level }))
+    return rows.map(toRecord)
   }
   const levelsKey = (await levelsTemplateKey(clubId)) ?? null
   const rows = await db
-    .select({ row: customerColumns, level: customerActivityProfile.level })
+    .select(columns)
     .from(customer)
     .leftJoin(
       customerActivityProfile,
@@ -257,9 +276,10 @@ export async function listCustomerRecords(
         sql`${customerActivityProfile.templateKey} = ${levelsKey}`
       )
     )
+    .leftJoin(user, eq(user.customerId, customer.id))
     .where(eq(customer.organizationId, organizationId))
     .orderBy(asc(customer.fullName))
-  return rows.map(({ row, level }) => ({ ...row, category: level }))
+  return rows.map(toRecord)
 }
 
 export async function createCustomerRecord(
@@ -281,6 +301,34 @@ export async function createCustomerRecord(
     })
   } catch (error) {
     return rethrowIdentityTaken(error, values, membership)
+  }
+}
+
+/**
+ * Changes a customer's own contact details (a Player editing their profile),
+ * keeping their name: the phone can't make them someone else's duplicate.
+ */
+export async function updateCustomerContact(
+  id: string,
+  data: { email: string; phone: string; birthDate: string | null }
+): Promise<CustomerRecord> {
+  const current = await requireOrganizationCustomer(id)
+  const identity = { fullName: current.fullName, phone: data.phone }
+  await assertIdentityFree(identity, undefined, id)
+  try {
+    const [updated] = await db
+      .update(customer)
+      .set(data)
+      .where(
+        and(
+          eq(customer.id, id),
+          eq(customer.organizationId, organizationScope())
+        )
+      )
+      .returning(customerColumns)
+    return { ...updated, category: null }
+  } catch (error) {
+    return rethrowIdentityTaken(error, identity, undefined, id)
   }
 }
 

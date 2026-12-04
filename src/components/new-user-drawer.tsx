@@ -33,11 +33,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ROLE_DESCRIPTIONS, USER_ROLES, roleLabel } from "@/lib/users"
+import {
+  isPlayerRole,
+  PLAYER_ROLE,
+  ROLE_DESCRIPTIONS,
+  USER_ROLES,
+  roleLabel,
+} from "@/lib/users"
 import type { UserRole } from "@/lib/users"
 import { passwordPolicyError, useAppSettings } from "@/lib/app-settings"
 import { errorMessage } from "@/lib/errors"
-import { reachesEveryClub } from "@/lib/permissions"
+import { assignsClubs, reachesEveryClub } from "@/lib/permissions"
 
 export { ROLE_DESCRIPTIONS, USER_ROLES }
 export type { UserRole }
@@ -48,6 +54,7 @@ type FormInput = {
   role?: UserRole
   password?: string
   clubIds?: string[]
+  customerId?: string
 }
 
 export interface UserFormData {
@@ -56,6 +63,17 @@ export interface UserFormData {
   role: UserRole
   password?: string
   clubIds?: string[]
+  // A Player's customer.
+  customerId?: string | null
+}
+
+/** A customer a Player user can be made for. */
+export interface PlayerCustomerChoice {
+  id: string
+  fullName: string
+  email: string
+  // The user already linked to them, if any.
+  userId?: string | null
 }
 
 interface Props {
@@ -68,6 +86,15 @@ interface Props {
   canAssignClubs?: boolean
   /** Clubs available for assignment. */
   clubs?: { id: string; name: string }[]
+  /** The customers a Player can be linked to (those without a login). */
+  customers?: PlayerCustomerChoice[]
+  /**
+   * Creating a Player for this customer: the role and customer are fixed and
+   * the name and email start as theirs.
+   */
+  forCustomer?: PlayerCustomerChoice
+  /** The user being edited, whose own customer stays available. */
+  userId?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onSave?: (data: UserFormData) => Promise<void>
@@ -78,6 +105,9 @@ export function NewUserDrawer({
   user,
   canAssignClubs = false,
   clubs = [],
+  customers = [],
+  forCustomer,
+  userId,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSave,
@@ -98,6 +128,7 @@ export function NewUserDrawer({
         error: "El rol es obligatorio",
       }),
       clubIds: z.array(z.string()).optional(),
+      customerId: z.string().optional(),
     }
     const obj = isEditing
       ? z.object(base)
@@ -108,41 +139,76 @@ export function NewUserDrawer({
             if (message) ctx.addIssue({ code: "custom", message })
           }),
         })
-    // Every user below Admin must be assigned at least one club.
-    if (!canAssignClubs) return obj
-    return obj.refine(
-      (v) => reachesEveryClub(v.role) || (v.clubIds?.length ?? 0) > 0,
+    // A Player is a customer's login.
+    const withCustomer = obj.refine(
+      (v) => !isPlayerRole(v.role) || !!v.customerId,
+      { message: "Selecciona el cliente", path: ["customerId"] }
+    )
+    // Every staff user below Admin must be assigned at least one club.
+    if (!canAssignClubs) return withCustomer
+    return withCustomer.refine(
+      (v) => !assignsClubs(v.role) || (v.clubIds?.length ?? 0) > 0,
       { message: "Selecciona un club", path: ["clubIds"] }
     )
   }, [isEditing, security, canAssignClubs])
 
-  // New users start at the configured default role (Settings → Users → Security).
-  const blankUser = {
-    name: "",
-    email: "",
-    role: security.defaultRole,
-    password: "",
-    clubIds: [] as string[],
-  }
+  // New users start at the configured default role (Settings → Users →
+  // Security), or as the given customer's Player login.
+  const blankUser: FormInput = forCustomer
+    ? {
+        name: forCustomer.fullName,
+        email: forCustomer.email,
+        role: PLAYER_ROLE,
+        password: "",
+        clubIds: [],
+        customerId: forCustomer.id,
+      }
+    : {
+        name: "",
+        email: "",
+        role: security.defaultRole,
+        password: "",
+        clubIds: [],
+      }
+  const initialValues: FormInput = user
+    ? { ...user, customerId: user.customerId ?? undefined }
+    : blankUser
+
+  // Customers without a login, plus the edited user's own.
+  const customerChoices = customers.filter(
+    (c) => !c.userId || (userId !== undefined && c.userId === userId)
+  )
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
-    defaultValues: user ?? blankUser,
+    defaultValues: initialValues,
   })
 
   useEffect(() => {
     if (open) {
-      form.reset(user ?? blankUser)
+      form.reset(initialValues)
       reset()
     }
   }, [open, user])
 
-  const everyClub = reachesEveryClub(form.watch("role"))
+  const role = form.watch("role")
+  const everyClub = reachesEveryClub(role)
+  const isPlayer = isPlayerRole(role)
+
+  // Picking the customer fills in their name and email, which stay editable.
+  function pickCustomer(id: string) {
+    form.setValue("customerId", id, { shouldValidate: true })
+    const picked = customers.find((c) => c.id === id)
+    if (!picked) return
+    form.setValue("name", picked.fullName, { shouldValidate: true })
+    form.setValue("email", picked.email, { shouldValidate: true })
+  }
 
   function onSubmit(values: FormInput) {
     const data = {
       ...values,
-      clubIds: reachesEveryClub(values.role) ? [] : values.clubIds,
+      clubIds: assignsClubs(values.role) ? values.clubIds : [],
+      customerId: isPlayerRole(values.role) ? values.customerId : null,
     } as UserFormData
     run({
       action: () => onSave?.(data) ?? Promise.resolve(),
@@ -216,16 +282,20 @@ export function NewUserDrawer({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Rol</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
+                  <Select
+                    onValueChange={field.onChange}
+                    value={field.value}
+                    disabled={!!forCustomer}
+                  >
                     <FormControl>
                       <SelectTrigger>
                         <SelectValue placeholder="Selecciona el rol" />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {USER_ROLES.map((role) => (
-                        <SelectItem key={role} value={role}>
-                          {roleLabel(role)}
+                      {USER_ROLES.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {roleLabel(option)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -240,6 +310,38 @@ export function NewUserDrawer({
               )}
             />
 
+            {isPlayer && !forCustomer && (
+              <FormField
+                control={form.control}
+                name="customerId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Cliente</FormLabel>
+                    <Select onValueChange={pickCustomer} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Selecciona el cliente" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {customerChoices.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.fullName}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {customerChoices.length === 0
+                        ? "Todos los clientes ya tienen usuario."
+                        : "El usuario es el acceso de este cliente. Solo los clientes sin usuario aparecen aquí."}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
             {canAssignClubs && everyClub && (
               <div className="flex flex-col gap-1.5">
                 <p className="text-sm font-medium">Clubes</p>
@@ -249,7 +351,7 @@ export function NewUserDrawer({
               </div>
             )}
 
-            {canAssignClubs && !everyClub && (
+            {canAssignClubs && assignsClubs(role) && (
               <FormField
                 control={form.control}
                 name="clubIds"

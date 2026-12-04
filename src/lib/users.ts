@@ -6,9 +6,26 @@ export const USER_ROLES = [
   "Manager",
   "Coach",
   "Front Desk",
+  "Player",
 ] as const
 
 export type UserRole = (typeof USER_ROLES)[number]
+
+// A Player is a login for one of the organization's customers (user.customer_id).
+// It isn't staff: it has no permissions and can't open the admin app.
+export const PLAYER_ROLE = "Player" satisfies UserRole
+
+// The roles that work in the admin app, which a new user can default to.
+export const STAFF_ROLES = USER_ROLES.filter(
+  (role): role is Exclude<UserRole, typeof PLAYER_ROLE> => role !== PLAYER_ROLE
+)
+
+export type StaffRole = (typeof STAFF_ROLES)[number]
+
+/** True for the role whose users are customers, not staff. */
+export function isPlayerRole(role: string | null | undefined): boolean {
+  return role === PLAYER_ROLE
+}
 
 // Archived users can't sign in.
 export const USER_STATUSES = ["active", "archived"] as const
@@ -21,6 +38,7 @@ export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   Manager: "Manage reservations, players and coaches.",
   Coach: "View schedules and manage their own classes.",
   "Front Desk": "Handle bookings and point-of-sale.",
+  Player: "A customer's own login. No access to the admin app yet.",
 }
 
 const ROLE_LABELS = {
@@ -29,6 +47,7 @@ const ROLE_LABELS = {
   Manager: "Manager",
   Coach: "Entrenador",
   "Front Desk": "Recepcionista",
+  Player: "Jugador",
 } as const satisfies Record<UserRole, string>
 
 /** Spanish display label for a stored role value (unknown values pass through). */

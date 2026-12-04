@@ -288,6 +288,13 @@
       "when": 1796360819052,
       "tag": "0040_reservation_series",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796399791135,
+      "tag": "0041_player_role",
+      "breakpoints": true
     }
   ]
 }

@@ -6,7 +6,7 @@ import {
   updateAppSettingsRecord,
 } from "@/lib/app-settings.server"
 import { REMINDER_OFFSETS } from "@/lib/app-settings"
-import { USER_ROLES } from "@/lib/users"
+import { STAFF_ROLES } from "@/lib/users"
 
 const generalSchema = z.object({
   address: z.string().trim().max(200),
@@ -38,7 +38,7 @@ const notificationsSchema = z.object({
 })
 
 const securitySchema = z.object({
-  defaultRole: z.enum(USER_ROLES),
+  defaultRole: z.enum(STAFF_ROLES),
   passwordMinLength: z.number().int().min(6).max(64),
   passwordRequireUppercase: z.boolean(),
   passwordRequireNumber: z.boolean(),

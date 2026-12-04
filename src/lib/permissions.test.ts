@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { can, PERMISSIONS, reachesEveryClub } from "./permissions"
+import {
+  assignsClubs,
+  can,
+  hasStaffAccess,
+  PERMISSIONS,
+  reachesEveryClub,
+} from "./permissions"
 
 describe("can", () => {
   it("grants Owner and Admin full access", () => {
@@ -41,6 +47,12 @@ describe("can", () => {
     expect(can("Coach", "users:manage")).toBe(false)
   })
 
+  it("gives Player nothing", () => {
+    for (const permission of PERMISSIONS) {
+      expect(can("Player", permission)).toBe(false)
+    }
+  })
+
   it("denies unknown or missing roles", () => {
     expect(can(undefined, "customers:manage")).toBe(false)
     expect(can(null, "customers:manage")).toBe(false)
@@ -68,12 +80,41 @@ describe("reachesEveryClub", () => {
       "Manager",
       "Coach",
       "Front Desk",
+      "Player",
       "owner",
       "",
       null,
       undefined,
     ]) {
       expect(reachesEveryClub(role)).toBe(false)
+    }
+  })
+})
+
+describe("hasStaffAccess", () => {
+  it("is true for every staff role", () => {
+    for (const role of ["Owner", "Admin", "Manager", "Coach", "Front Desk"]) {
+      expect(hasStaffAccess(role)).toBe(true)
+    }
+  })
+
+  it("is false for Player and unknown values", () => {
+    for (const role of ["Player", "Super Admin", "", null, undefined]) {
+      expect(hasStaffAccess(role)).toBe(false)
+    }
+  })
+})
+
+describe("assignsClubs", () => {
+  it("is true for the staff roles below Admin", () => {
+    for (const role of ["Manager", "Coach", "Front Desk"]) {
+      expect(assignsClubs(role)).toBe(true)
+    }
+  })
+
+  it("is false for the every-club roles, Player and unknown values", () => {
+    for (const role of ["Owner", "Admin", "Player", "Intern", null]) {
+      expect(assignsClubs(role)).toBe(false)
     }
   })
 })

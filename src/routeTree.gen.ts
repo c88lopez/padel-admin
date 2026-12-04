@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as PlayerRouteImport } from './routes/player'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedCustomersRouteImport } from './routes/_authenticated/customers'
 import { Route as AuthenticatedReservationsRouteImport } from './routes/_authenticated/reservations'
@@ -21,6 +22,8 @@ import { Route as ApiHealthzRouteImport } from './routes/api/healthz'
 import { Route as ApiMetricsRouteImport } from './routes/api/metrics'
 import { Route as ApiReadyzRouteImport } from './routes/api/readyz'
 import { Route as ApiTranscribeRouteImport } from './routes/api/transcribe'
+import { Route as PlayerIndexRouteImport } from './routes/player/index'
+import { Route as PlayerProfileRouteImport } from './routes/player/profile'
 import { Route as AuthenticatedCoachesIndexRouteImport } from './routes/_authenticated/coaches/index'
 import { Route as AuthenticatedCoachesClassesRouteImport } from './routes/_authenticated/coaches/classes'
 import { Route as AuthenticatedInventoryIndexRouteImport } from './routes/_authenticated/inventory/index'
@@ -53,6 +56,11 @@ const AuthenticatedRoute = AuthenticatedRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlayerRoute = PlayerRouteImport.update({
+  id: '/player',
+  path: '/player',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
@@ -106,6 +114,16 @@ const ApiTranscribeRoute = ApiTranscribeRouteImport.update({
   id: '/api/transcribe',
   path: '/api/transcribe',
   getParentRoute: () => rootRouteImport,
+} as any)
+const PlayerIndexRoute = PlayerIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PlayerRoute,
+} as any)
+const PlayerProfileRoute = PlayerProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => PlayerRoute,
 } as any)
 const AuthenticatedCoachesIndexRoute =
   AuthenticatedCoachesIndexRouteImport.update({
@@ -255,6 +273,7 @@ const ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRout
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
+  '/player': typeof PlayerRouteWithChildren
   '/customers': typeof AuthenticatedCustomersRoute
   '/reservations': typeof AuthenticatedReservationsRoute
   '/settings': typeof AuthenticatedSettingsRouteWithChildren
@@ -264,6 +283,8 @@ export interface FileRoutesByFullPath {
   '/api/metrics': typeof ApiMetricsRoute
   '/api/readyz': typeof ApiReadyzRoute
   '/api/transcribe': typeof ApiTranscribeRoute
+  '/player/profile': typeof PlayerProfileRoute
+  '/player/': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
   '/inventory/dashboard': typeof AuthenticatedInventoryDashboardRoute
   '/inventory/sales-log': typeof AuthenticatedInventorySalesLogRoute
@@ -299,7 +320,9 @@ export interface FileRoutesByTo {
   '/api/metrics': typeof ApiMetricsRoute
   '/api/readyz': typeof ApiReadyzRoute
   '/api/transcribe': typeof ApiTranscribeRoute
+  '/player/profile': typeof PlayerProfileRoute
   '/': typeof AuthenticatedIndexRoute
+  '/player': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
   '/inventory/dashboard': typeof AuthenticatedInventoryDashboardRoute
   '/inventory/sales-log': typeof AuthenticatedInventorySalesLogRoute
@@ -329,6 +352,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
+  '/player': typeof PlayerRouteWithChildren
   '/_authenticated/customers': typeof AuthenticatedCustomersRoute
   '/_authenticated/reservations': typeof AuthenticatedReservationsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteWithChildren
@@ -338,7 +362,9 @@ export interface FileRoutesById {
   '/api/metrics': typeof ApiMetricsRoute
   '/api/readyz': typeof ApiReadyzRoute
   '/api/transcribe': typeof ApiTranscribeRoute
+  '/player/profile': typeof PlayerProfileRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/player/': typeof PlayerIndexRoute
   '/_authenticated/coaches/classes': typeof AuthenticatedCoachesClassesRoute
   '/_authenticated/inventory/dashboard': typeof AuthenticatedInventoryDashboardRoute
   '/_authenticated/inventory/sales-log': typeof AuthenticatedInventorySalesLogRoute
@@ -369,6 +395,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
+    | '/player'
     | '/customers'
     | '/reservations'
     | '/settings'
@@ -378,6 +405,8 @@ export interface FileRouteTypes {
     | '/api/metrics'
     | '/api/readyz'
     | '/api/transcribe'
+    | '/player/profile'
+    | '/player/'
     | '/coaches/classes'
     | '/inventory/dashboard'
     | '/inventory/sales-log'
@@ -413,7 +442,9 @@ export interface FileRouteTypes {
     | '/api/metrics'
     | '/api/readyz'
     | '/api/transcribe'
+    | '/player/profile'
     | '/'
+    | '/player'
     | '/coaches/classes'
     | '/inventory/dashboard'
     | '/inventory/sales-log'
@@ -442,6 +473,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_authenticated'
     | '/login'
+    | '/player'
     | '/_authenticated/customers'
     | '/_authenticated/reservations'
     | '/_authenticated/settings'
@@ -451,7 +483,9 @@ export interface FileRouteTypes {
     | '/api/metrics'
     | '/api/readyz'
     | '/api/transcribe'
+    | '/player/profile'
     | '/_authenticated/'
+    | '/player/'
     | '/_authenticated/coaches/classes'
     | '/_authenticated/inventory/dashboard'
     | '/_authenticated/inventory/sales-log'
@@ -481,6 +515,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   LoginRoute: typeof LoginRoute
+  PlayerRoute: typeof PlayerRouteWithChildren
   ApiChatRoute: typeof ApiChatRoute
   ApiHealthzRoute: typeof ApiHealthzRoute
   ApiMetricsRoute: typeof ApiMetricsRoute
@@ -511,6 +546,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/player': {
+      id: '/player'
+      path: '/player'
+      fullPath: '/player'
+      preLoaderRoute: typeof PlayerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/': {
@@ -582,6 +624,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/transcribe'
       preLoaderRoute: typeof ApiTranscribeRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/player/': {
+      id: '/player/'
+      path: '/'
+      fullPath: '/player/'
+      preLoaderRoute: typeof PlayerIndexRouteImport
+      parentRoute: typeof PlayerRoute
+    }
+    '/player/profile': {
+      id: '/player/profile'
+      path: '/profile'
+      fullPath: '/player/profile'
+      preLoaderRoute: typeof PlayerProfileRouteImport
+      parentRoute: typeof PlayerRoute
     }
     '/_authenticated/coaches/': {
       id: '/_authenticated/coaches/'
@@ -818,9 +874,23 @@ const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(
   AuthenticatedRouteChildren,
 )
 
+interface PlayerRouteChildren {
+  PlayerProfileRoute: typeof PlayerProfileRoute
+  PlayerIndexRoute: typeof PlayerIndexRoute
+}
+
+const PlayerRouteChildren: PlayerRouteChildren = {
+  PlayerProfileRoute: PlayerProfileRoute,
+  PlayerIndexRoute: PlayerIndexRoute,
+}
+
+const PlayerRouteWithChildren =
+  PlayerRoute._addFileChildren(PlayerRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   LoginRoute: LoginRoute,
+  PlayerRoute: PlayerRouteWithChildren,
   ApiChatRoute: ApiChatRoute,
   ApiHealthzRoute: ApiHealthzRoute,
   ApiMetricsRoute: ApiMetricsRoute,

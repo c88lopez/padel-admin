@@ -38,9 +38,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { NewUserDrawer, USER_ROLES } from "@/components/new-user-drawer"
-import type { UserRole } from "@/components/new-user-drawer"
-import { roleLabel } from "@/lib/users"
+import { NewUserDrawer } from "@/components/new-user-drawer"
+import type {
+  PlayerCustomerChoice,
+  UserRole,
+} from "@/components/new-user-drawer"
+import { isPlayerRole, roleLabel, STAFF_ROLES } from "@/lib/users"
+import type { StaffRole } from "@/lib/users"
 import { reachesEveryClub } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { clampNumber } from "@/lib/app-settings"
@@ -50,6 +54,7 @@ import { errorMessage } from "@/lib/errors"
 import {
   createUser,
   deleteUser,
+  listPlayerCustomers,
   listUsers,
   resetUserPassword,
   setUserArchived,
@@ -62,8 +67,12 @@ export const Route = createFileRoute("/_authenticated/settings/users")({
   beforeLoad: ({ context }) =>
     ensurePermission(context.user.role, "users:manage"),
   loader: async () => {
-    const [users, clubs] = await Promise.all([listUsers(), listClubOptions()])
-    return { users, clubs }
+    const [users, clubs, customers] = await Promise.all([
+      listUsers(),
+      listClubOptions(),
+      listPlayerCustomers(),
+    ])
+    return { users, clubs, customers }
   },
   component: UsersSettingsPage,
 })
@@ -74,11 +83,23 @@ interface User {
   email: string
   role: UserRole
   status: string
-  // Default club first. Empty for Owner and Admin, who reach every club.
+  // A Player's customer; the name is null once the customer is deleted.
+  customerId: string | null
+  customerName: string | null
+  // Default club first. Empty for Owner and Admin, who reach every club, and
+  // for Players.
   clubs: { id: string; name: string }[]
 }
 
-function UserActions({ user, clubs }: { user: User; clubs: ClubOption[] }) {
+function UserActions({
+  user,
+  clubs,
+  customers,
+}: {
+  user: User
+  clubs: ClubOption[]
+  customers: PlayerCustomerChoice[]
+}) {
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -142,9 +163,12 @@ function UserActions({ user, clubs }: { user: User; clubs: ClubOption[] }) {
           email: user.email,
           role: user.role,
           clubIds: user.clubs.map((c) => c.id),
+          customerId: user.customerId,
         }}
+        userId={user.id}
         canAssignClubs={clubs.length > 0}
         clubs={clubs}
+        customers={customers}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSave={async (data) => {
@@ -155,6 +179,7 @@ function UserActions({ user, clubs }: { user: User; clubs: ClubOption[] }) {
               email: data.email,
               role: data.role,
               clubIds: data.clubIds,
+              customerId: data.customerId,
             },
           })
           router.invalidate()
@@ -231,13 +256,13 @@ function SecuritySection() {
               <Label>Rol predeterminado para nuevos usuarios</Label>
               <Select
                 value={security.defaultRole}
-                onValueChange={(v) => commit({ defaultRole: v as UserRole })}
+                onValueChange={(v) => commit({ defaultRole: v as StaffRole })}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {USER_ROLES.map((role) => (
+                  {STAFF_ROLES.map((role) => (
                     <SelectItem key={role} value={role}>
                       {roleLabel(role)}
                     </SelectItem>
@@ -333,7 +358,10 @@ function SecuritySection() {
   )
 }
 
-function buildColumns(clubs: ClubOption[]): ColumnDef<User>[] {
+function buildColumns(
+  clubs: ClubOption[],
+  customers: PlayerCustomerChoice[]
+): ColumnDef<User>[] {
   return [
     {
       accessorKey: "name",
@@ -370,7 +398,13 @@ function buildColumns(clubs: ClubOption[]): ColumnDef<User>[] {
       header: "Clubes",
       enableSorting: false,
       cell: ({ row }) =>
-        reachesEveryClub(row.original.role) ? (
+        isPlayerRole(row.original.role) ? (
+          <span className="text-muted-foreground">
+            {row.original.customerName
+              ? `Cliente: ${row.original.customerName}`
+              : "Sin cliente vinculado"}
+          </span>
+        ) : reachesEveryClub(row.original.role) ? (
           <span className="text-muted-foreground">Todos los clubes</span>
         ) : (
           <span className="text-muted-foreground">
@@ -394,17 +428,22 @@ function buildColumns(clubs: ClubOption[]): ColumnDef<User>[] {
       id: "actions",
       enableSorting: false,
       meta: { className: "text-right" },
-      cell: ({ row }) => <UserActions user={row.original} clubs={clubs} />,
+      cell: ({ row }) => (
+        <UserActions user={row.original} clubs={clubs} customers={customers} />
+      ),
     },
   ]
 }
 
 function UsersSettingsPage() {
   const router = useRouter()
-  const { users: rawUsers, clubs } = Route.useLoaderData()
+  const { users: rawUsers, clubs, customers } = Route.useLoaderData()
   const users: User[] = rawUsers
 
-  const columns = useMemo(() => buildColumns(clubs), [clubs])
+  const columns = useMemo(
+    () => buildColumns(clubs, customers),
+    [clubs, customers]
+  )
 
   return (
     <div className="flex flex-col gap-4">
@@ -419,6 +458,7 @@ function UsersSettingsPage() {
           <NewUserDrawer
             canAssignClubs={clubs.length > 0}
             clubs={clubs}
+            customers={customers}
             onSave={async (data) => {
               await createUser({
                 data: {
@@ -427,6 +467,7 @@ function UsersSettingsPage() {
                   role: data.role,
                   password: data.password ?? "",
                   clubIds: data.clubIds,
+                  customerId: data.customerId,
                 },
               })
               router.invalidate()

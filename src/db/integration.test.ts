@@ -17,6 +17,7 @@ import {
   coach,
   coachActivity,
   coachClass,
+  coachClassAttendee,
   space,
   customer,
   reservation,
@@ -1601,6 +1602,259 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           })
         )
       ).rejects.toThrow(/not found/)
+    })
+  })
+
+  describe("Player users (player-accounts.server, users.server)", () => {
+    const OTHER_ORG_ID = "00000000-0000-0000-0000-00000000a0c6"
+    const person = {
+      email: "player@test.dev",
+      phone: "600 111 222",
+      gender: "Female" as const,
+    }
+
+    beforeAll(async () => {
+      await db
+        .insert(schema.organization)
+        .values({ id: OTHER_ORG_ID, slug: "players-elsewhere", name: "Else" })
+        .onConflictDoNothing()
+    })
+
+    afterAll(async () => {
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, OTHER_ORG_ID))
+    })
+
+    async function inDefaultOrganization<T>(fn: () => Promise<T>) {
+      const { withOrganizationScope } = await import("@/db/tenant")
+      return withOrganizationScope(DEFAULT_ORGANIZATION_ID, fn)
+    }
+
+    async function newCustomer(fullName: string, organizationId?: string) {
+      const [row] = await db
+        .insert(customer)
+        .values({ ...person, fullName, organizationId })
+        .returning({ id: customer.id })
+      return row.id
+    }
+
+    function newPlayer(email: string, customerId?: string | null) {
+      return import("@/lib/users.server").then(({ createUserRecord }) =>
+        inDefaultOrganization(() =>
+          createUserRecord({
+            name: "Player",
+            email,
+            role: "Player",
+            password: "secret-password",
+            clubIds: [CLUB_ID],
+            customerId,
+          })
+        )
+      )
+    }
+
+    it("links a Player to one customer, without clubs", async () => {
+      const customerId = await newCustomer("Paula Player")
+      const created = await newPlayer("paula@test.dev", customerId)
+      expect(created).toMatchObject({ role: "Player", customerId, clubs: [] })
+
+      const { listCustomerRecords } = await import("@/lib/customers.server")
+      const listed = await listCustomerRecords(CLUB_ID)
+      expect(listed.find((c) => c.id === customerId)?.hasAccount).toBe(true)
+    })
+
+    it("refuses a Player without a customer, or with a taken one", async () => {
+      await expect(newPlayer("nobody@test.dev")).rejects.toThrow(
+        /needs a customerId/
+      )
+      const customerId = await newCustomer("Taken Player")
+      await newPlayer("first@test.dev", customerId)
+      await expect(newPlayer("second@test.dev", customerId)).rejects.toThrow(
+        /already exists/
+      )
+    })
+
+    it("refuses another organization's customer", async () => {
+      const customerId = await newCustomer("Foreign Player", OTHER_ORG_ID)
+      await expect(newPlayer("foreign@test.dev", customerId)).rejects.toThrow(
+        /not found/
+      )
+    })
+
+    it("unlinks the customer when the role changes", async () => {
+      const { updateUserRecord } = await import("@/lib/users.server")
+      const customerId = await newCustomer("Promoted Player")
+      const player = await newPlayer("promoted@test.dev", customerId)
+      const manager = await inDefaultOrganization(() =>
+        updateUserRecord({
+          id: player.id,
+          role: "Manager",
+          clubIds: [CLUB_ID],
+        })
+      )
+      expect(manager).toMatchObject({ customerId: null })
+      expect(manager.clubs.map((c) => c.id)).toEqual([CLUB_ID])
+    })
+
+    it("keeps the login, unlinked, when the customer is deleted", async () => {
+      const customerId = await newCustomer("Deleted Player")
+      const player = await newPlayer("deleted@test.dev", customerId)
+      await db.delete(customer).where(eq(customer.id, customerId))
+      const [row] = await db
+        .select({ customerId: user.customerId })
+        .from(user)
+        .where(eq(user.id, player.id))
+      expect(row.customerId).toBeNull()
+    })
+
+    it("lists a Player's upcoming bookings and classes in every club", async () => {
+      const { listPlayerSchedule } = await import("@/lib/player-portal.server")
+      const { todayInZone } = await import("@/lib/tz")
+      const { addDays } = await import("@/lib/recurrence")
+      const today = todayInZone(DEFAULT_RESERVATION_SETTINGS.timezone)
+      const mine = await newCustomer("Schedule Player")
+      const other = await newCustomer("Someone Else")
+      const booking = {
+        customerName: "Schedule Player",
+        bookedBy: "Front Desk",
+        startTime: "18:00",
+        durationMinutes: 90,
+        paymentStatus: "unpaid" as const,
+      }
+      await db.insert(reservation).values([
+        {
+          ...booking,
+          spaceId: COURT1_ID,
+          clubId: CLUB_ID,
+          customerId: mine,
+          date: addDays(today, 1),
+        },
+        {
+          ...booking,
+          spaceId: COURT_B_ID,
+          clubId: CLUB_B_ID,
+          customerId: mine,
+          date: addDays(today, 2),
+        },
+        // Past, past the horizon, and someone else's: left out.
+        {
+          ...booking,
+          spaceId: COURT1_ID,
+          clubId: CLUB_ID,
+          customerId: mine,
+          date: addDays(today, -1),
+        },
+        {
+          ...booking,
+          spaceId: COURT1_ID,
+          clubId: CLUB_ID,
+          customerId: mine,
+          date: addDays(today, 61),
+        },
+        {
+          ...booking,
+          spaceId: COURT2_ID,
+          clubId: CLUB_ID,
+          customerId: other,
+          date: addDays(today, 1),
+        },
+      ])
+      const [padel] = await db
+        .select()
+        .from(activity)
+        .where(
+          and(eq(activity.clubId, CLUB_ID), eq(activity.templateKey, "padel"))
+        )
+      const [teacher] = await db
+        .insert(coach)
+        .values({ name: "Schedule Coach", phone: "600 999 000" })
+        .returning()
+      const [lesson] = await db
+        .insert(coachClass)
+        .values({
+          coachId: teacher.id,
+          spaceId: COURT2_ID,
+          activityId: padel.id,
+          date: addDays(today, 3),
+          startTime: "10:00",
+          durationMinutes: 60,
+          clubId: CLUB_ID,
+        })
+        .returning()
+      await db.insert(coachClassAttendee).values({
+        coachClassId: lesson.id,
+        customerId: mine,
+        clubId: CLUB_ID,
+      })
+
+      const schedule = await inDefaultOrganization(() =>
+        listPlayerSchedule(mine)
+      )
+      expect(
+        schedule
+          .map((i) => [i.kind, i.date, i.clubName, i.coachName])
+          .sort((a, b) => String(a[1]).localeCompare(String(b[1])))
+      ).toEqual([
+        ["reservation", addDays(today, 1), "Default Club", null],
+        ["reservation", addDays(today, 2), "Second Club", null],
+        ["class", addDays(today, 3), "Default Club", "Schedule Coach"],
+      ])
+    })
+
+    it("saves a Player's contact details and sign-in email", async () => {
+      const { updatePlayerProfile } = await import("@/lib/player-portal.server")
+      const customerId = await newCustomer("Profile Player")
+      const player = await newPlayer("profile@test.dev", customerId)
+      await newPlayer("taken@test.dev", await newCustomer("Taken Email"))
+
+      await expect(
+        inDefaultOrganization(() =>
+          updatePlayerProfile(player.id, customerId, {
+            email: "taken@test.dev",
+            phone: "600 333 444",
+            birthDate: null,
+          })
+        )
+      ).rejects.toThrow("errors.user.emailExists")
+
+      await inDefaultOrganization(() =>
+        updatePlayerProfile(player.id, customerId, {
+          email: "new-profile@test.dev",
+          phone: "600 333 444",
+          birthDate: "1990-05-04",
+        })
+      )
+      const [saved] = await db
+        .select()
+        .from(customer)
+        .where(eq(customer.id, customerId))
+      expect(saved).toMatchObject({
+        email: "new-profile@test.dev",
+        phone: "600 333 444",
+        birthDate: "1990-05-04",
+      })
+      const [login] = await db
+        .select({ email: user.email })
+        .from(user)
+        .where(eq(user.id, player.id))
+      expect(login.email).toBe("new-profile@test.dev")
+    })
+
+    it("only lets Players link a customer, in the database too", async () => {
+      const customerId = await newCustomer("Staff Link")
+      await expect(
+        db.insert(user).values({
+          id: randomUUID(),
+          name: "Linked Manager",
+          email: "linked-manager@test.dev",
+          emailVerified: true,
+          role: "Manager",
+          customerId,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+      ).rejects.toThrow()
     })
   })
 

@@ -9,6 +9,12 @@ test("unauthenticated users are redirected to login", async ({ page }) => {
   await expect(page).toHaveURL(/\/login$/)
 })
 
+test("the login page focuses the email field", async ({ page }) => {
+  await page.goto("/login")
+  await waitForHydration(page)
+  await expect(page.getByLabel("Correo electrónico")).toBeFocused()
+})
+
 test("invalid credentials show an error", async ({ page }) => {
   await page.goto("/login")
   await waitForHydration(page)

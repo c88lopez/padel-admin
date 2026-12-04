@@ -4,6 +4,7 @@ import {
   addMonths,
   describeRule,
   fullDateLabel,
+  weekdayDateLabel,
   isLastWeekdayOfMonth,
   isoWeekday,
   monthlyOptionLabel,
@@ -321,6 +322,12 @@ describe("monthlyOptionLabel", () => {
         monthlyOptionLabel(by, "2026-03-25")
       )
     ).toEqual(["el día 25", "el cuarto miércoles", "el último miércoles"])
+  })
+})
+
+describe("weekdayDateLabel", () => {
+  it("names the weekday before the date", () => {
+    expect(weekdayDateLabel("2027-06-30")).toBe("miércoles 30 de junio de 2027")
   })
 })
 
