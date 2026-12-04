@@ -23,9 +23,6 @@ export const clubReservationSettings = pgTable(
     cancellationCutoffHours: integer("cancellation_cutoff_hours")
       .notNull()
       .default(24),
-    maxConcurrentPerCustomer: integer("max_concurrent_per_customer")
-      .notNull()
-      .default(2),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())

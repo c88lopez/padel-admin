@@ -1,0 +1,1 @@
+ALTER TABLE "club_reservation_settings" DROP COLUMN "max_concurrent_per_customer";

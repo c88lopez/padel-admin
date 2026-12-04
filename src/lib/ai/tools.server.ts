@@ -257,7 +257,6 @@ export function buildAiTools(ctx: AiToolContext) {
               date,
               startTime,
               durationMinutes,
-              customerName,
             })
 
             // Another reservation or a class there at that time.

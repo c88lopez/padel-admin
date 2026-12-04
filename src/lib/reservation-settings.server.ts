@@ -1,6 +1,6 @@
-import { and, count, eq, gte, ne } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { db } from "@/db"
-import { clubReservationSettings, reservation } from "@/db/schema"
+import { clubReservationSettings } from "@/db/schema"
 import {
   bookingRuleError,
   DEFAULT_RESERVATION_SETTINGS,
@@ -11,8 +11,6 @@ import type {
   BookingWindowInput,
   ReservationSettingsData,
 } from "@/lib/reservation-settings"
-import { todayInZone } from "@/lib/tz"
-import { AppError } from "@/lib/errors"
 
 // Pure data-access + rule enforcement for per-club reservation settings (no
 // auth). Kept server-only so the Postgres driver never leaks into the client
@@ -30,7 +28,6 @@ function toData(
     minAdvanceHours: row.minAdvanceHours,
     maxAdvanceDays: row.maxAdvanceDays,
     cancellationCutoffHours: row.cancellationCutoffHours,
-    maxConcurrentPerCustomer: row.maxConcurrentPerCustomer,
   }
 }
 
@@ -79,37 +76,16 @@ export async function seedDefaultReservationSettings(
     .onConflictDoNothing()
 }
 
-// Enforces opening hours, advance window, and per-customer concurrency. Throws a
-// user-facing Error on the first violation. `excludeId` skips the reservation
-// being edited so updates don't conflict with themselves.
+// Enforces opening hours and the advance window. Throws a user-facing Error on
+// the first violation.
 export async function assertBookingAllowed(
   clubId: string,
-  booking: BookingWindowInput & { customerName: string },
-  options: { excludeId?: string } = {}
+  booking: BookingWindowInput
 ): Promise<void> {
   const settings = await getReservationSettingsRecord(clubId)
 
   const windowError = validateBookingWindow(settings, booking)
   if (windowError) throw bookingRuleError(windowError)
-
-  // Concurrency: how many other upcoming reservations this customer already has.
-  const today = todayInZone(settings.timezone)
-  const filters = [
-    eq(reservation.clubId, clubId),
-    eq(reservation.customerName, booking.customerName),
-    gte(reservation.date, today),
-  ]
-  if (options.excludeId) filters.push(ne(reservation.id, options.excludeId))
-  const [{ value: upcoming }] = await db
-    .select({ value: count() })
-    .from(reservation)
-    .where(and(...filters))
-  if (upcoming >= settings.maxConcurrentPerCustomer) {
-    throw new AppError(
-      "errors.booking.concurrency",
-      `${booking.customerName} ya tiene ${settings.maxConcurrentPerCustomer} reserva(s) próxima(s): el límite por jugador.`
-    )
-  }
 }
 
 // Enforces the cancellation cutoff before deleting a future reservation.
