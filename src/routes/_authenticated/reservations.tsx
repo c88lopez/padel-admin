@@ -6,6 +6,8 @@ import { format, parseISO } from "date-fns"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
 import { NewReservationDrawer } from "@/components/new-reservation-drawer"
@@ -15,6 +17,8 @@ import { listActivities } from "@/lib/activities.functions"
 import { spacesForBlock } from "@/lib/activities/templates"
 import { spaceNoun } from "@/lib/activities/spaces"
 import { RowActions } from "@/components/row-actions"
+import { SeriesIcon } from "@/components/series-icon"
+import { SeriesScopeDialog } from "@/components/series-scope-dialog"
 import {
   deleteReservation,
   listReservations,
@@ -25,6 +29,11 @@ import type { SpaceRecord } from "@/lib/spaces.functions"
 import { getReservationSettings } from "@/lib/reservation-settings.functions"
 import { useCan } from "@/hooks/use-permissions"
 import { formatTimeRange, useAppSettings } from "@/lib/app-settings"
+import { classStatus } from "@/lib/classes"
+import { errorMessage } from "@/lib/errors"
+import { describeRule } from "@/lib/recurrence"
+import { groupBySeries } from "@/lib/series-groups"
+import type { SeriesScope } from "@/lib/series"
 
 export const Route = createFileRoute("/_authenticated/reservations")({
   loader: async () => {
@@ -40,8 +49,31 @@ export const Route = createFileRoute("/_authenticated/reservations")({
   component: ReservationsPage,
 })
 
-// Table/timeline row: a reservation plus a derived "HH:MM – HH:MM" range.
-type ReservationRow = ReservationListItem & { timeRange: string }
+// Table/timeline row: a reservation plus a derived "HH:MM – HH:MM" range;
+// or a series shown once (its next booking's fields, or its last one's once
+// it's over) with its bookings as nested rows.
+type ReservationRow = ReservationListItem & {
+  timeRange: string
+  group?: { next: ReservationRow | null; remaining: number }
+  subRows?: ReservationRow[]
+}
+
+function isOver(r: ReservationListItem): boolean {
+  return classStatus(r.date, r.startTime, r.durationMinutes) === "Completed"
+}
+
+function toRows(reservations: ReservationRow[]): ReservationRow[] {
+  return groupBySeries(reservations, isOver).map((group) =>
+    group.kind === "single"
+      ? group.item
+      : {
+          ...(group.next ?? group.last),
+          id: `series:${group.seriesId}`,
+          group: { next: group.next, remaining: group.remaining },
+          subRows: group.items,
+        }
+  )
+}
 
 function endTime(startTime: string, durationMinutes: number): string {
   const [h, m] = startTime.split(":").map(Number)
@@ -71,6 +103,7 @@ function toReservationData(r: ReservationRow) {
     time: r.startTime,
     duration: String(r.durationMinutes),
     paymentStatus: r.paymentStatus,
+    series: r.series,
   }
 }
 
@@ -85,17 +118,20 @@ function ReservationActions({
   const canManage = useCan("reservations:manage")
   const { activities } = Route.useLoaderData()
   const [editOpen, setEditOpen] = useState(false)
+  const [deleteScopeOpen, setDeleteScopeOpen] = useState(false)
 
-  async function handleDelete() {
+  async function handleDelete(scope: SeriesScope = "this") {
     try {
-      await deleteReservation({ data: { id: reservation.id } })
+      await deleteReservation({ data: { id: reservation.id, scope } })
+      // Reloaded first, so the toast shows with the list already updated.
+      await router.invalidate()
       toast.success("Reserva eliminada", {
         description: `${reservation.customerName} · ${reservation.timeRange}`,
       })
-      router.invalidate()
-    } catch {
+    } catch (err) {
       toast.error("No se pudo eliminar la reserva", {
-        description: "Inténtalo de nuevo.",
+        // Why, when the server says (the cancellation cutoff, say).
+        description: errorMessage(err, "Inténtalo de nuevo."),
       })
     }
   }
@@ -112,7 +148,74 @@ function ReservationActions({
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
-      <RowActions onEdit={() => setEditOpen(true)} onDelete={handleDelete} />
+      <RowActions
+        onEdit={() => setEditOpen(true)}
+        // A series' booking asks which bookings to delete instead.
+        confirmDelete={!reservation.series}
+        onDelete={() =>
+          reservation.series ? setDeleteScopeOpen(true) : handleDelete()
+        }
+      />
+      {reservation.series && (
+        <SeriesScopeDialog
+          kind="reservation"
+          open={deleteScopeOpen}
+          onOpenChange={setDeleteScopeOpen}
+          title="Eliminar reserva recurrente"
+          actionLabel="Eliminar"
+          destructive
+          onConfirm={(scope) => void handleDelete(scope)}
+        />
+      )}
+    </>
+  )
+}
+
+// A series row's menu: edits and deletes apply to the whole series, through
+// its next booking.
+function SeriesActions({
+  next,
+  courts,
+}: {
+  next: ReservationRow
+  courts: SpaceRecord[]
+}) {
+  const router = useRouter()
+  const canManage = useCan("reservations:manage")
+  const { activities } = Route.useLoaderData()
+  const [editOpen, setEditOpen] = useState(false)
+
+  async function handleDelete() {
+    try {
+      await deleteReservation({ data: { id: next.id, scope: "all" } })
+      await router.invalidate()
+      toast.success("Serie eliminada")
+    } catch (err) {
+      toast.error("No se pudo eliminar la serie", {
+        description: errorMessage(err, "Inténtalo de nuevo."),
+      })
+    }
+  }
+
+  if (!canManage) return null
+
+  return (
+    <>
+      <NewReservationDrawer
+        reservation={toReservationData(next)}
+        seriesScope="all"
+        courts={courts}
+        activities={activities}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        onSaved={() => router.invalidate()}
+      />
+      <RowActions
+        onEdit={() => setEditOpen(true)}
+        deleteLabel="Eliminar serie"
+        deleteDescription="Se eliminan todas sus reservas que aún no terminaron. Las que ya terminaron se conservan, con su pago."
+        onDelete={() => void handleDelete()}
+      />
     </>
   )
 }
@@ -131,6 +234,34 @@ const PAYMENT_BADGE: Record<
 
 function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
   return [
+    {
+      accessorKey: "date",
+      header: "Fecha",
+      cell: ({ row }) => {
+        const { date, series, group } = row.original
+        // Nested under its series row, which already says it repeats.
+        if (!series || row.depth > 0) return date
+        if (!group) {
+          return (
+            <span className="inline-flex items-center gap-1.5">
+              {date}
+              <SeriesIcon rule={series.rule} label="Reserva recurrente" />
+            </span>
+          )
+        }
+        return (
+          <div className="flex flex-col">
+            <span className="inline-flex items-center gap-1.5">
+              <SeriesIcon rule={series.rule} label="Reserva recurrente" />
+              {describeRule(series.rule)}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {group.next ? `Próxima: ${date}` : `Última: ${date}`}
+            </span>
+          </div>
+        )
+      },
+    },
     {
       accessorKey: "spaceNumber",
       header: spaceNoun(courts),
@@ -154,6 +285,24 @@ function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
       header: "Estado",
       meta: { className: "w-[384px] text-center" },
       cell: ({ row }) => {
+        const { group } = row.original
+        // A series row shows how many dates are left; each date has its
+        // own payment.
+        if (group) {
+          const { remaining } = group
+          return (
+            <div className="flex flex-col items-center gap-0.5">
+              <Badge variant={remaining > 0 ? "secondary" : "outline"}>
+                {remaining > 0 ? "Activa" : "Finalizada"}
+              </Badge>
+              {remaining > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {remaining === 1 ? "1 restante" : `${remaining} restantes`}
+                </span>
+              )}
+            </div>
+          )
+        }
         const badge =
           PAYMENT_BADGE[row.getValue<string>("paymentStatus")] ??
           PAYMENT_BADGE.unpaid
@@ -168,9 +317,17 @@ function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
       id: "actions",
       enableSorting: false,
       meta: { className: "text-right" },
-      cell: ({ row }) => (
-        <ReservationActions reservation={row.original} courts={courts} />
-      ),
+      cell: ({ row }) => {
+        const { group } = row.original
+        if (!group) {
+          return (
+            <ReservationActions reservation={row.original} courts={courts} />
+          )
+        }
+        // A finished series has nothing left to edit; its bookings still
+        // have their own menus.
+        return group.next && <SeriesActions next={group.next} courts={courts} />
+      },
     },
   ]
 }
@@ -184,13 +341,17 @@ function ReservationsPage() {
   const columns = useMemo(() => buildColumns(courts), [courts])
   const [hoveredId, setHoveredId] = useState<string | null>(null)
 
-  const rows: ReservationRow[] = reservations.map((r) => ({
+  const all: ReservationRow[] = reservations.map((r) => ({
     ...r,
     timeRange: buildRange(r),
   }))
+  // A series shows once, with its bookings nested; or every booking on its
+  // own row, for scanning dates.
+  const [allDates, setAllDates] = useState(false)
+  const rows = allDates ? all : toRows(all)
 
   const todayISO = format(new Date(), "yyyy-MM-dd")
-  const todayReservations: TimelineItem[] = rows
+  const todayReservations: TimelineItem[] = all
     .filter((r) => r.date === todayISO)
     .map((r) => ({
       id: r.id,
@@ -239,9 +400,22 @@ function ReservationsPage() {
         <DataTable
           columns={columns}
           data={rows}
+          getSubRows={(r) => r.subRows}
           searchPlaceholder="Buscar reservas..."
           onRowHover={(r) => setHoveredId(r ? r.id : null)}
           isRowHighlighted={(r) => r.id === hoveredId}
+          action={
+            <div className="flex items-center gap-2 pr-2">
+              <Switch
+                id="all-dates"
+                checked={allDates}
+                onCheckedChange={setAllDates}
+              />
+              <Label htmlFor="all-dates" className="font-normal">
+                Ver todas las fechas
+              </Label>
+            </div>
+          }
         />
       </section>
     </div>

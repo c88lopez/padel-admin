@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { reservation, reservationSeries } from "@/db/schema"
 import type { Reservation, ReservationSeries } from "@/db/schema"
+import type { PaymentStatus } from "@/lib/reservations"
 import { AppError } from "@/lib/errors"
 import { assertSpaceBookable, findSpaceConflicts } from "@/lib/spaces.server"
 import { findCustomerIdByName } from "@/lib/customers.server"
@@ -264,6 +265,9 @@ export interface ReservationSeriesEdit {
   rule: RecurrenceRule
   // Bookings the new rule drops are only removed once the admin confirmed.
   confirmed: boolean
+  // The edited booking's own payment: payment is per date, so it changes on
+  // that booking only.
+  paymentStatus?: PaymentStatus
 }
 
 export type ReservationSeriesEditResult =
@@ -280,6 +284,21 @@ export type ReservationSeriesEditResult =
  * the advance window isn't checked: the bookings already exist.
  */
 export async function updateReservationSeriesRecord(
+  clubId: string,
+  data: ReservationSeriesEdit,
+  now?: ClubNow
+): Promise<ReservationSeriesEditResult> {
+  const result = await editSeries(clubId, data, now)
+  if (result.saved && data.paymentStatus) {
+    await db
+      .update(reservation)
+      .set({ paymentStatus: data.paymentStatus })
+      .where(and(eq(reservation.id, data.id), eq(reservation.clubId, clubId)))
+  }
+  return result
+}
+
+async function editSeries(
   clubId: string,
   data: ReservationSeriesEdit,
   now?: ClubNow

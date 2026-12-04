@@ -1,11 +1,9 @@
 import { z } from "zod"
 import { parseISO } from "date-fns"
 import type { ActivityRecord } from "@/lib/activities.functions"
-import { monthlyOptions } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
 
-// The class drawer's form: its schema, values and the rule helpers it shares
-// with useClassRecurrence.
+// The class drawer's form: its schema and values.
 
 // "" = no limit; otherwise a whole number of places.
 export function isCapacity(value: string): boolean {
@@ -74,21 +72,5 @@ export function toClassFormValues(c: ClassData): ClassFormInput {
     time: c.startTime,
     duration: String(c.durationMinutes),
     capacity: capacityValue(c.capacity),
-  }
-}
-
-// A custom rule follows the start date; a monthly option that the new date
-// doesn't have falls back to its day of the month.
-export function withStartDate(
-  rule: RecurrenceRule,
-  date: string
-): RecurrenceRule {
-  return {
-    ...rule,
-    startDate: date,
-    monthlyBy:
-      rule.monthlyBy && !monthlyOptions(date).includes(rule.monthlyBy)
-        ? "day_of_month"
-        : rule.monthlyBy,
   }
 }

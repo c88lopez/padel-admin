@@ -5,29 +5,34 @@ import {
   sameRecurrence,
   seriesPreview,
   shiftWeekdays,
+  withStartDate,
 } from "@/lib/recurrence"
 import type { PresetId, RecurrenceRule } from "@/lib/recurrence"
 import { calendarDaysBetween } from "@/lib/tz"
-import { withStartDate } from "@/lib/class-form"
-import type { ClassData } from "@/lib/class-form"
 
 // The Repeat select's value: a preset, or the rule from Custom….
 export type Repeat = PresetId | "custom"
 export const CUSTOMIZE = "customize"
 
-export type ClassRecurrence = ReturnType<typeof useClassRecurrence>
+export type Recurrence = ReturnType<typeof useRecurrence>
+
+// What's edited: one occurrence (a class, a booking), maybe of a series.
+export interface RecurringItem {
+  date: string
+  series?: { rule: RecurrenceRule } | null
+}
 
 /**
- * The class drawer's repeat rule: the chosen preset or custom rule for the
- * picked start date, plus the dates the space is taken on (from the last
+ * A drawer's repeat rule: the chosen preset or custom rule for the picked
+ * start date, plus the dates the series was refused on (from the last
  * refused series) and the ones the admin chose to skip.
  */
-export function useClassRecurrence(
-  coachClass: ClassData | undefined,
+export function useRecurrence(
+  item: RecurringItem | undefined,
   startDate: string | null
 ) {
-  const isEditing = !!coachClass
-  const series = coachClass?.series ?? null
+  const isEditing = !!item
+  const series = item?.series ?? null
   const [repeat, setRepeat] = useState<Repeat>("none")
   const [customRule, setCustomRule] = useState<RecurrenceRule | null>(null)
   const [customOpen, setCustomOpen] = useState(false)
@@ -42,10 +47,10 @@ export function useClassRecurrence(
   )
   const customForDate =
     startDate && customRule
-      ? customFromSeries && coachClass
+      ? customFromSeries && item
         ? shiftWeekdays(
             withStartDate(customRule, startDate),
-            calendarDaysBetween(coachClass.date, startDate)
+            calendarDaysBetween(item.date, startDate)
           )
         : withStartDate(customRule, startDate)
       : null
@@ -61,10 +66,10 @@ export function useClassRecurrence(
   }
   const preview =
     rule && !isEditing && seriesPreview(rule, format(new Date(), "yyyy-MM-dd"))
-  // One class can't take a new repeat: then "This class" isn't offered.
+  // One occurrence can't take a new repeat: then "This one" isn't offered.
   const repeatChanged = !!series && !!rule && !sameRecurrence(rule, series.rule)
 
-  // Back to the class's own series (or no repeat), as the drawer opens.
+  // Back to the item's own series (or no repeat), as the drawer opens.
   const reset = useCallback(() => {
     setRepeat(series ? "custom" : "none")
     setCustomRule(series?.rule ?? null)

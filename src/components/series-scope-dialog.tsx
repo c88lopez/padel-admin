@@ -10,21 +10,27 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import type { SeriesScope } from "@/lib/classes.functions"
+import { SERIES_NOUNS } from "@/lib/series"
+import type { SeriesKind, SeriesScope } from "@/lib/series"
 
-const SCOPE_LABELS: Record<SeriesScope, string> = {
-  this: "Esta clase",
-  following: "Esta clase y las siguientes",
-  all: "Todas las clases",
+function scopeLabels(kind: SeriesKind): Record<SeriesScope, string> {
+  const { one, many } = SERIES_NOUNS[kind]
+  return {
+    this: `Esta ${one}`,
+    following: `Esta ${one} y las siguientes`,
+    all: `Todas las ${many}`,
+  }
 }
 
 interface Props {
+  // What the series' occurrences are, for the wording.
+  kind: SeriesKind
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
   actionLabel: string
   destructive?: boolean
-  // Off when the repeat itself changed, which one class can't take.
+  // Off when the repeat itself changed, which one occurrence can't take.
   allowThis?: boolean
   onConfirm: (scope: SeriesScope) => void
 }
@@ -35,6 +41,7 @@ interface Props {
  * dialog can close itself as the menu hands focus back to its trigger.
  */
 export function SeriesScopeDialog({
+  kind,
   open,
   onOpenChange,
   title,
@@ -49,7 +56,8 @@ export function SeriesScopeDialog({
     if (open) setScope(allowThis ? "this" : "following")
   }, [open, allowThis])
 
-  const options = (Object.keys(SCOPE_LABELS) as SeriesScope[]).filter(
+  const labels = scopeLabels(kind)
+  const options = (Object.keys(labels) as SeriesScope[]).filter(
     (s) => allowThis || s !== "this"
   )
 
@@ -75,11 +83,11 @@ export function SeriesScopeDialog({
                   htmlFor={`series-scope-${option}`}
                   className="font-normal"
                 >
-                  {SCOPE_LABELS[option]}
+                  {labels[option]}
                 </Label>
                 {option === "all" && (
                   <p className="text-xs text-muted-foreground">
-                    Las clases que ya terminaron no cambian.
+                    {`Las ${SERIES_NOUNS[kind].many} que ya terminaron no cambian.`}
                   </p>
                 )}
               </div>

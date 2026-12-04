@@ -216,6 +216,22 @@ export function shiftWeekdays(
   }
 }
 
+// A custom rule follows the start date; a monthly option that the new date
+// doesn't have falls back to its day of the month.
+export function withStartDate(
+  rule: RecurrenceRule,
+  date: string
+): RecurrenceRule {
+  return {
+    ...rule,
+    startDate: date,
+    monthlyBy:
+      rule.monthlyBy && !monthlyOptions(date).includes(rule.monthlyBy)
+        ? "day_of_month"
+        : rule.monthlyBy,
+  }
+}
+
 /** The monthly options Calendar offers for a start date. */
 export function monthlyOptions(date: string): MonthlyBy[] {
   const options: MonthlyBy[] = ["day_of_month"]

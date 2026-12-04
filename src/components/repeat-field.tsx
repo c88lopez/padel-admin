@@ -7,27 +7,32 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { RecurrenceDialog } from "@/components/recurrence-dialog"
-import { CUSTOMIZE } from "@/hooks/use-class-recurrence"
-import type { ClassRecurrence } from "@/hooks/use-class-recurrence"
+import { CUSTOMIZE } from "@/hooks/use-recurrence"
+import type { Recurrence } from "@/hooks/use-recurrence"
 import { describeRule, presetLabel } from "@/lib/recurrence"
+import { SERIES_NOUNS } from "@/lib/series"
+import type { SeriesKind } from "@/lib/series"
 
 interface Props {
-  recurrence: ClassRecurrence
+  recurrence: Recurrence
   startDate: string | null
+  // What the series makes, for the count it shows.
+  kind: SeriesKind
 }
 
-/** The class drawer's Repeat select, with its Custom… dialog. */
-export function ClassRepeatField({ recurrence, startDate }: Props) {
+/** A drawer's Repeat select, with its Custom… dialog. */
+export function RepeatField({ recurrence, startDate, kind }: Props) {
   const { series, presets, customForDate, preview, rule } = recurrence
+  const noun = SERIES_NOUNS[kind]
   return (
     <div className="flex flex-col gap-2">
-      <Label htmlFor="class-repeat">Repetir</Label>
+      <Label htmlFor="repeat">Repetir</Label>
       <Select
         value={recurrence.repeat}
         onValueChange={recurrence.changeRepeat}
         disabled={!startDate}
       >
-        <SelectTrigger id="class-repeat">
+        <SelectTrigger id="repeat">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -51,11 +56,11 @@ export function ClassRepeatField({ recurrence, startDate }: Props) {
         <p className="text-sm text-muted-foreground">
           {preview.capped
             ? preview.count === 1
-              ? `Primeros 12 meses: ${preview.count} clase`
-              : `Primeros 12 meses: ${preview.count} clases`
+              ? `Primeros 12 meses: ${preview.count} ${noun.one}`
+              : `Primeros 12 meses: ${preview.count} ${noun.many}`
             : preview.count === 1
-              ? `Se creará ${preview.count} clase`
-              : `Se crearán ${preview.count} clases`}
+              ? `Se creará ${preview.count} ${noun.one}`
+              : `Se crearán ${preview.count} ${noun.many}`}
         </p>
       )}
       {startDate && (

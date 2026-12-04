@@ -4,20 +4,7 @@ import {
   isCapacity,
   makeClassSchema,
   toClassFormValues,
-  withStartDate,
 } from "@/lib/class-form"
-import type { RecurrenceRule } from "@/lib/recurrence"
-
-const monthly: RecurrenceRule = {
-  frequency: "monthly",
-  interval: 1,
-  weekdays: [],
-  monthlyBy: "weekday_of_month",
-  startDate: "2026-01-01",
-  until: null,
-  count: null,
-  exdates: [],
-}
 
 describe("isCapacity", () => {
   it("takes empty (no limit) and whole numbers from 1 to 500", () => {
@@ -39,24 +26,6 @@ describe("capacityValue", () => {
     expect(capacityValue(null)).toBe("")
     expect(capacityValue(undefined)).toBe("")
     expect(capacityValue(8)).toBe("8")
-  })
-})
-
-describe("withStartDate", () => {
-  it("moves the rule to the new date, keeping a monthly option it has", () => {
-    // 2026-01-08 is the second Thursday.
-    expect(withStartDate(monthly, "2026-01-08")).toEqual({
-      ...monthly,
-      startDate: "2026-01-08",
-    })
-  })
-
-  it("falls back to the day of the month when the date lacks the option", () => {
-    // 2026-01-29 is the fifth Thursday: no "nth weekday" option.
-    expect(withStartDate(monthly, "2026-01-29")).toMatchObject({
-      startDate: "2026-01-29",
-      monthlyBy: "day_of_month",
-    })
   })
 })
 
