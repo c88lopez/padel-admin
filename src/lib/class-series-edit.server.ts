@@ -8,6 +8,7 @@ import { assertCoachTeaches } from "@/lib/coaches.server"
 import { assertCoachFree } from "@/lib/coach-availability.server"
 import { addDays, occurrences, sameRecurrence } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
+import type { SeriesScope } from "@/lib/series"
 import { calendarDaysBetween } from "@/lib/tz"
 import {
   classWithSeries,
@@ -15,10 +16,21 @@ import {
   updateClassRecord,
 } from "@/lib/classes.server"
 import type { ClubNow } from "@/lib/classes.server"
-import { endSeries, lockSeries, seriesClasses } from "@/lib/class-series.server"
+import {
+  classNotFound,
+  lockSeries,
+  seriesClasses,
+} from "@/lib/class-series.server"
+import {
+  deleteOccurrence,
+  deleteScoped,
+  endSeriesRow,
+  moveKeptOccurrences,
+} from "@/lib/series-store.server"
 import {
   assertSeriesSize,
   planReconcile,
+  planScopedDelete,
   ruleColumns,
   scopedOccurrences,
   seriesConflictsError,
@@ -29,8 +41,7 @@ import {
 // Deleting and editing classes with a series scope ("this", "following",
 // "all"), as Google Calendar does.
 
-// Which classes of a series an edit or delete applies to, as in Calendar.
-export type SeriesScope = "this" | "following" | "all"
+export type { SeriesScope } from "@/lib/series"
 
 /**
  * Deletes a class, or with a scope its series' later classes too:
@@ -49,43 +60,22 @@ export async function deleteClassRecord(
   const found = await classWithSeries(clubId, classId)
   if (!found) return
   const { cls, series } = found
-  if (!series || !cls.seriesDate || scope === "this") {
-    await db.transaction(async (tx) => {
-      await tx.delete(coachClass).where(eq(coachClass.id, cls.id))
-      if (!series || !cls.seriesDate) return
-      const locked = await lockSeries(tx, series.id)
-      await tx
-        .update(classSeries)
-        .set({ exdates: [...new Set([...locked.exdates, cls.seriesDate])] })
-        .where(eq(classSeries.id, series.id))
-    })
+  if (!series || !cls.seriesDate) {
+    await db.delete(coachClass).where(eq(coachClass.id, cls.id))
     return
   }
-  const classes = await seriesClasses(series.id)
-  const target = scopedOccurrences(
-    classes,
-    { ...cls, seriesDate: cls.seriesDate },
+  const occurrence = { ...cls, seriesId: series.id, seriesDate: cls.seriesDate }
+  if (scope === "this") {
+    await deleteOccurrence("class", occurrence, classNotFound)
+    return
+  }
+  const plan = planScopedDelete(
+    await seriesClasses(series.id),
+    occurrence,
     scope,
     now ?? (await clubNow(clubId))
   )
-  const removed = new Set(target.map((c) => c.id))
-  const kept = classes.filter((c) => !removed.has(c.id))
-  await db.transaction(async (tx) => {
-    await lockSeries(tx, series.id)
-    if (removed.size > 0) {
-      await tx.delete(coachClass).where(inArray(coachClass.id, [...removed]))
-    }
-    // Ends after the last class it keeps; one that keeps none is gone.
-    await endSeries(
-      tx,
-      series.id,
-      kept.length === 0
-        ? null
-        : scope === "following"
-          ? addDays(cls.seriesDate as string, -1)
-          : (kept.at(-1)?.seriesDate ?? null)
-    )
-  })
+  await deleteScoped("class", series.id, plan, classNotFound)
 }
 
 export interface ClassSeriesEdit {
@@ -122,8 +112,7 @@ export async function updateClassSeriesRecord(
   now?: ClubNow
 ): Promise<SeriesEditResult> {
   const found = await classWithSeries(clubId, data.id)
-  if (!found)
-    throw new AppError("errors.class.notFound", "Esa clase ya no existe.")
+  if (!found) throw classNotFound()
   const { cls, series } = found
   const fields = {
     coachId: data.coachId,
@@ -244,7 +233,7 @@ export async function updateClassSeriesRecord(
     )
     let targetId = series.id
     if (split) {
-      await endSeries(tx, series.id, addDays(from, -1))
+      await endSeriesRow(tx, "class", series.id, addDays(from, -1))
       const [created] = await tx
         .insert(classSeries)
         .values({ ...values, ...ruleValues, clubId })
@@ -265,29 +254,17 @@ export async function updateClassSeriesRecord(
       )
     }
     if (plan.keep.length > 0) {
-      // Cleared first: moving every class a week on would otherwise collide
-      // with the next one's series date (unique per series) mid-update.
       await tx
         .update(coachClass)
-        .set({ seriesDate: null })
+        .set(values)
         .where(
           inArray(
             coachClass.id,
             plan.keep.map((k) => k.id)
           )
         )
-      for (const k of plan.keep) {
-        await tx
-          .update(coachClass)
-          .set({
-            ...values,
-            seriesId: targetId,
-            seriesDate: k.seriesDate,
-            date: k.date,
-          })
-          .where(eq(coachClass.id, k.id))
-      }
     }
+    await moveKeptOccurrences(tx, "class", plan.keep, targetId)
     if (plan.add.length > 0) {
       await tx.insert(coachClass).values(
         plan.add.map((date) => ({

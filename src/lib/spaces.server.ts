@@ -307,6 +307,7 @@ async function spaceOccupants(
       startTime: reservation.startTime,
       durationMinutes: reservation.durationMinutes,
       who: reservation.customerName,
+      seriesId: reservation.seriesId,
     })
     .from(reservation)
     .where(
@@ -360,7 +361,7 @@ export async function findSpaceConflict(
 /**
  * The dates on which the space is taken at that time (see findSpaceConflict),
  * in one pair of queries for a whole series. `ignore.seriesId` leaves out the
- * series' own classes, for edits that move them.
+ * series' own classes or bookings, for edits that move them.
  */
 export async function findSpaceConflicts(
   clubId: string,
@@ -371,12 +372,9 @@ export async function findSpaceConflicts(
 ): Promise<string[]> {
   if (dates.length === 0) return []
   const { reservations, classes } = await spaceOccupants(clubId, spaceId, dates)
-  const occupants = [
-    ...reservations,
-    ...classes.filter(
-      (c) => !ignore.seriesId || c.seriesId !== ignore.seriesId
-    ),
-  ]
+  const occupants = [...reservations, ...classes].filter(
+    (o) => !ignore.seriesId || o.seriesId !== ignore.seriesId
+  )
   return dates.filter((date) =>
     findOverlap(
       slot,

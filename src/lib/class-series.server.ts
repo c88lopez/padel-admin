@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, sql } from "drizzle-orm"
+import { asc, eq, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
 import { classSeries, coachClass, coachClassAttendee } from "@/db/schema"
@@ -10,16 +10,15 @@ import {
   assertCoachFree,
   findCoachClashes,
 } from "@/lib/coach-availability.server"
-import { logger } from "@/lib/logger.server"
-import { addDays, occurrences } from "@/lib/recurrence"
+import { occurrences } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
 import {
   assertSeriesSize,
   ruleColumns,
   seriesConflictsError,
   seriesHorizon,
-  seriesRule,
 } from "@/lib/series"
+import { fillAhead, lockSeriesRow } from "@/lib/series-store.server"
 import { clubToday } from "@/lib/classes.server"
 import type { ClassInput } from "@/lib/classes.server"
 
@@ -100,31 +99,11 @@ export async function fillSeriesAhead(
   clubId: string,
   today?: string
 ): Promise<void> {
-  const horizon = seriesHorizon(today ?? (await clubToday(clubId)))
-  const due = await db
-    .select({ id: classSeries.id })
-    .from(classSeries)
-    .where(
-      and(
-        eq(classSeries.clubId, clubId),
-        lt(classSeries.generatedUntil, horizon)
-      )
-    )
-  for (const { id } of due) {
-    await db.transaction(async (tx) => {
-      // Locked so concurrent page loads fill each series once.
-      const rows = await tx
-        .select()
-        .from(classSeries)
-        .where(eq(classSeries.id, id))
-        .for("update")
-      const series = rows.at(0)
-      if (!series || series.generatedUntil >= horizon) return
-      const dates = occurrences(
-        seriesRule(series),
-        addDays(series.generatedUntil, 1),
-        horizon
-      )
+  await fillAhead({
+    kind: "class",
+    clubId,
+    horizon: seriesHorizon(today ?? (await clubToday(clubId))),
+    skipped: async (tx, series, dates) => {
       const spaceTaken = await findSpaceConflicts(
         clubId,
         series.spaceId,
@@ -138,45 +117,31 @@ export async function fillSeriesAhead(
             dates.map((date) => ({ ...series, date }))
           )
         : []
-      const skipped = dates.filter(
+      return dates.filter(
         (date) =>
           spaceTaken.includes(date) || coachBusy.some((c) => c.date === date)
       )
-      const created = dates.filter((date) => !skipped.includes(date))
-      if (created.length > 0) {
-        await tx
-          .insert(coachClass)
-          .values(
-            created.map((date) => ({
-              coachId: series.coachId,
-              spaceId: series.spaceId,
-              activityId: series.activityId,
-              startTime: series.startTime,
-              durationMinutes: series.durationMinutes,
-              capacity: series.capacity,
-              date,
-              clubId,
-              seriesId: series.id,
-              seriesDate: date,
-            }))
-          )
-          .onConflictDoNothing()
-      }
-      if (skipped.length > 0) {
-        logger.warn(
-          { clubId, seriesId: series.id, dates: skipped },
-          "class series dates skipped: space taken or coach busy"
-        )
-      }
+    },
+    insert: async (tx, series, dates) => {
       await tx
-        .update(classSeries)
-        .set({
-          generatedUntil: horizon,
-          exdates: [...series.exdates, ...skipped],
-        })
-        .where(eq(classSeries.id, series.id))
-    })
-  }
+        .insert(coachClass)
+        .values(
+          dates.map((date) => ({
+            coachId: series.coachId,
+            spaceId: series.spaceId,
+            activityId: series.activityId,
+            startTime: series.startTime,
+            durationMinutes: series.durationMinutes,
+            capacity: series.capacity,
+            date,
+            clubId,
+            seriesId: series.id,
+            seriesDate: date,
+          }))
+        )
+        .onConflictDoNothing()
+    },
+  })
 }
 
 export type SeriesClass = CoachClass & {
@@ -203,33 +168,10 @@ export async function seriesClasses(seriesId: string): Promise<SeriesClass[]> {
   )
 }
 
-export async function lockSeries(
-  tx: Tx,
-  seriesId: string
-): Promise<ClassSeries> {
-  const rows = await tx
-    .select()
-    .from(classSeries)
-    .where(eq(classSeries.id, seriesId))
-    .for("update")
-  const series = rows.at(0)
-  if (!series)
-    throw new AppError("errors.class.notFound", "Esa clase ya no existe.")
-  return series
+export function lockSeries(tx: Tx, seriesId: string): Promise<ClassSeries> {
+  return lockSeriesRow(tx, "class", seriesId, classNotFound)
 }
 
-// Ends a series after `until`, or deletes it when it keeps no class.
-export async function endSeries(
-  tx: Tx,
-  seriesId: string,
-  until: string | null
-): Promise<void> {
-  if (until === null) {
-    await tx.delete(classSeries).where(eq(classSeries.id, seriesId))
-    return
-  }
-  await tx
-    .update(classSeries)
-    .set({ until, occurrenceCount: null })
-    .where(eq(classSeries.id, seriesId))
+export function classNotFound(): AppError {
+  return new AppError("errors.class.notFound", "Esa clase ya no existe.")
 }

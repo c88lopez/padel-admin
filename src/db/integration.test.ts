@@ -20,6 +20,7 @@ import {
   space,
   customer,
   reservation,
+  reservationSeries,
   sale,
   saleItem,
   clubProduct,
@@ -3825,6 +3826,314 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await db
         .delete(schema.organization)
         .where(eq(schema.organization.id, orgId))
+    })
+  })
+
+  describe("recurring reservations (reservation-series.server)", () => {
+    const loadSeries = () => import("@/lib/reservation-series.server")
+    let rs: Awaited<ReturnType<typeof loadSeries>>
+
+    beforeAll(async () => {
+      rs = await loadSeries()
+    })
+
+    // Madrid is UTC+1 in March: 10:00 there on 2026-03-01, a Sunday.
+    const NOW = new Date("2026-03-01T09:00:00Z")
+    const AUTHOR = { name: "Front Desk", userId: null }
+
+    // A throwaway padel club with its default courts. Deleting it cascades.
+    async function clubWithCourt() {
+      const clubId = randomUUID()
+      await db
+        .insert(club)
+        .values({ id: clubId, name: `Club ${clubId}`, slug: `club-${clubId}` })
+      await db.insert(activity).values({ clubId, templateKey: "padel" })
+      const spaces = await import("@/lib/spaces.server")
+      await spaces.seedDefaultSpaces(clubId)
+      const [court] = await spaces.listSpaceRecords(clubId)
+      return { clubId, courtId: court.id }
+    }
+
+    function weekly(overrides: Partial<RecurrenceRule> = {}): RecurrenceRule {
+      return {
+        frequency: "weekly",
+        interval: 1,
+        weekdays: [1],
+        monthlyBy: null,
+        startDate: "2026-03-02", // a Monday
+        until: null,
+        count: null,
+        exdates: [],
+        ...overrides,
+      }
+    }
+
+    function input(courtId: string, rule: RecurrenceRule) {
+      return {
+        spaceId: courtId,
+        customerName: "Turno Fijo",
+        startTime: "20:00",
+        durationMinutes: 90,
+        rule,
+      }
+    }
+
+    async function bookings(seriesId: string) {
+      return db
+        .select()
+        .from(reservation)
+        .where(eq(reservation.seriesId, seriesId))
+        .orderBy(reservation.seriesDate)
+    }
+
+    async function seriesRow(seriesId: string) {
+      const [row] = await db
+        .select()
+        .from(reservationSeries)
+        .where(eq(reservationSeries.id, seriesId))
+      return row
+    }
+
+    function create(clubId: string, courtId: string, rule = weekly()) {
+      return rs.createReservationSeriesRecord(
+        clubId,
+        input(courtId, rule),
+        AUTHOR,
+        NOW
+      )
+    }
+
+    it("creates one unpaid booking per date, past the advance window", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId)
+      expect(series.generatedUntil).toBe("2027-03-01")
+      const rows = await bookings(series.id)
+      // Every Monday for a year, far beyond the 30-day advance window.
+      expect(rows).toHaveLength(53)
+      expect(rows[0]).toMatchObject({
+        date: "2026-03-02",
+        seriesDate: "2026-03-02",
+        customerName: "Turno Fijo",
+        startTime: "20:00",
+        paymentStatus: "unpaid",
+      })
+      expect(rows.every((r) => r.paymentStatus === "unpaid")).toBe(true)
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("holds the advance window on the first date", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      await expect(
+        create(clubId, courtId, weekly({ startDate: "2026-04-20" }))
+      ).rejects.toMatchObject({ code: "errors.booking.tooFar" })
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("refuses dates the club is closed, until they're skipped", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const daily: RecurrenceRule = {
+        ...weekly({ count: 7 }),
+        frequency: "daily",
+        weekdays: [],
+      }
+      // Sundays are closed by default.
+      await expect(create(clubId, courtId, daily)).rejects.toMatchObject({
+        code: "errors.reservation.seriesClosed",
+        params: { dates: "2026-03-08", all: "2026-03-08" },
+      })
+      const series = await create(clubId, courtId, {
+        ...daily,
+        exdates: ["2026-03-08"],
+      })
+      expect(await bookings(series.id)).toHaveLength(6)
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("refuses a date the space is taken, naming it", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      await db.insert(reservation).values({
+        spaceId: courtId,
+        customerName: "Someone Else",
+        bookedBy: "Front Desk",
+        date: "2026-03-16",
+        startTime: "21:00",
+        durationMinutes: 60,
+        paymentStatus: "paid",
+        clubId,
+      })
+      await expect(
+        create(clubId, courtId, weekly({ count: 4 }))
+      ).rejects.toMatchObject({
+        code: "errors.reservation.seriesConflicts",
+        params: { dates: "2026-03-16" },
+      })
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("fills ahead, skipping a taken date for good", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId)
+      await db.insert(reservation).values({
+        spaceId: courtId,
+        customerName: "Someone Else",
+        bookedBy: "Front Desk",
+        date: "2027-03-15",
+        startTime: "20:00",
+        durationMinutes: 60,
+        paymentStatus: "paid",
+        clubId,
+      })
+      const later = new Date("2026-03-20T09:00:00Z")
+      await rs.fillReservationSeriesAhead(clubId, later)
+      await rs.fillReservationSeriesAhead(clubId, later)
+      const dates = (await bookings(series.id)).map((r) => r.date)
+      expect(dates.at(-1)).toBe("2027-03-08")
+      expect(dates).not.toContain("2027-03-15")
+      expect(dates).toHaveLength(54)
+      expect(await seriesRow(series.id)).toMatchObject({
+        generatedUntil: "2027-03-20",
+        exdates: ["2027-03-15"],
+      })
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("deletes one date for good, or the following ones", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId, weekly({ count: 6 }))
+      const rows = await bookings(series.id)
+
+      await rs.deleteReservationRecord(clubId, rows[1].id, "this", NOW)
+      expect((await seriesRow(series.id)).exdates).toEqual(["2026-03-09"])
+
+      await rs.deleteReservationRecord(clubId, rows[3].id, "following", NOW)
+      expect((await bookings(series.id)).map((r) => r.date)).toEqual([
+        "2026-03-02",
+        "2026-03-16",
+      ])
+      expect(await seriesRow(series.id)).toMatchObject({
+        until: "2026-03-22",
+        occurrenceCount: null,
+      })
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("deletes all upcoming dates, keeping past ones and their payment", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId, weekly({ count: 4 }))
+      const rows = await bookings(series.id)
+      await db
+        .update(reservation)
+        .set({ paymentStatus: "paid" })
+        .where(eq(reservation.id, rows[0].id))
+
+      // A week in: the 2026-03-02 booking is over.
+      const weekIn = new Date("2026-03-08T12:00:00Z")
+      await rs.deleteReservationRecord(clubId, rows[2].id, "all", weekIn)
+      expect(await bookings(series.id)).toMatchObject([
+        { date: "2026-03-02", paymentStatus: "paid" },
+      ])
+      expect((await seriesRow(series.id)).until).toBe("2026-03-02")
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("refuses deleting a series booking inside the cancellation cutoff", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId, weekly({ count: 3 }))
+      const rows = await bookings(series.id)
+      // 11:00 in Madrid on the day of the first booking (20:00).
+      const sameDay = new Date("2026-03-02T10:00:00Z")
+      await expect(
+        rs.deleteReservationRecord(clubId, rows[0].id, "all", sameDay)
+      ).rejects.toMatchObject({ code: "errors.booking.cutoffPassed" })
+      expect(await bookings(series.id)).toHaveLength(3)
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("edits every booking in place, keeping their payment", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId, weekly({ count: 3 }))
+      const rows = await bookings(series.id)
+      await db
+        .update(reservation)
+        .set({ paymentStatus: "partial" })
+        .where(eq(reservation.id, rows[1].id))
+
+      const result = await rs.updateReservationSeriesRecord(
+        clubId,
+        {
+          ...input(courtId, weekly({ count: 3 })),
+          id: rows[0].id,
+          scope: "all",
+          date: "2026-03-02",
+          customerName: "Otro Nombre",
+          startTime: "19:00",
+          confirmed: false,
+        },
+        { date: "2026-03-01", time: "10:00" }
+      )
+      expect(result).toEqual({ saved: true })
+      expect(await bookings(series.id)).toMatchObject([
+        { customerName: "Otro Nombre", startTime: "19:00" },
+        {
+          customerName: "Otro Nombre",
+          startTime: "19:00",
+          paymentStatus: "partial",
+        },
+        { customerName: "Otro Nombre", startTime: "19:00" },
+      ])
+      expect((await seriesRow(series.id)).customerName).toBe("Otro Nombre")
+      await db.delete(club).where(eq(club.id, clubId))
+    })
+
+    it("splits the series on a new rule, asking before it drops paid dates", async () => {
+      const { clubId, courtId } = await clubWithCourt()
+      const series = await create(clubId, courtId, weekly({ count: 4 }))
+      const rows = await bookings(series.id)
+      await db
+        .update(reservation)
+        .set({ paymentStatus: "paid" })
+        .where(eq(reservation.id, rows[3].id))
+      // From the third booking on: every two weeks instead.
+      const edit = {
+        ...input(courtId, weekly({ interval: 2, count: 2 })),
+        id: rows[2].id,
+        scope: "following" as const,
+        date: "2026-03-16",
+        confirmed: false,
+      }
+      const clock = { date: "2026-03-01", time: "10:00" }
+
+      expect(
+        await rs.updateReservationSeriesRecord(clubId, edit, clock)
+      ).toEqual({ saved: false, removedReservations: 1, removedPaid: 1 })
+      await rs.updateReservationSeriesRecord(
+        clubId,
+        { ...edit, confirmed: true },
+        clock
+      )
+      expect((await bookings(series.id)).map((r) => r.date)).toEqual([
+        "2026-03-02",
+        "2026-03-09",
+      ])
+      expect((await seriesRow(series.id)).until).toBe("2026-03-15")
+      const [split] = await db
+        .select()
+        .from(reservationSeries)
+        .where(
+          and(
+            eq(reservationSeries.clubId, clubId),
+            sql`${reservationSeries.id} <> ${series.id}`
+          )
+        )
+      expect(split).toMatchObject({
+        startDate: "2026-03-16",
+        repeatInterval: 2,
+      })
+      expect((await bookings(split.id)).map((r) => r.date)).toEqual([
+        "2026-03-16",
+        "2026-03-30",
+      ])
+      await db.delete(club).where(eq(club.id, clubId))
     })
   })
 })

@@ -5,7 +5,6 @@ import {
   bookingRuleError,
   DEFAULT_RESERVATION_SETTINGS,
   validateBookingWindow,
-  validateCancellation,
 } from "@/lib/reservation-settings"
 import type {
   BookingWindowInput,
@@ -86,14 +85,4 @@ export async function assertBookingAllowed(
 
   const windowError = validateBookingWindow(settings, booking)
   if (windowError) throw bookingRuleError(windowError)
-}
-
-// Enforces the cancellation cutoff before deleting a future reservation.
-export async function assertCancellationAllowed(
-  clubId: string,
-  booking: { date: string; startTime: string }
-): Promise<void> {
-  const settings = await getReservationSettingsRecord(clubId)
-  const error = validateCancellation(settings, booking)
-  if (error) throw bookingRuleError(error)
 }

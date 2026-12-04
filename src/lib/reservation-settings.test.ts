@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
   bookingRuleError,
+  datesOutsideHours,
   DEFAULT_RESERVATION_SETTINGS,
   defaultHours,
   todayHours,
+  validateAdvanceWindow,
   validateBookingWindow,
   validateCancellation,
   weekdayKey,
@@ -179,6 +181,42 @@ describe("validateBookingWindow rule precedence", () => {
         now
       )
     ).toMatchObject({ code: "OUTSIDE_HOURS" })
+  })
+})
+
+describe("datesOutsideHours", () => {
+  it("lists the closed days and the ones past closing", () => {
+    const slot = { startTime: "22:00", durationMinutes: 60 }
+    expect(datesOutsideHours(settings, [THU, SUN], slot)).toEqual([SUN])
+    expect(
+      datesOutsideHours(settings, [THU], { ...slot, durationMinutes: 90 })
+    ).toEqual([THU])
+  })
+})
+
+describe("validateAdvanceWindow", () => {
+  it("ignores opening hours", () => {
+    expect(
+      validateAdvanceWindow(
+        settings,
+        { date: SUN, startTime: "06:00" },
+        at(THU, "10:00")
+      )
+    ).toBeNull()
+  })
+
+  it("refuses too soon and too far", () => {
+    const now = at(THU, "10:00")
+    expect(
+      validateAdvanceWindow(settings, { date: THU, startTime: "10:30" }, now)
+    ).toEqual({ code: "TOO_SOON", minAdvanceHours: 1 })
+    expect(
+      validateAdvanceWindow(
+        settings,
+        { date: "2026-03-01", startTime: "10:00" },
+        now
+      )
+    ).toEqual({ code: "TOO_FAR", maxAdvanceDays: 30 })
   })
 })
 

@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
@@ -13,40 +12,61 @@ import {
 } from "@/lib/auth.server"
 import { assertSpaceBookable, assertSpaceFree } from "@/lib/spaces.server"
 import { findCustomerIdByName } from "@/lib/customers.server"
-import { listReservationRecords } from "@/lib/reservations.server"
-import type { ReservationListItem } from "@/lib/reservations.server"
 import {
-  assertBookingAllowed,
-  assertCancellationAllowed,
-} from "@/lib/reservation-settings.server"
+  listReservationRecords,
+  updateReservationRecord,
+} from "@/lib/reservations.server"
+import {
+  createReservationSeriesRecord,
+  deleteReservationRecord,
+  fillReservationSeriesAhead,
+  updateReservationSeriesRecord,
+} from "@/lib/reservation-series.server"
+import { isoDate, recurrenceRuleInput } from "@/lib/recurrence-input"
+import type { ReservationListItem } from "@/lib/reservations.server"
+import { assertBookingAllowed } from "@/lib/reservation-settings.server"
 import { AppError } from "@/lib/errors"
 
 const reservationInput = z.object({
   spaceId: z.string().min(1),
   customerName: z.string().min(1),
-  date: z.string().min(1), // "YYYY-MM-DD"
+  date: isoDate,
   startTime: z.string().regex(TIME_OF_DAY_RE),
   durationMinutes: z.coerce.number().int().min(15).max(360),
   paymentStatus: z.enum(PAYMENT_STATUSES),
 })
 
+const reservationSeriesInput = reservationInput
+  .omit({ date: true, paymentStatus: true })
+  .extend({ rule: recurrenceRuleInput })
+
 export type { ReservationListItem } from "@/lib/reservations.server"
+export type { ReservationSeriesEditResult } from "@/lib/reservation-series.server"
 
 export const listReservations = createServerFn({ method: "GET" }).handler(
-  async (): Promise<ReservationListItem[]> =>
-    listReservationRecords(await currentClubId())
+  async (): Promise<ReservationListItem[]> => {
+    const clubId = await currentClubId()
+    await fillReservationSeriesAhead(clubId)
+    return listReservationRecords(clubId)
+  }
 )
+
+// Who's booking, and in which club: bookings keep their author.
+async function bookingAuthor() {
+  const session = await requirePermission("reservations:manage")
+  const clubId = await resolveActiveClubId(session.user)
+  if (!clubId)
+    throw new AppError(
+      "errors.clubContextRequired",
+      "Esta acción requiere un club activo."
+    )
+  return { clubId, user: session.user }
+}
 
 export const createReservation = createServerFn({ method: "POST" })
   .validator((data: unknown) => reservationInput.parse(data))
   .handler(async ({ data }) => {
-    const session = await requirePermission("reservations:manage")
-    const clubId = await resolveActiveClubId(session.user)
-    if (!clubId)
-      throw new AppError(
-        "errors.clubContextRequired",
-        "Esta acción requiere un club activo."
-      )
+    const { clubId, user } = await bookingAuthor()
     await assertSpaceBookable(clubId, data.spaceId, "bookings")
     await assertBookingAllowed(clubId, data)
     await assertSpaceFree(clubId, data)
@@ -55,51 +75,65 @@ export const createReservation = createServerFn({ method: "POST" })
       .values({
         ...data,
         customerId: await findCustomerIdByName(data.customerName),
-        bookedBy: session.user.name,
-        bookedByUserId: session.user.id,
+        bookedBy: user.name,
+        bookedByUserId: user.id,
         clubId,
       })
       .returning()
     return created
   })
 
+export const createReservationSeries = createServerFn({ method: "POST" })
+  .validator((data: unknown) => reservationSeriesInput.parse(data))
+  .handler(async ({ data }) => {
+    const { clubId, user } = await bookingAuthor()
+    return createReservationSeriesRecord(clubId, data, {
+      name: user.name,
+      userId: user.id,
+    })
+  })
+
 export const updateReservation = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     reservationInput.extend({ id: z.string().min(1) }).parse(data)
   )
-  .handler(async ({ data }) => {
-    const clubId = await requireClubId("reservations:manage")
-    const { id, ...values } = data
-    await assertSpaceBookable(clubId, values.spaceId, "bookings")
-    await assertBookingAllowed(clubId, values)
-    await assertSpaceFree(clubId, values, { reservationId: id })
-    const [updated] = await db
-      .update(reservation)
-      .set({
-        ...values,
-        customerId: await findCustomerIdByName(values.customerName),
+  .handler(async ({ data }) =>
+    updateReservationRecord(await requireClubId("reservations:manage"), data)
+  )
+
+export const updateReservationSeries = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    reservationInput
+      .omit({ paymentStatus: true })
+      .extend({
+        id: z.string().min(1),
+        scope: z.enum(["following", "all"]),
+        rule: recurrenceRuleInput,
+        confirmed: z.boolean(),
       })
-      .where(and(eq(reservation.id, id), eq(reservation.clubId, clubId)))
-      .returning()
-    return updated
-  })
+      .parse(data)
+  )
+  .handler(async ({ data }) =>
+    updateReservationSeriesRecord(
+      await requireClubId("reservations:manage"),
+      data
+    )
+  )
 
 export const deleteReservation = createServerFn({ method: "POST" })
-  .validator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
-  .handler(async ({ data }) => {
-    const clubId = await requireClubId("reservations:manage")
-    const existing = await db
-      .select({
-        date: reservation.date,
-        startTime: reservation.startTime,
+  .validator((data: unknown) =>
+    z
+      .object({
+        id: z.string().min(1),
+        scope: z.enum(["this", "following", "all"]).default("this"),
       })
-      .from(reservation)
-      .where(and(eq(reservation.id, data.id), eq(reservation.clubId, clubId)))
-      .limit(1)
-    if (existing.length > 0)
-      await assertCancellationAllowed(clubId, existing[0])
-    await db
-      .delete(reservation)
-      .where(and(eq(reservation.id, data.id), eq(reservation.clubId, clubId)))
+      .parse(data)
+  )
+  .handler(async ({ data }) => {
+    await deleteReservationRecord(
+      await requireClubId("reservations:manage"),
+      data.id,
+      data.scope
+    )
     return { id: data.id }
   })

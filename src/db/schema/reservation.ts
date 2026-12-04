@@ -10,11 +10,13 @@ import {
   integer,
   date,
   index,
+  unique,
 } from "drizzle-orm/pg-core"
 import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { customer } from "./customer"
 import { user } from "./auth"
+import { reservationSeries } from "./reservation-series"
 import { space } from "./space"
 
 export const reservation = pgTable(
@@ -44,9 +46,18 @@ export const reservation = pgTable(
     clubId: text("club_id")
       .notNull()
       .references(() => club.id, { onDelete: "cascade" }),
+    // The series the booking belongs to (null = a one-off booking), and the
+    // date the rule gave it: its identity in the series, kept when the booking
+    // alone is moved to another day.
+    seriesId: text("series_id").references(() => reservationSeries.id, {
+      onDelete: "set null",
+    }),
+    seriesDate: date("series_date"),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
+  // One booking per series date, so concurrent fills can't double up.
   (t) => [
+    unique("reservation_series_date_unique").on(t.seriesId, t.seriesDate),
     index("reservation_club_customer_idx").on(t.clubId, t.customerId),
     clubIsolation(),
     oneOf(

@@ -105,14 +105,10 @@ export interface BookingWindowInput {
   durationMinutes: number
 }
 
-/**
- * Validates a booking against opening hours and the advance window. Returns the
- * first violation found, or null when the booking is allowed.
- */
-export function validateBookingWindow(
+/** Checks a booking against the club's opening hours on its date. */
+export function validateOpeningHours(
   settings: ReservationSettingsData,
-  booking: BookingWindowInput,
-  now: Date = new Date()
+  booking: BookingWindowInput
 ): BookingRuleError | null {
   const day = settings.hours[weekdayKey(booking.date)]
   if (day.closed) return { code: "CLOSED" }
@@ -122,7 +118,26 @@ export function validateBookingWindow(
   if (start < toMinutes(day.open) || end > toMinutes(day.close)) {
     return { code: "OUTSIDE_HOURS", open: day.open, close: day.close }
   }
+  return null
+}
 
+/** The dates on which a booking at that time falls outside opening hours. */
+export function datesOutsideHours(
+  settings: ReservationSettingsData,
+  dates: string[],
+  slot: { startTime: string; durationMinutes: number }
+): string[] {
+  return dates.filter(
+    (date) => validateOpeningHours(settings, { ...slot, date }) !== null
+  )
+}
+
+/** Checks how far ahead a booking is made (at least minAdvanceHours, at most maxAdvanceDays). */
+export function validateAdvanceWindow(
+  settings: ReservationSettingsData,
+  booking: { date: string; startTime: string },
+  now: Date = new Date()
+): BookingRuleError | null {
   const startMs = zonedWallTimeToUtcMs(
     booking.date,
     booking.startTime,
@@ -137,8 +152,22 @@ export function validateBookingWindow(
   if (calendarDaysBetween(today, booking.date) > settings.maxAdvanceDays) {
     return { code: "TOO_FAR", maxAdvanceDays: settings.maxAdvanceDays }
   }
-
   return null
+}
+
+/**
+ * Validates a booking against opening hours and the advance window. Returns the
+ * first violation found, or null when the booking is allowed.
+ */
+export function validateBookingWindow(
+  settings: ReservationSettingsData,
+  booking: BookingWindowInput,
+  now: Date = new Date()
+): BookingRuleError | null {
+  return (
+    validateOpeningHours(settings, booking) ??
+    validateAdvanceWindow(settings, booking, now)
+  )
 }
 
 export type CancellationRuleError = {
