@@ -10,6 +10,7 @@ import {
   monthlyOptions,
   occurrences,
   presetLabel,
+  withStartDate,
   presetRules,
   sameRecurrence,
   seriesPreview,
@@ -397,5 +398,34 @@ describe("shiftWeekdays", () => {
     const monthly = rule({ frequency: "monthly" })
     expect(shiftWeekdays(monthly, 3)).toBe(monthly)
     expect(shiftWeekdays(rule({ weekdays: [1] }), 14).weekdays).toEqual([1])
+  })
+})
+
+describe("withStartDate", () => {
+  const monthly: RecurrenceRule = {
+    frequency: "monthly",
+    interval: 1,
+    weekdays: [],
+    monthlyBy: "weekday_of_month",
+    startDate: "2026-01-01",
+    until: null,
+    count: null,
+    exdates: [],
+  }
+
+  it("moves the rule to the new date, keeping a monthly option it has", () => {
+    // 2026-01-08 is the second Thursday.
+    expect(withStartDate(monthly, "2026-01-08")).toEqual({
+      ...monthly,
+      startDate: "2026-01-08",
+    })
+  })
+
+  it("falls back to the day of the month when the date lacks the option", () => {
+    // 2026-01-29 is the fifth Thursday: no "nth weekday" option.
+    expect(withStartDate(monthly, "2026-01-29")).toMatchObject({
+      startDate: "2026-01-29",
+      monthlyBy: "day_of_month",
+    })
   })
 })

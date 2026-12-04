@@ -11,9 +11,11 @@ import { calendarDaysBetween } from "@/lib/tz"
 // What a series is of, for its error codes and wording.
 export type SeriesKind = "class" | "reservation"
 
-const NOUN: Record<SeriesKind, string> = {
-  class: "clases",
-  reservation: "reservas",
+// What a series' occurrences are called. Both are feminine, so the rest of
+// the wording ("esta y las siguientes") fits either.
+export const SERIES_NOUNS: Record<SeriesKind, { one: string; many: string }> = {
+  class: { one: "clase", many: "clases" },
+  reservation: { one: "reserva", many: "reservas" },
 }
 
 // Most occurrences one request creates (a daily series' first year fits).
@@ -124,7 +126,7 @@ export function assertSeriesSize(kind: SeriesKind, dates: string[]): void {
   if (dates.length > MAX_SERIES_OCCURRENCES) {
     throw new AppError(
       `errors.${kind}.seriesTooLong`,
-      `Son más de ${MAX_SERIES_OCCURRENCES} ${NOUN[kind]} de una vez. Elige una serie más corta.`
+      `Son más de ${MAX_SERIES_OCCURRENCES} ${SERIES_NOUNS[kind].many} de una vez. Elige una serie más corta.`
     )
   }
 }

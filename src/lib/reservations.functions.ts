@@ -104,8 +104,8 @@ export const updateReservation = createServerFn({ method: "POST" })
 export const updateReservationSeries = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     reservationInput
-      .omit({ paymentStatus: true })
       .extend({
+        paymentStatus: reservationInput.shape.paymentStatus.optional(),
         id: z.string().min(1),
         scope: z.enum(["following", "all"]),
         rule: recurrenceRuleInput,

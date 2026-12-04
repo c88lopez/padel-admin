@@ -2,18 +2,13 @@ import { useMemo, useState } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { z } from "zod"
 import type { ColumnDef } from "@tanstack/react-table"
-import { IconPlus, IconRepeat } from "@tabler/icons-react"
+import { IconPlus } from "@tabler/icons-react"
 import { format } from "date-fns"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import {
   Select,
   SelectContent,
@@ -27,6 +22,7 @@ import { NewClassDrawer } from "@/components/new-class-drawer"
 import { ClassAttendeesDrawer } from "@/components/class-attendees-drawer"
 import { ClassAttendeesHover } from "@/components/class-attendees-hover"
 import { SeriesScopeDialog } from "@/components/series-scope-dialog"
+import { SeriesIcon } from "@/components/series-icon"
 import { RowActions } from "@/components/row-actions"
 import { SpaceTimeline } from "@/components/space-timeline"
 import type { TimelineItem } from "@/components/space-timeline"
@@ -48,7 +44,6 @@ import { spaceNoun, spaceNumberLabel } from "@/lib/activities/spaces"
 import { classStatus, formatDuration } from "@/lib/classes"
 import type { ClassStatus } from "@/lib/classes"
 import { describeRule } from "@/lib/recurrence"
-import type { RecurrenceRule } from "@/lib/recurrence"
 import { groupBySeries } from "@/lib/series-groups"
 import { useCan } from "@/hooks/use-permissions"
 
@@ -107,31 +102,6 @@ function toRows(classes: ClassRecord[], hideCompleted: boolean): ClassRow[] {
       },
     ]
   })
-}
-
-function SeriesIcon({ rule }: { rule: RecurrenceRule }) {
-  const skipped = rule.exdates.length
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <IconRepeat
-          className="size-4 shrink-0 text-muted-foreground"
-          aria-label="Clase recurrente"
-          role="img"
-        />
-      </TooltipTrigger>
-      <TooltipContent>
-        <p>{describeRule(rule)}</p>
-        {skipped > 0 && (
-          <p>
-            {skipped === 1
-              ? `${skipped} fecha omitida`
-              : `${skipped} fechas omitidas`}
-          </p>
-        )}
-      </TooltipContent>
-    </Tooltip>
-  )
 }
 
 // What the class drawers need to offer choices.
@@ -202,6 +172,7 @@ function ClassActions({
       />
       {coachClass.series && (
         <SeriesScopeDialog
+          kind="class"
           open={deleteScopeOpen}
           onOpenChange={setDeleteScopeOpen}
           title="Eliminar clase recurrente"
@@ -322,14 +293,14 @@ function buildColumns(
           return (
             <span className="inline-flex items-center gap-1.5">
               {date}
-              <SeriesIcon rule={series.rule} />
+              <SeriesIcon rule={series.rule} label="Clase recurrente" />
             </span>
           )
         }
         return (
           <div className="flex flex-col">
             <span className="inline-flex items-center gap-1.5">
-              <SeriesIcon rule={series.rule} />
+              <SeriesIcon rule={series.rule} label="Clase recurrente" />
               {describeRule(series.rule)}
             </span>
             <span className="text-xs text-muted-foreground">

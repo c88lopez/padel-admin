@@ -6,7 +6,7 @@ import { zodFormResolver } from "@/lib/form"
 import { Button } from "@/components/ui/button"
 import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
-import { useClassRecurrence } from "@/hooks/use-class-recurrence"
+import { useRecurrence } from "@/hooks/use-recurrence"
 import {
   Drawer,
   DrawerClose,
@@ -27,10 +27,9 @@ import {
 import { Input } from "@/components/ui/input"
 import { FormSelectField } from "@/components/form-select-field"
 import { FormDateField } from "@/components/form-date-field"
-import { ClassRepeatField } from "@/components/class-repeat-field"
+import { RepeatField } from "@/components/repeat-field"
 import { SeriesConflictsAlert } from "@/components/series-conflicts-alert"
 import { SeriesRemovalsDialog } from "@/components/series-removals-dialog"
-import type { SeriesRemovals } from "@/components/series-removals-dialog"
 import { SeriesScopeDialog } from "@/components/series-scope-dialog"
 import {
   createClass,
@@ -101,7 +100,7 @@ export function NewClassDrawer({
   const [scopeOpen, setScopeOpen] = useState(false)
   const [scope, setScope] = useState<SeriesScope>("this")
   const [pending, setPending] = useState<ClassFormInput | null>(null)
-  const [removals, setRemovals] = useState<SeriesRemovals | null>(null)
+  const [removals, setRemovals] = useState<string | null>(null)
   const schema = useMemo(() => makeClassSchema(), [])
 
   const initialValues = useMemo(
@@ -119,7 +118,7 @@ export function NewClassDrawer({
   const activityId = form.watch("activityId")
   const pickedDate = form.watch("date")
   const startDate = pickedDate ? format(pickedDate, "yyyy-MM-dd") : null
-  const recurrence = useClassRecurrence(coachClass, startDate)
+  const recurrence = useRecurrence(coachClass, startDate)
   const { series, rule, setConflicts } = recurrence
   const resetRecurrence = recurrence.reset
 
@@ -236,7 +235,7 @@ export function NewClassDrawer({
     }
     setConflicts([])
     // Set when the server wants removals confirmed instead of saving.
-    let toConfirm: SeriesRemovals | null = null
+    let toConfirm: string | null = null
     run({
       action: async () => {
         if (!coachClass?.id) {
@@ -257,10 +256,7 @@ export function NewClassDrawer({
           },
         })
         if (!result.saved) {
-          toConfirm = {
-            classes: result.removedClasses,
-            signUps: result.removedSignUps,
-          }
+          toConfirm = `Se eliminarán las clases que no encajan con la nueva repetición: ${result.removedClasses} clases y ${result.removedSignUps} inscripciones.`
         }
       },
       onSuccess: () => {
@@ -380,7 +376,11 @@ export function NewClassDrawer({
             {/* Repeating applies to new classes; a series' own classes are
                 edited with their scope choice. */}
             {(!isEditing || series) && (
-              <ClassRepeatField recurrence={recurrence} startDate={startDate} />
+              <RepeatField
+                recurrence={recurrence}
+                startDate={startDate}
+                kind="class"
+              />
             )}
 
             <div className="grid grid-cols-2 gap-4">
@@ -453,6 +453,7 @@ export function NewClassDrawer({
         </Form>
         {series && (
           <SeriesScopeDialog
+            kind="class"
             open={scopeOpen}
             onOpenChange={setScopeOpen}
             title="Editar clase recurrente"
@@ -465,6 +466,7 @@ export function NewClassDrawer({
           />
         )}
         <SeriesRemovalsDialog
+          kind="class"
           removals={removals}
           onCancel={() => setRemovals(null)}
           onConfirm={() => {

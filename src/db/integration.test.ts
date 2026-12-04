@@ -4049,7 +4049,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       await db.delete(club).where(eq(club.id, clubId))
     })
 
-    it("edits every booking in place, keeping their payment", async () => {
+    it("edits every booking in place, keeping each one's payment", async () => {
       const { clubId, courtId } = await clubWithCourt()
       const series = await create(clubId, courtId, weekly({ count: 3 }))
       const rows = await bookings(series.id)
@@ -4068,18 +4068,28 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           customerName: "Otro Nombre",
           startTime: "19:00",
           confirmed: false,
+          // Only the edited booking's own.
+          paymentStatus: "paid",
         },
         { date: "2026-03-01", time: "10:00" }
       )
       expect(result).toEqual({ saved: true })
       expect(await bookings(series.id)).toMatchObject([
-        { customerName: "Otro Nombre", startTime: "19:00" },
+        {
+          customerName: "Otro Nombre",
+          startTime: "19:00",
+          paymentStatus: "paid",
+        },
         {
           customerName: "Otro Nombre",
           startTime: "19:00",
           paymentStatus: "partial",
         },
-        { customerName: "Otro Nombre", startTime: "19:00" },
+        {
+          customerName: "Otro Nombre",
+          startTime: "19:00",
+          paymentStatus: "unpaid",
+        },
       ])
       expect((await seriesRow(series.id)).customerName).toBe("Otro Nombre")
       await db.delete(club).where(eq(club.id, clubId))
