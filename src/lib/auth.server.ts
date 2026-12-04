@@ -1,11 +1,15 @@
 import { getCookie, getRequest } from "@tanstack/react-start/server"
+import { eq } from "drizzle-orm"
+import { db } from "@/db"
+import { user as userTable } from "@/db/schema"
 import { currentOrganizationId, setRequestClub } from "@/db/tenant"
 import { auth } from "@/lib/auth"
 import { chooseActiveClub } from "@/lib/active-club"
 import { listAccessibleClubIds } from "@/lib/club-members.server"
-import { can } from "@/lib/permissions"
+import { can, hasStaffAccess } from "@/lib/permissions"
 import type { Permission } from "@/lib/permissions"
 import { AppError } from "@/lib/errors"
+import { isPlayerRole } from "@/lib/users"
 
 // Cookie that records which club the user is currently acting as, among the
 // clubs they reach. Host-only, so each organization has its own.
@@ -16,8 +20,8 @@ export const ACTIVE_CLUB_COOKIE = "active_club_id"
 // function handlers.
 
 /**
- * Guards a server function: throws if there is no authenticated session, or if
- * the account has since been archived.
+ * Guards a server function: throws if there is no authenticated session, if
+ * the account has since been archived, or if it isn't staff (a Player).
  */
 export async function requireSession() {
   const { headers } = getRequest()
@@ -25,7 +29,39 @@ export async function requireSession() {
   if (!session || session.user.status === "archived") {
     throw new AppError("errors.unauthorized", "No autorizado")
   }
+  if (!hasStaffAccess(session.user.role)) {
+    throw new AppError("errors.noStaffAccess", "Acceso denegado")
+  }
   return session
+}
+
+/**
+ * Guards a Player's own server functions: an active Player session, and the
+ * customer it's the login for. Everything a Player reads or changes is that
+ * customer's, never an id from the client.
+ */
+export async function requirePlayer() {
+  const { headers } = getRequest()
+  const session = await auth.api.getSession({ headers })
+  if (!session || session.user.status === "archived") {
+    throw new AppError("errors.unauthorized", "No autorizado")
+  }
+  if (!isPlayerRole(session.user.role)) {
+    throw new AppError("errors.forbidden", "Acceso denegado")
+  }
+  const rows = await db
+    .select({ customerId: userTable.customerId })
+    .from(userTable)
+    .where(eq(userTable.id, session.user.id))
+    .limit(1)
+  const customerId = rows.at(0)?.customerId
+  if (!customerId) {
+    throw new AppError(
+      "errors.player.noCustomer",
+      "Tu cuenta no está vinculada a ningún cliente. Pídele al club que la vincule."
+    )
+  }
+  return { session, customerId }
 }
 
 /**

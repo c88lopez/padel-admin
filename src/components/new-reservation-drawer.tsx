@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
@@ -53,6 +53,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { appErrorPayload, errorMessage } from "@/lib/errors"
+import { listCustomers } from "@/lib/customers.functions"
+import { splitByAccount } from "@/lib/customers"
 
 function makeSchema() {
   return z.object({
@@ -127,6 +129,12 @@ export function NewReservationDrawer({
   const [removals, setRemovals] = useState<string | null>(null)
   const [refusal, setRefusal] = useState<Refusal>("taken")
   const schema = useMemo(() => makeSchema(), [])
+  // Names to suggest in the customer field, Players with a login first. The
+  // booking keeps the typed name either way.
+  const [suggestions, setSuggestions] = useState<
+    { id: string; fullName: string; hasAccount: boolean }[]
+  >([])
+  const suggestionsId = useId()
 
   const initialValues = useMemo(
     () =>
@@ -191,6 +199,12 @@ export function NewReservationDrawer({
       resetRecurrence()
       setPending(null)
       setRemovals(null)
+      void listCustomers()
+        .then((rows) => {
+          const { players, others } = splitByAccount(rows)
+          setSuggestions([...players, ...others])
+        })
+        .catch(() => setSuggestions([]))
     }
   }, [open, initialValues, form, reset, resetRecurrence])
 
@@ -354,8 +368,22 @@ export function NewReservationDrawer({
                 <FormItem>
                   <FormLabel>Jugador</FormLabel>
                   <FormControl>
-                    <Input placeholder="Nombre completo" {...field} />
+                    <Input
+                      placeholder="Nombre completo"
+                      list={suggestionsId}
+                      autoComplete="off"
+                      {...field}
+                    />
                   </FormControl>
+                  <datalist id={suggestionsId}>
+                    {suggestions.map((c) => (
+                      <option
+                        key={c.id}
+                        value={c.fullName}
+                        label={c.hasAccount ? "Jugador con usuario" : undefined}
+                      />
+                    ))}
+                  </datalist>
                   <FormMessage />
                 </FormItem>
               )}

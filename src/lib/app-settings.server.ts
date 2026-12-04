@@ -11,7 +11,7 @@ import type {
   TimeFormat,
   WeekStart,
 } from "@/lib/app-settings"
-import type { UserRole } from "@/lib/users"
+import type { StaffRole } from "@/lib/users"
 
 // Data access for a club's app settings (no auth). Wrapped by
 // app-settings.functions.ts, and read by users.functions.ts to enforce the
@@ -28,7 +28,7 @@ function toSettings(row: ClubSettings): AppSettings {
     },
     notifications: row.notifications,
     security: {
-      defaultRole: row.defaultRole as UserRole,
+      defaultRole: row.defaultRole as StaffRole,
       passwordMinLength: row.passwordMinLength,
       passwordRequireUppercase: row.passwordRequireUppercase,
       passwordRequireNumber: row.passwordRequireNumber,

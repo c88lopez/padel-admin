@@ -2,13 +2,16 @@ import { asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { account, club, user } from "@/db/schema"
 import { auth } from "@/lib/auth"
+import { ApiError } from "@/lib/api-auth"
 import {
   listMemberClubIds,
   listMemberClubs,
   setMemberships,
 } from "@/lib/club-members.server"
 import type { MemberClub } from "@/lib/club-members.server"
-import { reachesEveryClub } from "@/lib/permissions"
+import { assignsClubs } from "@/lib/permissions"
+import { resolveCustomerLink } from "@/lib/player-accounts.server"
+import type { CustomerLinkRefusal } from "@/lib/player-accounts.server"
 import type { UserRole } from "@/lib/users"
 
 // Pure data-access helpers for users (no auth). Kept in a server-only module so
@@ -23,8 +26,10 @@ export interface UserRecord {
   email: string
   role: string
   status: string
+  // A Player's customer.
+  customerId: string | null
   // The clubs the user is assigned to, default club first. Empty for Owner
-  // and Admin, who reach every club of the organization.
+  // and Admin, who reach every club of the organization, and for Players.
   clubs: MemberClub[]
   createdAt: Date
 }
@@ -35,6 +40,7 @@ export interface UserInput {
   role: UserRole
   password: string
   clubIds?: string[]
+  customerId?: string | null
 }
 
 export interface UserPatch {
@@ -42,17 +48,18 @@ export interface UserPatch {
   email?: string
   role?: UserRole
   clubIds?: string[]
+  customerId?: string | null
 }
 
 // The clubs a user is assigned to: none for Owner and Admin, who reach every
-// club, otherwise at least one existing club. Without `clubIds`, the user
+// club, or for Players, otherwise at least one existing club. Without `clubIds`, the user
 // keeps `current`.
 async function resolveClubIds(
   role: string,
   clubIds: string[] | undefined,
   current: string[]
 ): Promise<string[]> {
-  if (reachesEveryClub(role)) return []
+  if (!assignsClubs(role)) return []
   const ids = clubIds !== undefined ? [...new Set(clubIds)] : current
   if (ids.length === 0) {
     throw new Error("A user needs at least one club.")
@@ -68,6 +75,22 @@ async function resolveClubIds(
   return ids
 }
 
+const CUSTOMER_LINK_ERRORS: Record<CustomerLinkRefusal, [number, string]> = {
+  customerRequired: [400, "A Player needs a customerId."],
+  customerNotFound: [404, "Customer not found."],
+  customerTaken: [409, "A user for this customer already exists."],
+}
+
+async function customerLink(
+  role: string,
+  customerId: string | null | undefined,
+  userId?: string
+): Promise<string | null> {
+  const link = await resolveCustomerLink(role, customerId, userId)
+  if (!link.ok) throw new ApiError(...CUSTOMER_LINK_ERRORS[link.reason])
+  return link.customerId
+}
+
 async function hashPassword(password: string): Promise<string> {
   const ctx = await auth.$context
   return ctx.password.hash(password)
@@ -79,6 +102,7 @@ const baseSelect = {
   email: user.email,
   role: user.role,
   status: user.status,
+  customerId: user.customerId,
   createdAt: user.createdAt,
 }
 
@@ -108,6 +132,7 @@ export async function getUserRecord(id: string): Promise<UserRecord | null> {
 
 export async function createUserRecord(data: UserInput): Promise<UserRecord> {
   const clubIds = await resolveClubIds(data.role, data.clubIds, [])
+  const customerId = await customerLink(data.role, data.customerId)
 
   const existing = await db
     .select({ id: user.id })
@@ -125,6 +150,7 @@ export async function createUserRecord(data: UserInput): Promise<UserRecord> {
     name: data.name,
     email: data.email,
     role: data.role,
+    customerId,
     status: "active",
     emailVerified: false,
     createdAt: now,
@@ -150,12 +176,17 @@ export async function updateUserRecord(
   data: { id: string } & UserPatch
 ): Promise<UserRecord> {
   const current = await db
-    .select({ id: user.id, role: user.role })
+    .select({ id: user.id, role: user.role, customerId: user.customerId })
     .from(user)
     .where(eq(user.id, data.id))
     .limit(1)
   if (current.length === 0) throw new Error("User not found.")
   const role = data.role ?? current[0].role
+  const customerId = await customerLink(
+    role,
+    data.customerId === undefined ? current[0].customerId : data.customerId,
+    data.id
+  )
 
   if (data.email !== undefined) {
     const clash = await db
@@ -172,6 +203,7 @@ export async function updateUserRecord(
   if (data.name !== undefined) set.name = data.name
   if (data.email !== undefined) set.email = data.email
   if (data.role !== undefined) set.role = data.role
+  set.customerId = customerId
 
   // Recompute the user's clubs only when they or the role change.
   if (data.clubIds !== undefined || data.role !== undefined) {

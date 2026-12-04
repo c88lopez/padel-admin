@@ -23,11 +23,13 @@ import {
 } from "@/components/ui/chart"
 import { DataTable } from "@/components/data-table"
 import { NewCustomerDrawer } from "@/components/new-customer-drawer"
+import { NewUserDrawer } from "@/components/new-user-drawer"
+import { createUser } from "@/lib/users.functions"
 import { RowActions } from "@/components/row-actions"
 import { deleteCustomer, listCustomers } from "@/lib/customers.functions"
 import { getCustomerStats } from "@/lib/stats.functions"
 import { useCan } from "@/hooks/use-permissions"
-import type { CustomerRecord } from "@/lib/customers.functions"
+import type { CustomerListRecord } from "@/lib/customers.functions"
 import { listActivities } from "@/lib/activities.functions"
 import { allLevels, levelRank, NO_LEVELS } from "@/lib/activities/levels"
 import type { LevelScale } from "@/lib/activities/levels"
@@ -62,7 +64,7 @@ export const Route = createFileRoute("/_authenticated/customers")({
   component: CustomersPage,
 })
 
-type Customer = CustomerRecord
+type Customer = CustomerListRecord
 
 // Matching levels across groups (C4 and D4) share a chart color.
 function levelFill(scale: LevelScale, level: string): string {
@@ -95,7 +97,9 @@ function CustomerActions({
 }) {
   const router = useRouter()
   const canManage = useCan("customers:manage")
+  const canManageUsers = useCan("users:manage")
   const [editOpen, setEditOpen] = useState(false)
+  const [userOpen, setUserOpen] = useState(false)
 
   async function handleDelete() {
     try {
@@ -130,7 +134,31 @@ function CustomerActions({
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
+      {canManageUsers && !customer.hasAccount && (
+        <NewUserDrawer
+          forCustomer={customer}
+          open={userOpen}
+          onOpenChange={setUserOpen}
+          onSave={async (data) => {
+            await createUser({
+              data: {
+                name: data.name,
+                email: data.email,
+                role: data.role,
+                password: data.password ?? "",
+                customerId: customer.id,
+              },
+            })
+            router.invalidate()
+          }}
+        />
+      )}
       <RowActions
+        extraItems={
+          canManageUsers && !customer.hasAccount
+            ? [{ label: "Crear usuario", onClick: () => setUserOpen(true) }]
+            : []
+        }
         onEdit={() => setEditOpen(true)}
         onDelete={handleDelete}
         deleteDescription={`Se quita de ${activityDisplayName(view.activity)} en todos los clubes de la organización, y se elimina si no queda en ninguna actividad.`}
@@ -146,6 +174,16 @@ function buildColumns(view: CustomerView): ColumnDef<Customer>[] {
     {
       accessorKey: "fullName",
       header: "Nombre completo",
+      cell: ({ row }) => (
+        <span className="flex items-center gap-2">
+          {row.original.fullName}
+          {row.original.hasAccount && (
+            <Badge variant="outline" title="Tiene un usuario con rol Jugador">
+              Usuario
+            </Badge>
+          )}
+        </span>
+      ),
     },
     {
       accessorKey: "gender",

@@ -39,6 +39,15 @@ vi.mock("@/lib/reservations.functions", () => ({
   updateReservationSeries: vi.fn(() => Promise.resolve({ saved: true })),
 }))
 
+vi.mock("@/lib/customers.functions", () => ({
+  listCustomers: vi.fn(() =>
+    Promise.resolve([
+      { id: "c-1", fullName: "Ana", hasAccount: false },
+      { id: "c-2", fullName: "Cata", hasAccount: true },
+    ])
+  ),
+}))
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
@@ -140,6 +149,25 @@ async function chooseRepeat(u: User, name: string) {
   await u.click(screen.getByRole("combobox", { name: "Repetir" }))
   await u.click(await screen.findByRole("option", { name }))
 }
+
+describe("NewReservationDrawer customer", () => {
+  it("suggests the organization's customers, Players with a login first", async () => {
+    renderDrawer()
+    const input = screen.getByPlaceholderText("Nombre completo")
+    const list = document.getElementById(input.getAttribute("list") ?? "")
+    await waitFor(() =>
+      expect(
+        Array.from(list?.querySelectorAll("option") ?? []).map((o) => [
+          o.value,
+          o.getAttribute("label"),
+        ])
+      ).toEqual([
+        ["Cata", "Jugador con usuario"],
+        ["Ana", null],
+      ])
+    )
+  })
+})
 
 describe("NewReservationDrawer repeat", () => {
   it("books a single date with its payment when it doesn't repeat", async () => {

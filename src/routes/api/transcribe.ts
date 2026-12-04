@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import { auth } from "@/lib/auth"
 import { ApiError, apiErrorResponse } from "@/lib/api-auth"
 import { logger } from "@/lib/logger.server"
+import { hasStaffAccess } from "@/lib/permissions"
 import { isAcceptedAudioType, MAX_AUDIO_BYTES } from "@/lib/voice"
 
 // `||` (not `??`) so an empty AI_TRANSCRIPTION_MODEL="" in .env falls back.
@@ -49,6 +50,9 @@ export const Route = createFileRoute("/api/transcribe")({
           })
           if (!session || session.user.status === "archived") {
             throw new ApiError(401, "Unauthorized.")
+          }
+          if (!hasStaffAccess(session.user.role)) {
+            throw new ApiError(403, "Forbidden.")
           }
 
           const audio = await readAudio(request)

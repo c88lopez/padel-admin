@@ -65,6 +65,11 @@ describe("requireSession", () => {
     await expect(requireSession()).rejects.toThrow("errors.unauthorized")
   })
 
+  it("throws Forbidden for a Player, who isn't staff", async () => {
+    mocks.getSession.mockResolvedValue(makeSession({ role: "Player" }))
+    await expect(requireSession()).rejects.toThrow("errors.noStaffAccess")
+  })
+
   it("returns the session for an active account", async () => {
     const session = makeSession()
     mocks.getSession.mockResolvedValue(session)

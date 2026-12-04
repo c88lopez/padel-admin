@@ -8,7 +8,7 @@
 
 import { useLoaderData } from "@tanstack/react-router"
 import { USER_ROLES } from "@/lib/users"
-import type { UserRole } from "@/lib/users"
+import type { StaffRole, UserRole } from "@/lib/users"
 
 // --- Types ---
 
@@ -36,7 +36,8 @@ export interface NotificationSettings {
 }
 
 export interface SecuritySettings {
-  defaultRole: UserRole
+  // Players are made from a customer, so they're never the default.
+  defaultRole: StaffRole
   passwordMinLength: number
   passwordRequireUppercase: boolean
   passwordRequireNumber: boolean

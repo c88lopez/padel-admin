@@ -213,6 +213,7 @@ test("an Owner assigns any club of their organization", async ({ page }) => {
     "Manager",
     "Entrenador",
     "Recepcionista",
+    "Jugador",
   ])
 
   // Owner and Admin reach every club, so they get no club picker.

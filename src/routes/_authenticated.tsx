@@ -17,6 +17,7 @@ import { listClubProducts } from "@/lib/inventory.functions"
 import { getAppSettings } from "@/lib/app-settings.functions"
 import { applyUiSettings } from "@/lib/ui-settings"
 import { useUiSettings } from "@/hooks/use-ui-settings"
+import { hasStaffAccess } from "@/lib/permissions"
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/_authenticated")({
     if (!session || session.user.status === "archived") {
       throw redirect({ to: "/login" })
     }
+    if (!hasStaffAccess(session.user.role)) throw redirect({ to: "/player" })
     return { user: session.user }
   },
   loader: async () => ({

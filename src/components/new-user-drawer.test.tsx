@@ -97,3 +97,106 @@ describe("NewUserDrawer clubs", () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 })
+
+const CUSTOMERS = [
+  { id: "cust-1", fullName: "Bruno Díaz", email: "bruno@mail.test" },
+  {
+    id: "cust-2",
+    fullName: "Cata Ruiz",
+    email: "cata@mail.test",
+    userId: "u-9",
+  },
+]
+
+describe("NewUserDrawer Player", () => {
+  it("links a Player to a customer, without clubs", async () => {
+    const onSave = renderDrawer({ ...base, role: "Player", clubIds: [] })
+    expect(screen.queryByRole("button", { name: "Club A" })).toBeNull()
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    expect(
+      await screen.findByText("Selecciona el cliente", { selector: "p" })
+    ).toBeTruthy()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("offers customers without a login and fills in their details", async () => {
+    const onSave = vi.fn<(data: UserFormData) => Promise<void>>(() =>
+      Promise.resolve()
+    )
+    render(
+      <NewUserDrawer
+        open
+        onOpenChange={() => {}}
+        user={{ name: "", email: "", role: "Player", clubIds: [] }}
+        canAssignClubs
+        clubs={CLUBS}
+        customers={CUSTOMERS}
+        onSave={onSave}
+      />
+    )
+    await userEvent.click(screen.getByRole("combobox", { name: "Cliente" }))
+    expect(screen.queryByRole("option", { name: "Cata Ruiz" })).toBeNull()
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Bruno Díaz" })
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      name: "Bruno Díaz",
+      email: "bruno@mail.test",
+      role: "Player",
+      clubIds: [],
+      customerId: "cust-1",
+    })
+  })
+
+  it("creates a customer's login with the Player role fixed", async () => {
+    const onSave = vi.fn<(data: UserFormData) => Promise<void>>(() =>
+      Promise.resolve()
+    )
+    render(
+      <NewUserDrawer
+        open
+        onOpenChange={() => {}}
+        forCustomer={CUSTOMERS[0]}
+        onSave={onSave}
+      />
+    )
+    expect(screen.getByDisplayValue("Bruno Díaz")).toBeTruthy()
+    expect(screen.getByDisplayValue("bruno@mail.test")).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Rol" })).toBeDisabled()
+    expect(screen.queryByRole("combobox", { name: "Cliente" })).toBeNull()
+
+    await userEvent.type(
+      screen.getByPlaceholderText("Define una contraseña inicial"),
+      "Secreto123!"
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Agregar usuario" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      role: "Player",
+      customerId: "cust-1",
+    })
+  })
+
+  it("doesn't link staff roles to a customer", async () => {
+    const onSave = renderDrawer({
+      ...base,
+      role: "Manager",
+      clubIds: ["club-a"],
+      customerId: "cust-1",
+    })
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0].customerId).toBeNull()
+  })
+})
