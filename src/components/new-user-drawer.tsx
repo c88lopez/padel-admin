@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/select"
 import {
   COACH_ROLE,
-  isCoachRole,
+  linksCoach,
   isPlayerRole,
   PLAYER_ROLE,
   ROLE_DESCRIPTIONS,
@@ -224,7 +224,7 @@ export function NewUserDrawer({
   const role = form.watch("role")
   const everyClub = reachesEveryClub(role)
   const isPlayer = isPlayerRole(role)
-  const isCoach = isCoachRole(role)
+  const canLinkCoach = linksCoach(role)
 
   // Picking the customer fills in their name and email, which stay editable.
   function pickCustomer(id: string) {
@@ -249,7 +249,7 @@ export function NewUserDrawer({
       ...values,
       clubIds: assignsClubs(values.role) ? values.clubIds : [],
       customerId: isPlayerRole(values.role) ? values.customerId : null,
-      coachId: isCoachRole(values.role) ? (values.coachId ?? null) : null,
+      coachId: linksCoach(values.role) ? (values.coachId ?? null) : null,
     } as UserFormData
     run({
       action: () => onSave?.(data) ?? Promise.resolve(),
@@ -383,7 +383,7 @@ export function NewUserDrawer({
               />
             )}
 
-            {isCoach && !forCoach && (
+            {canLinkCoach && !forCoach && (
               <FormField
                 control={form.control}
                 name="coachId"
@@ -409,8 +409,9 @@ export function NewUserDrawer({
                       </SelectContent>
                     </Select>
                     <FormDescription>
-                      Opcional: el usuario es el acceso de este entrenador. Solo
-                      los entrenadores sin usuario aparecen aquí.
+                      Opcional: el usuario es el acceso de este entrenador (un
+                      admin que también entrena, por ejemplo). Solo los
+                      entrenadores sin usuario aparecen aquí.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

@@ -286,6 +286,35 @@ describe("NewUserDrawer Coach", () => {
     })
   })
 
+  it("links an Admin who also coaches", async () => {
+    const onSave = vi.fn<(data: UserFormData) => Promise<void>>(() =>
+      Promise.resolve()
+    )
+    render(
+      <NewUserDrawer
+        open
+        onOpenChange={() => {}}
+        user={{ ...base, role: "Admin", clubIds: [] }}
+        canAssignClubs
+        clubs={CLUBS}
+        coaches={COACHES}
+        onSave={onSave}
+      />
+    )
+    await userEvent.click(screen.getByRole("combobox", { name: "Entrenador" }))
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Diego Paz" })
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      role: "Admin",
+      coachId: "coach-1",
+    })
+  })
+
   it("doesn't link other roles to a coach", async () => {
     const onSave = renderDrawer({
       ...base,

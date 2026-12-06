@@ -2,7 +2,7 @@ import { and, asc, eq, ne } from "drizzle-orm"
 import { db } from "@/db"
 import { coach, customer, user } from "@/db/schema"
 import { organizationScope } from "@/lib/organization-scope.server"
-import { isCoachRole, isPlayerRole } from "@/lib/users"
+import { isPlayerRole, linksCoach } from "@/lib/users"
 
 // The person a user is a login for: a Player's customer (user.customer_id,
 // required) or a Coach's coach (user.coach_id, optional). Each person has at
@@ -57,14 +57,14 @@ export async function resolveCustomerLink(
 
 /**
  * The coach a user with this role links to: the given one, if any, for a
- * Coach; none for any other role.
+ * role that can be a coach's login (COACH_LINK_ROLES); none for the rest.
  */
 export async function resolveCoachLink(
   role: string,
   coachId: string | null | undefined,
   userId?: string
 ): Promise<PersonLink> {
-  if (!isCoachRole(role) || !coachId) return { ok: true, id: null }
+  if (!linksCoach(role) || !coachId) return { ok: true, id: null }
   return checkPerson("coach", coachId, userId)
 }
 

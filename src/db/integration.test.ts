@@ -1964,7 +1964,30 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(row.coachId).toBeNull()
     })
 
-    it("only lets Coaches link a coach, in the database too", async () => {
+    it("links an Admin who also coaches, who keeps every class", async () => {
+      const { createUserRecord, updateUserRecord } =
+        await import("@/lib/users.server")
+      const coachId = await newCoach("Admin Coach")
+      const admin = await inDefaultOrganization(() =>
+        createUserRecord({
+          name: "Admin Coach",
+          email: "admin-coach@test.dev",
+          role: "Admin",
+          password: "secret-password",
+          clubIds: [],
+          coachId,
+        })
+      )
+      expect(admin).toMatchObject({ role: "Admin", coachId })
+
+      // Becoming a Manager, who can't be a coach's login, unlinks it.
+      const manager = await inDefaultOrganization(() =>
+        updateUserRecord({ id: admin.id, role: "Manager", clubIds: [CLUB_ID] })
+      )
+      expect(manager.coachId).toBeNull()
+    })
+
+    it("only lets Coaches and Admins link a coach, in the database too", async () => {
       const coachId = await newCoach("Staff Coach Link")
       await expect(
         db.insert(user).values({

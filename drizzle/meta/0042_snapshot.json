@@ -561,7 +561,7 @@
         },
         "user_coach_id_coach_check": {
           "name": "user_coach_id_coach_check",
-          "value": "\"user\".\"coach_id\" IS NULL OR \"user\".\"role\" = 'Coach'"
+          "value": "\"user\".\"coach_id\" IS NULL OR \"user\".\"role\" IN ('Admin', 'Coach')"
         }
       },
       "isRLSEnabled": false
