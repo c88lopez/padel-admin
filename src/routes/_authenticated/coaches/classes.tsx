@@ -45,7 +45,7 @@ import { classStatus, formatDuration } from "@/lib/classes"
 import type { ClassStatus } from "@/lib/classes"
 import { describeRule } from "@/lib/recurrence"
 import { groupBySeries } from "@/lib/series-groups"
-import { useCan } from "@/hooks/use-permissions"
+import { useClassAccess } from "@/hooks/use-permissions"
 
 // `?activity=<id>` preselects the activity filter (the sidebar's activity
 // groups link here with it).
@@ -119,7 +119,7 @@ function ClassActions({
   options: ClassOptions
 }) {
   const router = useRouter()
-  const canManage = useCan("coaches:manage")
+  const { manages } = useClassAccess()
   const [editOpen, setEditOpen] = useState(false)
   const [attendeesOpen, setAttendeesOpen] = useState(false)
   const [deleteScopeOpen, setDeleteScopeOpen] = useState(false)
@@ -137,7 +137,7 @@ function ClassActions({
     }
   }
 
-  if (!canManage) return null
+  if (!manages(coachClass.coachId)) return null
 
   return (
     <>
@@ -195,7 +195,7 @@ function SeriesActions({
   options: ClassOptions
 }) {
   const router = useRouter()
-  const canManage = useCan("coaches:manage")
+  const { manages } = useClassAccess()
   const [editOpen, setEditOpen] = useState(false)
   const [attendeesOpen, setAttendeesOpen] = useState(false)
 
@@ -211,7 +211,7 @@ function SeriesActions({
     }
   }
 
-  if (!canManage) return null
+  if (!manages(next.coachId)) return null
 
   return (
     <>
@@ -390,12 +390,20 @@ function buildColumns(
 
 function ClassesPage() {
   const router = useRouter()
-  const canManage = useCan("coaches:manage")
+  const { canCreate, ownCoachId } = useClassAccess()
+  // A Coach manages only its own classes: each row's actions check the
+  // class's coach, and its drawers offer only its own coach.
   const { classes, coaches, courts, settings, activities } =
     Route.useLoaderData()
   const options = useMemo(
-    () => ({ coaches, courts, activities }),
-    [coaches, courts, activities]
+    () => ({
+      coaches: ownCoachId
+        ? coaches.filter((c) => c.id === ownCoachId)
+        : coaches,
+      courts,
+      activities,
+    }),
+    [coaches, ownCoachId, courts, activities]
   )
   // With several activities that run classes, show and filter by activity.
   const sessionActivities = activities.filter((a) =>
@@ -415,8 +423,8 @@ function ClassesPage() {
     })
   }
   const columns = useMemo(
-    () => buildColumns(canManage, options, showActivity),
-    [canManage, options, showActivity]
+    () => buildColumns(canCreate, options, showActivity),
+    [canCreate, options, showActivity]
   )
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const filtered = classes.filter(
@@ -463,7 +471,7 @@ function ClassesPage() {
         title="Clases"
         description="Clases dirigidas por entrenadores."
         action={
-          canManage && (
+          canCreate && (
             <NewClassDrawer
               {...options}
               onSaved={() => router.invalidate()}

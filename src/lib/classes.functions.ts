@@ -11,7 +11,11 @@ import {
   customer,
   space,
 } from "@/db/schema"
-import { currentClubId, requireClubId } from "@/lib/auth.server"
+import { currentClubId, requireClassWriter } from "@/lib/auth.server"
+import {
+  assertAssignsOwnCoach,
+  assertOwnsClasses,
+} from "@/lib/class-access.server"
 import { createClassRecord, updateClassRecord } from "@/lib/classes.server"
 import {
   createClassSeriesRecord,
@@ -127,15 +131,19 @@ export const listClasses = createServerFn({ method: "GET" }).handler(
 
 export const createClass = createServerFn({ method: "POST" })
   .validator((data: unknown) => classInput.parse(data))
-  .handler(async ({ data }) =>
-    createClassRecord(await requireClubId("coaches:manage"), data)
-  )
+  .handler(async ({ data }) => {
+    const writer = await requireClassWriter()
+    assertAssignsOwnCoach(writer, data.coachId)
+    return createClassRecord(writer.clubId, data)
+  })
 
 export const createClassSeries = createServerFn({ method: "POST" })
   .validator((data: unknown) => classSeriesInput.parse(data))
-  .handler(async ({ data }) =>
-    createClassSeriesRecord(await requireClubId("coaches:manage"), data)
-  )
+  .handler(async ({ data }) => {
+    const writer = await requireClassWriter()
+    assertAssignsOwnCoach(writer, data.coachId)
+    return createClassSeriesRecord(writer.clubId, data)
+  })
 
 export const updateClassSeries = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
@@ -149,17 +157,23 @@ export const updateClassSeries = createServerFn({ method: "POST" })
       })
       .parse(data)
   )
-  .handler(async ({ data }) =>
-    updateClassSeriesRecord(await requireClubId("coaches:manage"), data)
-  )
+  .handler(async ({ data }) => {
+    const writer = await requireClassWriter()
+    assertAssignsOwnCoach(writer, data.coachId)
+    await assertOwnsClasses(writer, data.id, data.scope)
+    return updateClassSeriesRecord(writer.clubId, data)
+  })
 
 export const updateClass = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
     classInput.extend({ id: z.string().min(1) }).parse(data)
   )
-  .handler(async ({ data }) =>
-    updateClassRecord(await requireClubId("coaches:manage"), data)
-  )
+  .handler(async ({ data }) => {
+    const writer = await requireClassWriter()
+    assertAssignsOwnCoach(writer, data.coachId)
+    await assertOwnsClasses(writer, data.id, "this")
+    return updateClassRecord(writer.clubId, data)
+  })
 
 export const deleteClass = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
@@ -171,11 +185,9 @@ export const deleteClass = createServerFn({ method: "POST" })
       .parse(data)
   )
   .handler(async ({ data }) => {
-    await deleteClassRecord(
-      await requireClubId("coaches:manage"),
-      data.id,
-      data.scope
-    )
+    const writer = await requireClassWriter()
+    await assertOwnsClasses(writer, data.id, data.scope)
+    await deleteClassRecord(writer.clubId, data.id, data.scope)
     return { id: data.id }
   })
 
@@ -198,7 +210,13 @@ export const listClassAttendees = createServerFn({ method: "GET" })
 export const addClassAttendee = createServerFn({ method: "POST" })
   .validator((data: unknown) => attendeeInput.parse(data))
   .handler(async ({ data }) => {
-    const clubId = await requireClubId("coaches:manage")
+    const writer = await requireClassWriter()
+    await assertOwnsClasses(
+      writer,
+      data.classId,
+      data.following ? "following" : "this"
+    )
+    const { clubId } = writer
     if (data.following) {
       return addSeriesAttendeeRecord(clubId, data.classId, data.customerId)
     }
@@ -209,9 +227,14 @@ export const addClassAttendee = createServerFn({ method: "POST" })
 export const removeClassAttendee = createServerFn({ method: "POST" })
   .validator((data: unknown) => attendeeInput.parse(data))
   .handler(async ({ data }) => {
-    const clubId = await requireClubId("coaches:manage")
+    const writer = await requireClassWriter()
+    await assertOwnsClasses(
+      writer,
+      data.classId,
+      data.following ? "following" : "this"
+    )
     await (data.following ? removeSeriesAttendeeRecord : removeAttendeeRecord)(
-      clubId,
+      writer.clubId,
       data.classId,
       data.customerId
     )

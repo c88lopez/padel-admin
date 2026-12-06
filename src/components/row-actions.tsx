@@ -61,15 +61,19 @@ export function RowActions({
           ))}
           <DropdownMenuItem onClick={onEdit}>Editar</DropdownMenuItem>
           <DropdownMenuItem onClick={onDuplicate}>Duplicar</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            variant="destructive"
-            onClick={() =>
-              confirmDelete ? setConfirmOpen(true) : onDelete?.()
-            }
-          >
-            {resolvedDeleteLabel}
-          </DropdownMenuItem>
+          {onDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() =>
+                  confirmDelete ? setConfirmOpen(true) : onDelete()
+                }
+              >
+                {resolvedDeleteLabel}
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
 

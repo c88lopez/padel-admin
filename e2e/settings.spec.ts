@@ -205,7 +205,8 @@ test("an Owner assigns any club of their organization", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Clubes" })).toHaveCount(0)
 
   const dialog = await openDrawer(page, "Nuevo usuario")
-  const role = dialog.getByRole("combobox")
+  // An Admin also gets the Entrenador picker, so the role's is named.
+  const role = dialog.getByRole("combobox", { name: "Rol" })
   await role.click()
   await expect(page.getByRole("option")).toHaveText([
     "Owner",

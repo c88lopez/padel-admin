@@ -13,7 +13,15 @@ export const PERMISSIONS = [
   "inventory:manage",
   // The organization's product catalog, shared by all its clubs.
   "catalog:manage",
+  // The organization's coaches: creating, editing and deleting any of them.
   "coaches:manage",
+  // Every coach's classes in the club, and their sign-ups.
+  "classes:manage",
+  // Only the classes of the user's own coach (user.coach_id), and their
+  // sign-ups.
+  "ownClasses:manage",
+  // Only the user's own coach record, without the activities it teaches.
+  "ownCoach:manage",
   "tournaments:manage",
 ] as const
 
@@ -33,9 +41,10 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "reservations:manage",
     "inventory:manage",
     "coaches:manage",
+    "classes:manage",
     "tournaments:manage",
   ],
-  Coach: ["coaches:manage"],
+  Coach: ["ownClasses:manage", "ownCoach:manage"],
   "Front Desk": ["customers:manage", "reservations:manage", "inventory:manage"],
   Player: [],
 }
@@ -74,4 +83,29 @@ export function can(
   if (!role) return false
   if (!(role in ROLE_PERMISSIONS)) return false
   return ROLE_PERMISSIONS[role as UserRole].includes(permission)
+}
+
+/**
+ * Whose classes the role manages: every coach's, only those of the user's own
+ * coach, or none.
+ */
+export function classAccess(
+  role: string | null | undefined
+): "all" | "own" | "none" {
+  if (can(role, "classes:manage")) return "all"
+  if (can(role, "ownClasses:manage")) return "own"
+  return "none"
+}
+
+/**
+ * True when a user with this access manages a class taught by `classCoachId`.
+ * `ownCoachId` is the user's coach, needed for "own" access.
+ */
+export function managesClassOf(
+  access: "all" | "own" | "none",
+  ownCoachId: string | null | undefined,
+  classCoachId: string | null
+): boolean {
+  if (access === "all") return true
+  return access === "own" && !!ownCoachId && classCoachId === ownCoachId
 }

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, ne, notInArray } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
-import { coach, coachActivity } from "@/db/schema"
+import { coach, coachActivity, user } from "@/db/schema"
 import type { Coach } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import { organizationScope } from "@/lib/organization-scope.server"
@@ -22,6 +22,9 @@ export interface CoachRecord extends Omit<Coach, "phoneKey"> {
   // active club doesn't run.
   templateKeys: string[]
 }
+
+// A listed coach, and whether they have a login (user.coach_id).
+export type CoachListRecord = CoachRecord & { hasAccount: boolean }
 
 export interface CoachInput {
   name: string
@@ -139,18 +142,25 @@ function toRecord(row: Coach, templateKeys: string[]): CoachRecord {
   return { ...rest, templateKeys }
 }
 
-/** The organization's coaches, with the templates they teach. */
-export async function listCoachRecords(): Promise<CoachRecord[]> {
-  const coaches = await db
-    .select()
+/**
+ * The organization's coaches, with the templates they teach and whether they
+ * have a login.
+ */
+export async function listCoachRecords(): Promise<CoachListRecord[]> {
+  const rows = await db
+    .select({ coach, accountId: user.id })
     .from(coach)
+    .leftJoin(user, eq(user.coachId, coach.id))
     .where(eq(coach.organizationId, organizationScope()))
     .orderBy(asc(coach.name))
   const keys = await templateKeysOf(
     db,
-    coaches.map((c) => c.id)
+    rows.map((r) => r.coach.id)
   )
-  return coaches.map((c) => toRecord(c, keys.get(c.id) ?? []))
+  return rows.map((r) => ({
+    ...toRecord(r.coach, keys.get(r.coach.id) ?? []),
+    hasAccount: r.accountId !== null,
+  }))
 }
 
 /**

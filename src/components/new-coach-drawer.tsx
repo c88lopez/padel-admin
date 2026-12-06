@@ -27,7 +27,11 @@ import {
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { createCoach, updateCoach } from "@/lib/coaches.functions"
+import {
+  createCoach,
+  updateCoach,
+  updateOwnCoach,
+} from "@/lib/coaches.functions"
 import type { ActivityRecord } from "@/lib/activities.functions"
 import {
   activityDisplayName,
@@ -71,6 +75,8 @@ interface Props {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onSaved?: () => void
+  // A Coach editing its own coach: its details only, not what it teaches.
+  own?: boolean
 }
 
 export function NewCoachDrawer({
@@ -80,6 +86,7 @@ export function NewCoachDrawer({
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSaved,
+  own = false,
 }: Props) {
   const [internalOpen, setInternalOpen] = useState(false)
   const open = controlledOpen ?? internalOpen
@@ -88,7 +95,7 @@ export function NewCoachDrawer({
 
   // Activities with classes, the ones a coach can be given.
   const teachable = activities.filter((a) => activityProvides(a, "sessions"))
-  const pickActivities = teachable.length > 1
+  const pickActivities = !own && teachable.length > 1
 
   const { status, progress, run, reset, schedule } = useSubmitLifecycle()
   const schema = useMemo(() => makeSchema(pickActivities), [pickActivities])
@@ -127,9 +134,11 @@ export function NewCoachDrawer({
     }
     run({
       action: () =>
-        coach?.id
-          ? updateCoach({ data: { id: coach.id, ...payload } })
-          : createCoach({ data: payload }),
+        own
+          ? updateOwnCoach({ data: payload })
+          : coach?.id
+            ? updateCoach({ data: { id: coach.id, ...payload } })
+            : createCoach({ data: payload }),
       onSuccess: () => {
         toast.success(
           isEditing ? "Entrenador actualizado" : "Entrenador creado",

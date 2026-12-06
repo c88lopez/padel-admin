@@ -35,10 +35,19 @@ describe("RowActions", () => {
 
   it("supports a custom delete label", async () => {
     const user = userEvent.setup()
-    render(<RowActions deleteLabel="Remove" />)
+    render(<RowActions deleteLabel="Remove" onDelete={vi.fn()} />)
 
     await user.click(screen.getByRole("button"))
     expect(await screen.findByText("Remove")).toBeInTheDocument()
+  })
+
+  it("leaves out delete without onDelete", async () => {
+    const user = userEvent.setup()
+    render(<RowActions onEdit={vi.fn()} />)
+
+    await user.click(screen.getByRole("button"))
+    expect(await screen.findByText("Editar")).toBeInTheDocument()
+    expect(screen.queryByText("Eliminar")).not.toBeInTheDocument()
   })
 
   it("shows row-specific items", async () => {

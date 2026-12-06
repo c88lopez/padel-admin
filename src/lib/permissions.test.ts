@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   assignsClubs,
   can,
+  classAccess,
+  managesClassOf,
   hasStaffAccess,
   PERMISSIONS,
   reachesEveryClub,
@@ -21,6 +23,7 @@ describe("can", () => {
     expect(can("Manager", "customers:manage")).toBe(true)
     expect(can("Manager", "reservations:manage")).toBe(true)
     expect(can("Manager", "coaches:manage")).toBe(true)
+    expect(can("Manager", "classes:manage")).toBe(true)
     expect(can("Manager", "users:manage")).toBe(false)
     expect(can("Manager", "settings:manage")).toBe(false)
   })
@@ -41,8 +44,11 @@ describe("can", () => {
     expect(can("Coach", "catalog:manage")).toBe(false)
   })
 
-  it("limits Coach to managing classes", () => {
-    expect(can("Coach", "coaches:manage")).toBe(true)
+  it("limits Coach to its own classes and coach record", () => {
+    expect(can("Coach", "ownClasses:manage")).toBe(true)
+    expect(can("Coach", "ownCoach:manage")).toBe(true)
+    expect(can("Coach", "coaches:manage")).toBe(false)
+    expect(can("Coach", "classes:manage")).toBe(false)
     expect(can("Coach", "reservations:manage")).toBe(false)
     expect(can("Coach", "users:manage")).toBe(false)
   })
@@ -116,5 +122,45 @@ describe("assignsClubs", () => {
     for (const role of ["Owner", "Admin", "Player", "Intern", null]) {
       expect(assignsClubs(role)).toBe(false)
     }
+  })
+})
+
+describe("classAccess", () => {
+  it("gives staff who manage classes every coach's", () => {
+    for (const role of ["Owner", "Admin", "Manager"]) {
+      expect(classAccess(role)).toBe("all")
+    }
+  })
+
+  it("gives Coach only its own", () => {
+    expect(classAccess("Coach")).toBe("own")
+  })
+
+  it("gives the other roles none", () => {
+    for (const role of ["Front Desk", "Player", "Intern", null, undefined]) {
+      expect(classAccess(role)).toBe("none")
+    }
+  })
+})
+
+describe("managesClassOf", () => {
+  it("lets full access manage any class, even one without a coach", () => {
+    expect(managesClassOf("all", null, "coach-2")).toBe(true)
+    expect(managesClassOf("all", null, null)).toBe(true)
+  })
+
+  it("limits own access to the user's coach", () => {
+    expect(managesClassOf("own", "coach-1", "coach-1")).toBe(true)
+    expect(managesClassOf("own", "coach-1", "coach-2")).toBe(false)
+    expect(managesClassOf("own", "coach-1", null)).toBe(false)
+  })
+
+  it("refuses own access without a linked coach", () => {
+    expect(managesClassOf("own", null, null)).toBe(false)
+    expect(managesClassOf("own", undefined, "coach-1")).toBe(false)
+  })
+
+  it("refuses no access", () => {
+    expect(managesClassOf("none", "coach-1", "coach-1")).toBe(false)
   })
 })

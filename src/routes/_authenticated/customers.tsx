@@ -136,7 +136,11 @@ function CustomerActions({
       />
       {canManageUsers && !customer.hasAccount && (
         <NewUserDrawer
-          forCustomer={customer}
+          forCustomer={{
+            id: customer.id,
+            name: customer.fullName,
+            email: customer.email,
+          }}
           open={userOpen}
           onOpenChange={setUserOpen}
           onSave={async (data) => {

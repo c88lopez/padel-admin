@@ -6,10 +6,11 @@ import { currentOrganizationId, setRequestClub } from "@/db/tenant"
 import { auth } from "@/lib/auth"
 import { chooseActiveClub } from "@/lib/active-club"
 import { listAccessibleClubIds } from "@/lib/club-members.server"
-import { can, hasStaffAccess } from "@/lib/permissions"
+import { can, classAccess, hasStaffAccess } from "@/lib/permissions"
 import type { Permission } from "@/lib/permissions"
 import { AppError } from "@/lib/errors"
 import { isPlayerRole } from "@/lib/users"
+import type { ClassWriter } from "@/lib/class-access.server"
 
 // Cookie that records which club the user is currently acting as, among the
 // clubs they reach. Host-only, so each organization has its own.
@@ -125,6 +126,36 @@ export async function requireClubId(permission: Permission): Promise<string> {
     )
   }
   return clubId
+}
+
+/** A Coach user acting as its coach without one linked. */
+export function coachNotLinked(): AppError {
+  return new AppError(
+    "errors.coach.noLink",
+    "Tu cuenta no está vinculada a ningún entrenador. Pídele a un administrador que la vincule."
+  )
+}
+
+/**
+ * Guards a class write: a role that manages classes and an active club. A
+ * Coach also needs a linked coach, and is limited to it.
+ */
+export async function requireClassWriter(): Promise<ClassWriter> {
+  const session = await requireSession()
+  const access = classAccess(session.user.role)
+  if (access === "none") {
+    throw new AppError("errors.forbidden", "Acceso denegado")
+  }
+  const ownCoachId = access === "own" ? (session.user.coachId ?? null) : null
+  if (access === "own" && !ownCoachId) throw coachNotLinked()
+  const clubId = await resolveActiveClubId(session.user)
+  if (!clubId) {
+    throw new AppError(
+      "errors.clubContextRequired",
+      "Esta acción requiere un club activo."
+    )
+  }
+  return { clubId, ownCoachId }
 }
 
 /**
