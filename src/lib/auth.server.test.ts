@@ -29,12 +29,14 @@ const {
   requireSession,
   requirePermission,
   requireClubId,
+  requireClassWriter,
   resolveActiveClubId,
 } = await import("@/lib/auth.server")
 
 type SessionUserOverrides = {
   role?: string
   status?: string
+  coachId?: string | null
 }
 
 function makeSession(over: SessionUserOverrides = {}) {
@@ -144,5 +146,46 @@ describe("requireClubId", () => {
     await expect(requireClubId("settings:manage")).rejects.toThrow(
       "errors.forbidden"
     )
+  })
+})
+
+describe("requireClassWriter", () => {
+  it("lets staff who manage classes write every coach's", async () => {
+    mocks.getSession.mockResolvedValue(makeSession({ role: "Manager" }))
+    await expect(requireClassWriter()).resolves.toEqual({
+      clubId: "club-a",
+      ownCoachId: null,
+    })
+  })
+
+  it("limits a Coach to its own coach", async () => {
+    mocks.getSession.mockResolvedValue(
+      makeSession({ role: "Coach", coachId: "coach-1" })
+    )
+    await expect(requireClassWriter()).resolves.toEqual({
+      clubId: "club-a",
+      ownCoachId: "coach-1",
+    })
+  })
+
+  it("refuses a Coach without a linked coach", async () => {
+    mocks.getSession.mockResolvedValue(
+      makeSession({ role: "Coach", coachId: null })
+    )
+    await expect(requireClassWriter()).rejects.toThrow("errors.coach.noLink")
+  })
+
+  it("refuses roles that don't manage classes", async () => {
+    mocks.getSession.mockResolvedValue(makeSession({ role: "Front Desk" }))
+    await expect(requireClassWriter()).rejects.toThrow("errors.forbidden")
+  })
+
+  it("ignores a coach linked to a role that manages every class", async () => {
+    mocks.getSession.mockResolvedValue(
+      makeSession({ role: "Admin", coachId: "coach-1" })
+    )
+    await expect(requireClassWriter()).resolves.toMatchObject({
+      ownCoachId: null,
+    })
   })
 })

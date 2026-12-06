@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test"
 import { loginAs, waitForHydration, SIGNED_OUT_STATE } from "./helpers"
 
-// The Coach role (seeded as laura@padelclub.com) only has `coaches:manage`. These
-// tests sign in fresh as the coach instead of reusing the admin storage state.
+// The Coach role (seeded as laura@padelclub.com, no linked coach) only manages
+// its own coach's classes and record. These tests sign in fresh as the coach
+// instead of reusing the admin storage state.
 test.use({ storageState: SIGNED_OUT_STATE })
 
 const COACH_EMAIL = "laura@padelclub.com"

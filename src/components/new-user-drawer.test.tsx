@@ -99,10 +99,10 @@ describe("NewUserDrawer clubs", () => {
 })
 
 const CUSTOMERS = [
-  { id: "cust-1", fullName: "Bruno Díaz", email: "bruno@mail.test" },
+  { id: "cust-1", name: "Bruno Díaz", email: "bruno@mail.test" },
   {
     id: "cust-2",
-    fullName: "Cata Ruiz",
+    name: "Cata Ruiz",
     email: "cata@mail.test",
     userId: "u-9",
   },
@@ -198,5 +198,105 @@ describe("NewUserDrawer Player", () => {
     )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(onSave.mock.calls[0][0].customerId).toBeNull()
+  })
+})
+
+const COACHES = [
+  { id: "coach-1", name: "Diego Paz", email: "" },
+  { id: "coach-2", name: "Eva Gil", email: "", userId: "u-8" },
+]
+
+describe("NewUserDrawer Coach", () => {
+  it("saves a Coach without a coach, which is optional", async () => {
+    const onSave = renderDrawer({ ...base, role: "Coach", clubIds: ["club-a"] })
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0].coachId).toBeNull()
+  })
+
+  it("offers coaches without a login", async () => {
+    const onSave = vi.fn<(data: UserFormData) => Promise<void>>(() =>
+      Promise.resolve()
+    )
+    render(
+      <NewUserDrawer
+        open
+        onOpenChange={() => {}}
+        user={{ ...base, role: "Coach", clubIds: ["club-a"] }}
+        canAssignClubs
+        clubs={CLUBS}
+        coaches={COACHES}
+        onSave={onSave}
+      />
+    )
+    await userEvent.click(screen.getByRole("combobox", { name: "Entrenador" }))
+    expect(screen.queryByRole("option", { name: "Eva Gil" })).toBeNull()
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Diego Paz" })
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      name: "Ana",
+      role: "Coach",
+      coachId: "coach-1",
+    })
+  })
+
+  it("creates a coach's login with the Coach role fixed and their clubs", async () => {
+    const onSave = vi.fn<(data: UserFormData) => Promise<void>>(() =>
+      Promise.resolve()
+    )
+    render(
+      <NewUserDrawer
+        open
+        onOpenChange={() => {}}
+        forCoach={COACHES[0]}
+        canAssignClubs
+        clubs={CLUBS}
+        onSave={onSave}
+      />
+    )
+    expect(screen.getByDisplayValue("Diego Paz")).toBeTruthy()
+    expect(screen.getByRole("combobox", { name: "Rol" })).toBeDisabled()
+    expect(screen.queryByRole("combobox", { name: "Entrenador" })).toBeNull()
+
+    await userEvent.type(
+      screen.getByPlaceholderText("usuario@email.com"),
+      "diego@club.test"
+    )
+    await userEvent.click(screen.getByRole("button", { name: "Club B" }))
+    await userEvent.type(
+      screen.getByPlaceholderText("Define una contraseña inicial"),
+      "Secreto123!"
+    )
+    await userEvent.click(
+      screen.getByRole("button", { name: "Agregar usuario" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      email: "diego@club.test",
+      role: "Coach",
+      clubIds: ["club-b"],
+      coachId: "coach-1",
+    })
+  })
+
+  it("doesn't link other roles to a coach", async () => {
+    const onSave = renderDrawer({
+      ...base,
+      role: "Manager",
+      clubIds: ["club-a"],
+      coachId: "coach-1",
+    })
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar cambios" })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(onSave.mock.calls[0][0].coachId).toBeNull()
   })
 })

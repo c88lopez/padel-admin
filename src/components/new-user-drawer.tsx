@@ -34,6 +34,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import {
+  COACH_ROLE,
+  isCoachRole,
   isPlayerRole,
   PLAYER_ROLE,
   ROLE_DESCRIPTIONS,
@@ -55,7 +57,11 @@ type FormInput = {
   password?: string
   clubIds?: string[]
   customerId?: string
+  coachId?: string
 }
+
+// The coach select's "no coach" value (Radix Select refuses an empty one).
+const NO_COACH = "none"
 
 export interface UserFormData {
   name: string
@@ -65,12 +71,14 @@ export interface UserFormData {
   clubIds?: string[]
   // A Player's customer.
   customerId?: string | null
+  // A Coach's coach, if linked.
+  coachId?: string | null
 }
 
-/** A customer a Player user can be made for. */
-export interface PlayerCustomerChoice {
+/** A customer (Player) or coach (Coach) a user can be the login for. */
+export interface PersonChoice {
   id: string
-  fullName: string
+  name: string
   email: string
   // The user already linked to them, if any.
   userId?: string | null
@@ -87,13 +95,17 @@ interface Props {
   /** Clubs available for assignment. */
   clubs?: { id: string; name: string }[]
   /** The customers a Player can be linked to (those without a login). */
-  customers?: PlayerCustomerChoice[]
+  customers?: PersonChoice[]
+  /** The coaches a Coach can be linked to (those without a login). */
+  coaches?: PersonChoice[]
   /**
    * Creating a Player for this customer: the role and customer are fixed and
    * the name and email start as theirs.
    */
-  forCustomer?: PlayerCustomerChoice
-  /** The user being edited, whose own customer stays available. */
+  forCustomer?: PersonChoice
+  /** Creating a Coach for this coach: the role and coach are fixed. */
+  forCoach?: PersonChoice
+  /** The user being edited, whose own customer or coach stays available. */
   userId?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -106,7 +118,9 @@ export function NewUserDrawer({
   canAssignClubs = false,
   clubs = [],
   customers = [],
+  coaches = [],
   forCustomer,
+  forCoach,
   userId,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
@@ -129,6 +143,7 @@ export function NewUserDrawer({
       }),
       clubIds: z.array(z.string()).optional(),
       customerId: z.string().optional(),
+      coachId: z.string().optional(),
     }
     const obj = isEditing
       ? z.object(base)
@@ -153,31 +168,46 @@ export function NewUserDrawer({
   }, [isEditing, security, canAssignClubs])
 
   // New users start at the configured default role (Settings → Users →
-  // Security), or as the given customer's Player login.
+  // Security), or as the given customer's or coach's login.
   const blankUser: FormInput = forCustomer
     ? {
-        name: forCustomer.fullName,
+        name: forCustomer.name,
         email: forCustomer.email,
         role: PLAYER_ROLE,
         password: "",
         clubIds: [],
         customerId: forCustomer.id,
       }
-    : {
-        name: "",
-        email: "",
-        role: security.defaultRole,
-        password: "",
-        clubIds: [],
-      }
+    : forCoach
+      ? {
+          name: forCoach.name,
+          email: forCoach.email,
+          role: COACH_ROLE,
+          password: "",
+          clubIds: [],
+          coachId: forCoach.id,
+        }
+      : {
+          name: "",
+          email: "",
+          role: security.defaultRole,
+          password: "",
+          clubIds: [],
+        }
   const initialValues: FormInput = user
-    ? { ...user, customerId: user.customerId ?? undefined }
+    ? {
+        ...user,
+        customerId: user.customerId ?? undefined,
+        coachId: user.coachId ?? undefined,
+      }
     : blankUser
+  const fixedRole = !!forCustomer || !!forCoach
 
-  // Customers without a login, plus the edited user's own.
-  const customerChoices = customers.filter(
-    (c) => !c.userId || (userId !== undefined && c.userId === userId)
-  )
+  // People without a login, plus the edited user's own.
+  const unlinked = (c: PersonChoice) =>
+    !c.userId || (userId !== undefined && c.userId === userId)
+  const customerChoices = customers.filter(unlinked)
+  const coachChoices = coaches.filter(unlinked)
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
@@ -194,14 +224,24 @@ export function NewUserDrawer({
   const role = form.watch("role")
   const everyClub = reachesEveryClub(role)
   const isPlayer = isPlayerRole(role)
+  const isCoach = isCoachRole(role)
 
   // Picking the customer fills in their name and email, which stay editable.
   function pickCustomer(id: string) {
     form.setValue("customerId", id, { shouldValidate: true })
     const picked = customers.find((c) => c.id === id)
     if (!picked) return
-    form.setValue("name", picked.fullName, { shouldValidate: true })
+    form.setValue("name", picked.name, { shouldValidate: true })
     form.setValue("email", picked.email, { shouldValidate: true })
+  }
+
+  // Picking a coach fills in an empty name; coaches have no email.
+  function pickCoach(value: string) {
+    const id = value === NO_COACH ? undefined : value
+    form.setValue("coachId", id)
+    const picked = coaches.find((c) => c.id === id)
+    if (picked && !form.getValues("name"))
+      form.setValue("name", picked.name, { shouldValidate: true })
   }
 
   function onSubmit(values: FormInput) {
@@ -209,6 +249,7 @@ export function NewUserDrawer({
       ...values,
       clubIds: assignsClubs(values.role) ? values.clubIds : [],
       customerId: isPlayerRole(values.role) ? values.customerId : null,
+      coachId: isCoachRole(values.role) ? (values.coachId ?? null) : null,
     } as UserFormData
     run({
       action: () => onSave?.(data) ?? Promise.resolve(),
@@ -285,7 +326,7 @@ export function NewUserDrawer({
                   <Select
                     onValueChange={field.onChange}
                     value={field.value}
-                    disabled={!!forCustomer}
+                    disabled={fixedRole}
                   >
                     <FormControl>
                       <SelectTrigger>
@@ -326,7 +367,7 @@ export function NewUserDrawer({
                       <SelectContent>
                         {customerChoices.map((c) => (
                           <SelectItem key={c.id} value={c.id}>
-                            {c.fullName}
+                            {c.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -335,6 +376,41 @@ export function NewUserDrawer({
                       {customerChoices.length === 0
                         ? "Todos los clientes ya tienen usuario."
                         : "El usuario es el acceso de este cliente. Solo los clientes sin usuario aparecen aquí."}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {isCoach && !forCoach && (
+              <FormField
+                control={form.control}
+                name="coachId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Entrenador</FormLabel>
+                    <Select
+                      onValueChange={pickCoach}
+                      value={field.value ?? NO_COACH}
+                    >
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value={NO_COACH}>Sin vincular</SelectItem>
+                        {coachChoices.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      Opcional: el usuario es el acceso de este entrenador. Solo
+                      los entrenadores sin usuario aparecen aquí.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

@@ -9,7 +9,9 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
+import { Badge } from "@/components/ui/badge"
 import { NewCoachDrawer } from "@/components/new-coach-drawer"
+import { NewUserDrawer } from "@/components/new-user-drawer"
 import { RowActions } from "@/components/row-actions"
 import {
   AlertDialog,
@@ -33,7 +35,10 @@ import {
   deleteCoach,
   listCoaches,
 } from "@/lib/coaches.functions"
-import type { CoachRecord } from "@/lib/coaches.functions"
+import type { CoachListRecord } from "@/lib/coaches.functions"
+import { listClubOptions } from "@/lib/clubs.functions"
+import { createUser } from "@/lib/users.functions"
+import { can } from "@/lib/permissions"
 import { listActivities } from "@/lib/activities.functions"
 import type { ActivityRecord } from "@/lib/activities.functions"
 import {
@@ -41,7 +46,9 @@ import {
   activityProvides,
   getTemplate,
 } from "@/lib/activities/templates"
-import { useCan } from "@/hooks/use-permissions"
+import { useCan, useOwnCoachId } from "@/hooks/use-permissions"
+
+type ClubOption = { id: string; name: string }
 
 // `?activity=<id>` preselects the activity filter (the sidebar's activity
 // groups link here with it).
@@ -49,9 +56,13 @@ const activitySearchSchema = z.object({ activity: z.string().optional() })
 
 export const Route = createFileRoute("/_authenticated/coaches/")({
   validateSearch: activitySearchSchema,
-  loader: async () => ({
+  loader: async ({ context }) => ({
     coaches: await listCoaches(),
     activities: await listActivities(),
+    // The clubs a new coach login can be assigned (Crear usuario).
+    clubs: can(context.user.role, "users:manage")
+      ? await listClubOptions()
+      : [],
   }),
   component: CoachesPage,
 })
@@ -71,13 +82,20 @@ function deleteDescription(impact: DeleteImpact): string {
 function CoachActions({
   coach,
   activities,
+  clubs,
 }: {
-  coach: CoachRecord
+  coach: CoachListRecord
   activities: ActivityRecord[]
+  clubs: ClubOption[]
 }) {
   const router = useRouter()
   const canManage = useCan("coaches:manage")
+  const canEditOwn = useCan("ownCoach:manage")
+  const ownCoachId = useOwnCoachId()
+  const canManageUsers = useCan("users:manage")
+  const canCreateUser = canManageUsers && !coach.hasAccount
   const [editOpen, setEditOpen] = useState(false)
+  const [userOpen, setUserOpen] = useState(false)
   // The classes, per club, that deleting leaves without a coach; set while
   // the confirmation is open.
   const [impact, setImpact] = useState<DeleteImpact | null>(null)
@@ -105,24 +123,68 @@ function CoachActions({
     }
   }
 
-  if (!canManage) return null
+  const drawerCoach = {
+    id: coach.id,
+    name: coach.name,
+    phone: coach.phone,
+    birthDate: coach.birthDate ? parseISO(coach.birthDate) : undefined,
+    templateKeys: coach.templateKeys,
+  }
+
+  if (!canManage) {
+    if (!canEditOwn || coach.id !== ownCoachId) return null
+    return (
+      <>
+        <NewCoachDrawer
+          own
+          coach={drawerCoach}
+          activities={activities}
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          onSaved={() => router.invalidate()}
+        />
+        <RowActions onEdit={() => setEditOpen(true)} />
+      </>
+    )
+  }
 
   return (
     <>
       <NewCoachDrawer
-        coach={{
-          id: coach.id,
-          name: coach.name,
-          phone: coach.phone,
-          birthDate: coach.birthDate ? parseISO(coach.birthDate) : undefined,
-          templateKeys: coach.templateKeys,
-        }}
+        coach={drawerCoach}
         activities={activities}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
       />
+      {canCreateUser && (
+        <NewUserDrawer
+          forCoach={{ id: coach.id, name: coach.name, email: "" }}
+          canAssignClubs={clubs.length > 0}
+          clubs={clubs}
+          open={userOpen}
+          onOpenChange={setUserOpen}
+          onSave={async (data) => {
+            await createUser({
+              data: {
+                name: data.name,
+                email: data.email,
+                role: data.role,
+                password: data.password ?? "",
+                clubIds: data.clubIds,
+                coachId: coach.id,
+              },
+            })
+            router.invalidate()
+          }}
+        />
+      )}
       <RowActions
+        extraItems={
+          canCreateUser
+            ? [{ label: "Crear usuario", onClick: () => setUserOpen(true) }]
+            : []
+        }
         onEdit={() => setEditOpen(true)}
         onDelete={askDelete}
         confirmDelete={false}
@@ -154,10 +216,12 @@ function CoachActions({
 }
 
 function buildColumns(
-  canManage: boolean,
+  // Whether any row can have actions: every coach's, or a Coach's own.
+  hasActions: boolean,
   activities: ActivityRecord[],
+  clubs: ClubOption[],
   showActivities: boolean
-): ColumnDef<CoachRecord>[] {
+): ColumnDef<CoachListRecord>[] {
   // Named as this club calls them, else by the template's name (activities
   // the coach teaches in other clubs).
   const clubName = new Map(
@@ -167,10 +231,23 @@ function buildColumns(
   )
   const nameOf = (key: string) =>
     clubName.get(key) ?? getTemplate(key)?.name ?? key
-  const columns: ColumnDef<CoachRecord>[] = [
+  const columns: ColumnDef<CoachListRecord>[] = [
     {
       accessorKey: "name",
       header: "Nombre completo",
+      cell: ({ row }) => (
+        <span className="flex items-center gap-2">
+          {row.original.name}
+          {row.original.hasAccount && (
+            <Badge
+              variant="outline"
+              title="Tiene un usuario con rol Entrenador"
+            >
+              Usuario
+            </Badge>
+          )}
+        </span>
+      ),
     },
     ...(showActivities
       ? [
@@ -178,7 +255,7 @@ function buildColumns(
             id: "activities",
             header: "Enseña",
             enableSorting: false,
-            accessorFn: (c: CoachRecord) =>
+            accessorFn: (c: CoachListRecord) =>
               c.templateKeys.map(nameOf).join(", "),
           },
         ]
@@ -212,13 +289,17 @@ function buildColumns(
     },
   ]
 
-  if (canManage) {
+  if (hasActions) {
     columns.push({
       id: "actions",
       enableSorting: false,
       meta: { className: "text-right" },
       cell: ({ row }) => (
-        <CoachActions coach={row.original} activities={activities} />
+        <CoachActions
+          coach={row.original}
+          activities={activities}
+          clubs={clubs}
+        />
       ),
     })
   }
@@ -229,7 +310,10 @@ function buildColumns(
 function CoachesPage() {
   const router = useRouter()
   const canManage = useCan("coaches:manage")
-  const { coaches, activities } = Route.useLoaderData()
+  const canEditOwn = useCan("ownCoach:manage")
+  const ownCoachId = useOwnCoachId()
+  const hasActions = canManage || (canEditOwn && ownCoachId !== null)
+  const { coaches, activities, clubs } = Route.useLoaderData()
   // With several activities that run classes, show and filter by activity.
   const teachable = activities.filter((a) => activityProvides(a, "sessions"))
   const showActivities = teachable.length > 1
@@ -246,8 +330,8 @@ function CoachesPage() {
     })
   }
   const columns = useMemo(
-    () => buildColumns(canManage, activities, showActivities),
-    [canManage, activities, showActivities]
+    () => buildColumns(hasActions, activities, clubs, showActivities),
+    [hasActions, activities, clubs, showActivities]
   )
   const visible = filtered
     ? coaches.filter((c) => c.templateKeys.includes(filtered.templateKey))

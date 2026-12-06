@@ -1605,7 +1605,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
   })
 
-  describe("Player users (player-accounts.server, users.server)", () => {
+  describe("Player users (user-links.server, users.server)", () => {
     const OTHER_ORG_ID = "00000000-0000-0000-0000-00000000a0c6"
     const person = {
       email: "player@test.dev",
@@ -1851,6 +1851,129 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           emailVerified: true,
           role: "Manager",
           customerId,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+      ).rejects.toThrow()
+    })
+  })
+
+  describe("Coach users (user-links.server, users.server)", () => {
+    const OTHER_ORG_ID = "00000000-0000-0000-0000-00000000a0c7"
+
+    beforeAll(async () => {
+      await db
+        .insert(schema.organization)
+        .values({ id: OTHER_ORG_ID, slug: "coaches-elsewhere", name: "Else" })
+        .onConflictDoNothing()
+    })
+
+    afterAll(async () => {
+      await db
+        .delete(schema.organization)
+        .where(eq(schema.organization.id, OTHER_ORG_ID))
+    })
+
+    async function inDefaultOrganization<T>(fn: () => Promise<T>) {
+      const { withOrganizationScope } = await import("@/db/tenant")
+      return withOrganizationScope(DEFAULT_ORGANIZATION_ID, fn)
+    }
+
+    async function newCoach(name: string, organizationId?: string) {
+      const [row] = await db
+        .insert(coach)
+        .values({ name, phone: uniquePhone(), organizationId })
+        .returning({ id: coach.id })
+      return row.id
+    }
+
+    function newCoachUser(email: string, coachId?: string | null) {
+      return import("@/lib/users.server").then(({ createUserRecord }) =>
+        inDefaultOrganization(() =>
+          createUserRecord({
+            name: "Coach",
+            email,
+            role: "Coach",
+            password: "secret-password",
+            clubIds: [CLUB_ID],
+            coachId,
+          })
+        )
+      )
+    }
+
+    it("links a Coach to one coach, keeping their clubs", async () => {
+      const coachId = await newCoach("Carla Coach")
+      const created = await newCoachUser("carla@test.dev", coachId)
+      expect(created).toMatchObject({ role: "Coach", coachId })
+      expect(created.clubs.map((c) => c.id)).toEqual([CLUB_ID])
+
+      const { listCoachRecords } = await import("@/lib/coaches.server")
+      const listed = await inDefaultOrganization(() => listCoachRecords())
+      expect(listed.find((c) => c.id === coachId)?.hasAccount).toBe(true)
+    })
+
+    it("allows a Coach without a coach, but refuses a taken one", async () => {
+      const unlinked = await newCoachUser("unlinked-coach@test.dev")
+      expect(unlinked.coachId).toBeNull()
+      const coachId = await newCoach("Taken Coach")
+      await newCoachUser("first-coach@test.dev", coachId)
+      await expect(
+        newCoachUser("second-coach@test.dev", coachId)
+      ).rejects.toThrow(/already exists/)
+    })
+
+    it("refuses another organization's coach", async () => {
+      const coachId = await newCoach("Foreign Coach", OTHER_ORG_ID)
+      await expect(
+        newCoachUser("foreign-coach@test.dev", coachId)
+      ).rejects.toThrow(/Coach not found/)
+    })
+
+    it("ignores a coach for other roles and unlinks on a role change", async () => {
+      const { createUserRecord, updateUserRecord } =
+        await import("@/lib/users.server")
+      const coachId = await newCoach("Role Coach")
+      const manager = await inDefaultOrganization(() =>
+        createUserRecord({
+          name: "Manager",
+          email: "coach-manager@test.dev",
+          role: "Manager",
+          password: "secret-password",
+          clubIds: [CLUB_ID],
+          coachId,
+        })
+      )
+      expect(manager.coachId).toBeNull()
+
+      const linked = await newCoachUser("demoted-coach@test.dev", coachId)
+      const demoted = await inDefaultOrganization(() =>
+        updateUserRecord({ id: linked.id, role: "Manager" })
+      )
+      expect(demoted.coachId).toBeNull()
+    })
+
+    it("keeps the login, unlinked, when the coach is deleted", async () => {
+      const coachId = await newCoach("Deleted Coach")
+      const created = await newCoachUser("deleted-coach@test.dev", coachId)
+      await db.delete(coach).where(eq(coach.id, coachId))
+      const [row] = await db
+        .select({ coachId: user.coachId })
+        .from(user)
+        .where(eq(user.id, created.id))
+      expect(row.coachId).toBeNull()
+    })
+
+    it("only lets Coaches link a coach, in the database too", async () => {
+      const coachId = await newCoach("Staff Coach Link")
+      await expect(
+        db.insert(user).values({
+          id: randomUUID(),
+          name: "Linked Front Desk",
+          email: "linked-front-desk@test.dev",
+          emailVerified: true,
+          role: "Front Desk",
+          coachId,
           createdAt: new Date(),
           updatedAt: new Date(),
         })
@@ -2647,6 +2770,58 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         exdates: row.exdates,
       }
     }
+
+    it("limits a Coach's writes to its own coach's classes", async () => {
+      const { assertAssignsOwnCoach, assertOwnsClasses } =
+        await import("@/lib/class-access.server")
+      const fixture = await weeklySeries({ count: 4 })
+      const own = fixture.base.coachId
+      const [other] = await db
+        .insert(coach)
+        .values({ name: "Other Coach", phone: uniquePhone() })
+        .returning()
+      const writer = { clubId: fixture.clubId, ownCoachId: own }
+      const [first, second, third] = fixture.created
+
+      expect(() => assertAssignsOwnCoach(writer, own)).not.toThrow()
+      expect(() => assertAssignsOwnCoach(writer, other.id)).toThrow(
+        "errors.class.notOwn"
+      )
+      await expect(
+        assertOwnsClasses(writer, first.id, "all", TODAY)
+      ).resolves.toBeUndefined()
+
+      // One later class given to another coach: that class and any scope
+      // reaching it are refused; earlier classes on their own aren't.
+      await db
+        .update(coachClass)
+        .set({ coachId: other.id })
+        .where(eq(coachClass.id, third.id))
+      await expect(
+        assertOwnsClasses(writer, third.id, "this", TODAY)
+      ).rejects.toThrow("errors.class.notOwn")
+      await expect(
+        assertOwnsClasses(writer, second.id, "this", TODAY)
+      ).resolves.toBeUndefined()
+      await expect(
+        assertOwnsClasses(writer, second.id, "following", TODAY)
+      ).rejects.toThrow("errors.class.notOwn")
+      await expect(
+        assertOwnsClasses(writer, first.id, "all", TODAY)
+      ).rejects.toThrow("errors.class.notOwn")
+
+      // Staff with every coach's classes pass.
+      await expect(
+        assertOwnsClasses(
+          { clubId: fixture.clubId, ownCoachId: null },
+          third.id,
+          "all",
+          TODAY
+        )
+      ).resolves.toBeUndefined()
+      await db.delete(club).where(eq(club.id, fixture.clubId))
+      await db.delete(coach).where(eq(coach.id, other.id))
+    })
 
     it("deletes one class of a series for good", async () => {
       const fixture = await weeklySeries({ count: 4 })

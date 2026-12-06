@@ -1,6 +1,11 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
-import { currentClubId, requireClubId } from "@/lib/auth.server"
+import {
+  coachNotLinked,
+  currentClubId,
+  requireClubId,
+  requireSession,
+} from "@/lib/auth.server"
 import {
   coachClassesByClub,
   createCoachRecord,
@@ -21,7 +26,7 @@ const coachInput = z.object({
 
 const coachId = z.object({ id: z.string().min(1) })
 
-export type { CoachRecord } from "@/lib/coaches.server"
+export type { CoachListRecord, CoachRecord } from "@/lib/coaches.server"
 
 // Coaches are the organization's; the club only scopes who may read them.
 export const listCoaches = createServerFn({ method: "GET" }).handler(
@@ -42,6 +47,19 @@ export const updateCoach = createServerFn({ method: "POST" })
   .handler(async ({ data }) =>
     updateCoachRecord(await requireClubId("coaches:manage"), data)
   )
+
+// A Coach editing its own coach (user.coach_id): its details, never the
+// activities it teaches, and never another coach.
+export const updateOwnCoach = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    coachInput.omit({ templateKeys: true }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    const clubId = await requireClubId("ownCoach:manage")
+    const { user } = await requireSession()
+    if (!user.coachId) throw coachNotLinked()
+    return updateCoachRecord(clubId, { ...data, id: user.coachId })
+  })
 
 // The classes, per club, that deleting the coach leaves without one.
 export const coachDeleteImpact = createServerFn({ method: "GET" })

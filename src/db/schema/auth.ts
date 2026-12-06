@@ -12,7 +12,8 @@ import { organizationId, organizationIsolation } from "./organization-isolation"
 import { utcNow } from "./timestamps"
 import { oneOf } from "./checks"
 import { customer } from "./customer"
-import { PLAYER_ROLE, USER_ROLES, USER_STATUSES } from "@/lib/users"
+import { coach } from "./coach"
+import { COACH_ROLE, PLAYER_ROLE, USER_ROLES, USER_STATUSES } from "@/lib/users"
 import type { UserRole, UserStatus } from "@/lib/users"
 
 // Better Auth core tables. These match the schema Better Auth's drizzle adapter
@@ -43,6 +44,11 @@ export const user = pgTable(
     customerId: text("customer_id").references(() => customer.id, {
       onDelete: "set null",
     }),
+    // A Coach's coach, optional: the login belongs to that person. One login
+    // per coach. Deleting the coach keeps the login, unlinked.
+    coachId: text("coach_id").references(() => coach.id, {
+      onDelete: "set null",
+    }),
     // UI preferences (src/lib/ui-settings.ts). Per user, not per club: they
     // follow the person across their clubs.
     theme: text("theme").notNull().default("light"),
@@ -61,6 +67,11 @@ export const user = pgTable(
     check(
       "user_customer_id_player_check",
       sql`${t.customerId} IS NULL OR ${t.role} = ${sql.raw(`'${PLAYER_ROLE}'`)}`
+    ),
+    uniqueIndex("user_coach_id_unique").on(t.coachId),
+    check(
+      "user_coach_id_coach_check",
+      sql`${t.coachId} IS NULL OR ${t.role} = ${sql.raw(`'${COACH_ROLE}'`)}`
     ),
   ]
 )

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start"
 import { asc, eq, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { account, club, customer, user } from "@/db/schema"
+import { account, club, coach, customer, user } from "@/db/schema"
 import { auth } from "@/lib/auth"
 import { requirePermission, resolveActiveClubId } from "@/lib/auth.server"
 import {
@@ -13,10 +13,12 @@ import {
 import { assignsClubs } from "@/lib/permissions"
 import { isPlayerRole, USER_ROLES } from "@/lib/users"
 import {
+  listCoachUserOptions,
   listPlayerCustomerOptions,
+  resolveCoachLink,
   resolveCustomerLink,
-} from "@/lib/player-accounts.server"
-import type { CustomerLinkRefusal } from "@/lib/player-accounts.server"
+} from "@/lib/user-links.server"
+import type { LinkRefusal, PersonLink } from "@/lib/user-links.server"
 import { AppError } from "@/lib/errors"
 import { getAppSettingsRecord } from "@/lib/app-settings.server"
 import {
@@ -30,6 +32,9 @@ const roleSchema = z.enum(USER_ROLES)
 // A Player's customer; ignored for the other roles.
 const customerIdSchema = z.string().min(1).nullish()
 
+// A Coach's coach, optional; ignored for the other roles.
+const coachIdSchema = z.string().min(1).nullish()
+
 const createInput = z.object({
   name: z.string().min(1),
   email: z.string().email(),
@@ -37,6 +42,7 @@ const createInput = z.object({
   password: z.string().min(6),
   clubIds: z.array(z.string().min(1)).optional(),
   customerId: customerIdSchema,
+  coachId: coachIdSchema,
 })
 
 const updateInput = z.object({
@@ -46,6 +52,7 @@ const updateInput = z.object({
   role: roleSchema,
   clubIds: z.array(z.string().min(1)).optional(),
   customerId: customerIdSchema,
+  coachId: coachIdSchema,
 })
 
 // Request-body schemas for the REST routes under src/routes/api/users. Kept
@@ -60,6 +67,7 @@ export const userApiCreateInput = z
     password: z.string().min(6),
     clubIds: z.array(z.string().min(1)).optional(),
     customerId: customerIdSchema,
+    coachId: coachIdSchema,
   })
   .strict()
 
@@ -70,6 +78,7 @@ export const userApiPatchInput = z
     role: roleSchema.optional(),
     clubIds: z.array(z.string().min(1)).optional(),
     customerId: customerIdSchema,
+    coachId: coachIdSchema,
   })
   .strict()
 
@@ -109,27 +118,46 @@ async function resolveClubIds(
   return ids
 }
 
-const CUSTOMER_LINK_ERRORS: Record<CustomerLinkRefusal, [string, string]> = {
-  customerRequired: [
+const CUSTOMER_LINK_ERRORS: Record<LinkRefusal, [string, string]> = {
+  required: [
     "errors.user.selectCustomer",
     "Selecciona el cliente de este jugador.",
   ],
-  customerNotFound: ["errors.customer.notFound", "Ese cliente ya no existe."],
-  customerTaken: [
-    "errors.user.customerTaken",
-    "Ese cliente ya tiene un usuario.",
-  ],
+  notFound: ["errors.customer.notFound", "Ese cliente ya no existe."],
+  taken: ["errors.user.customerTaken", "Ese cliente ya tiene un usuario."],
 }
 
-// The customer a user of this role links to (a Player's), or null.
-async function customerLink(
+const COACH_LINK_ERRORS: Record<LinkRefusal, [string, string]> = {
+  required: ["errors.user.selectCoach", "Selecciona el entrenador."],
+  notFound: ["errors.coach.notFound", "Ese entrenador ya no existe."],
+  taken: ["errors.user.coachTaken", "Ese entrenador ya tiene un usuario."],
+}
+
+function linkedId(
+  link: PersonLink,
+  errors: Record<LinkRefusal, [string, string]>
+): string | null {
+  if (!link.ok) throw new AppError(...errors[link.reason])
+  return link.id
+}
+
+// The people a user of this role is a login for: a Player's customer, a
+// Coach's coach, or neither.
+async function personLinks(
   role: string,
-  customerId: string | null | undefined,
+  data: { customerId?: string | null; coachId?: string | null },
   userId?: string
-): Promise<string | null> {
-  const link = await resolveCustomerLink(role, customerId, userId)
-  if (!link.ok) throw new AppError(...CUSTOMER_LINK_ERRORS[link.reason])
-  return link.customerId
+): Promise<{ customerId: string | null; coachId: string | null }> {
+  return {
+    customerId: linkedId(
+      await resolveCustomerLink(role, data.customerId, userId),
+      CUSTOMER_LINK_ERRORS
+    ),
+    coachId: linkedId(
+      await resolveCoachLink(role, data.coachId, userId),
+      COACH_LINK_ERRORS
+    ),
+  }
 }
 
 // Ensures the user exists in the caller's organization. The query runs in its
@@ -167,10 +195,13 @@ export const listUsers = createServerFn({ method: "GET" }).handler(async () => {
       status: user.status,
       customerId: user.customerId,
       customerName: customer.fullName,
+      coachId: user.coachId,
+      coachName: coach.name,
       createdAt: user.createdAt,
     })
     .from(user)
     .leftJoin(customer, eq(customer.id, user.customerId))
+    .leftJoin(coach, eq(coach.id, user.coachId))
     .orderBy(asc(user.createdAt))
   const clubs = await listMemberClubs(rows.map((r) => r.id))
   return rows.map((r) => ({ ...r, clubs: clubs.get(r.id) ?? [] }))
@@ -181,6 +212,14 @@ export const listPlayerCustomers = createServerFn({ method: "GET" }).handler(
   async () => {
     await requirePermission("users:manage")
     return listPlayerCustomerOptions()
+  }
+)
+
+// The coaches a Coach user can be linked to, with the login each has.
+export const listCoachUsers = createServerFn({ method: "GET" }).handler(
+  async () => {
+    await requirePermission("users:manage")
+    return listCoachUserOptions()
   }
 )
 
@@ -200,7 +239,7 @@ export const createUser = createServerFn({ method: "POST" })
       data.clubIds,
       []
     )
-    const customerId = await customerLink(data.role, data.customerId)
+    const links = await personLinks(data.role, data)
 
     const existing = await db
       .select({ id: user.id })
@@ -221,7 +260,7 @@ export const createUser = createServerFn({ method: "POST" })
       name: data.name,
       email: data.email,
       role: data.role,
-      customerId,
+      ...links,
       status: "active",
       emailVerified: false,
       createdAt: now,
@@ -260,7 +299,7 @@ export const updateUser = createServerFn({ method: "POST" })
       data.clubIds,
       await listMemberClubIds(data.id)
     )
-    const customerId = await customerLink(data.role, data.customerId, data.id)
+    const links = await personLinks(data.role, data, data.id)
 
     const clash = await db
       .select({ id: user.id })
@@ -280,7 +319,7 @@ export const updateUser = createServerFn({ method: "POST" })
         name: data.name,
         email: data.email,
         role: data.role,
-        customerId,
+        ...links,
         updatedAt: new Date(),
       })
       .where(eq(user.id, data.id))

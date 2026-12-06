@@ -22,9 +22,18 @@ export const STAFF_ROLES = USER_ROLES.filter(
 
 export type StaffRole = (typeof STAFF_ROLES)[number]
 
+// A Coach user can be a login for one of the organization's coaches
+// (user.coach_id). Unlike a Player's customer, the link is optional.
+export const COACH_ROLE = "Coach" satisfies UserRole
+
 /** True for the role whose users are customers, not staff. */
 export function isPlayerRole(role: string | null | undefined): boolean {
   return role === PLAYER_ROLE
+}
+
+/** True for the role whose users can be linked to a coach. */
+export function isCoachRole(role: string | null | undefined): boolean {
+  return role === COACH_ROLE
 }
 
 // Archived users can't sign in.

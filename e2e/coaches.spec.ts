@@ -47,6 +47,43 @@ test("creates and deletes a coach", async ({ page }) => {
   await expect(page.getByText("Entrenador eliminado")).toBeVisible()
 })
 
+// A Coach user can be a coach's own login, created from the coach's row.
+test("creates a user for a coach", async ({ page }) => {
+  await page.goto("/coaches")
+  await waitForHydration(page)
+  const name = await createCoach(page)
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 1e4)}`
+
+  const row = await findRow(page, name)
+  await openRowMenu(page, row)
+  await page.getByRole("menuitem", { name: "Crear usuario" }).click()
+
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByLabel("Nombre completo")).toHaveValue(name)
+  await expect(dialog.getByRole("combobox", { name: "Rol" })).toBeDisabled()
+  await dialog.getByLabel("Correo electrónico").fill(`coach${suffix}@e2e.test`)
+  await dialog.getByRole("button", { name: "Default Club" }).click()
+  // Built per run: a throwaway login, not a credential to keep in the repo.
+  await dialog.getByLabel("Contraseña temporal").fill(`Pw1!${suffix}`)
+  await dialog.getByRole("button", { name: "Agregar usuario" }).click()
+  await expect(page.getByText("Usuario creado")).toBeVisible()
+
+  // The coach is marked, and can't get a second login.
+  const linked = await findRow(page, name)
+  await expect(linked.getByText("Usuario", { exact: true })).toBeVisible()
+  await openRowMenu(page, linked)
+  await expect(
+    page.getByRole("menuitem", { name: "Crear usuario" })
+  ).toHaveCount(0)
+  await page.keyboard.press("Escape")
+
+  // Settings → Users shows the login with its coach.
+  await page.goto("/settings/users")
+  await waitForHydration(page)
+  const userRow = page.getByRole("row", { name: new RegExp(`coach${suffix}`) })
+  await expect(userRow.getByText(name)).toHaveCount(2)
+})
+
 test("edits a coach", async ({ page }) => {
   await page.goto("/coaches")
   await waitForHydration(page)

@@ -10,8 +10,8 @@ import {
 } from "@/lib/club-members.server"
 import type { MemberClub } from "@/lib/club-members.server"
 import { assignsClubs } from "@/lib/permissions"
-import { resolveCustomerLink } from "@/lib/player-accounts.server"
-import type { CustomerLinkRefusal } from "@/lib/player-accounts.server"
+import { resolveCoachLink, resolveCustomerLink } from "@/lib/user-links.server"
+import type { LinkRefusal, PersonLink } from "@/lib/user-links.server"
 import type { UserRole } from "@/lib/users"
 
 // Pure data-access helpers for users (no auth). Kept in a server-only module so
@@ -28,6 +28,8 @@ export interface UserRecord {
   status: string
   // A Player's customer.
   customerId: string | null
+  // A Coach's coach, if linked.
+  coachId: string | null
   // The clubs the user is assigned to, default club first. Empty for Owner
   // and Admin, who reach every club of the organization, and for Players.
   clubs: MemberClub[]
@@ -41,6 +43,7 @@ export interface UserInput {
   password: string
   clubIds?: string[]
   customerId?: string | null
+  coachId?: string | null
 }
 
 export interface UserPatch {
@@ -49,6 +52,7 @@ export interface UserPatch {
   role?: UserRole
   clubIds?: string[]
   customerId?: string | null
+  coachId?: string | null
 }
 
 // The clubs a user is assigned to: none for Owner and Admin, who reach every
@@ -75,20 +79,43 @@ async function resolveClubIds(
   return ids
 }
 
-const CUSTOMER_LINK_ERRORS: Record<CustomerLinkRefusal, [number, string]> = {
-  customerRequired: [400, "A Player needs a customerId."],
-  customerNotFound: [404, "Customer not found."],
-  customerTaken: [409, "A user for this customer already exists."],
+const CUSTOMER_LINK_ERRORS: Record<LinkRefusal, [number, string]> = {
+  required: [400, "A Player needs a customerId."],
+  notFound: [404, "Customer not found."],
+  taken: [409, "A user for this customer already exists."],
 }
 
-async function customerLink(
+const COACH_LINK_ERRORS: Record<LinkRefusal, [number, string]> = {
+  required: [400, "A coachId is required."],
+  notFound: [404, "Coach not found."],
+  taken: [409, "A user for this coach already exists."],
+}
+
+function linkedId(
+  link: PersonLink,
+  errors: Record<LinkRefusal, [number, string]>
+): string | null {
+  if (!link.ok) throw new ApiError(...errors[link.reason])
+  return link.id
+}
+
+// The people a user of this role is a login for: a Player's customer, a
+// Coach's coach, or neither.
+async function personLinks(
   role: string,
-  customerId: string | null | undefined,
+  data: { customerId?: string | null; coachId?: string | null },
   userId?: string
-): Promise<string | null> {
-  const link = await resolveCustomerLink(role, customerId, userId)
-  if (!link.ok) throw new ApiError(...CUSTOMER_LINK_ERRORS[link.reason])
-  return link.customerId
+): Promise<{ customerId: string | null; coachId: string | null }> {
+  return {
+    customerId: linkedId(
+      await resolveCustomerLink(role, data.customerId, userId),
+      CUSTOMER_LINK_ERRORS
+    ),
+    coachId: linkedId(
+      await resolveCoachLink(role, data.coachId, userId),
+      COACH_LINK_ERRORS
+    ),
+  }
 }
 
 async function hashPassword(password: string): Promise<string> {
@@ -103,6 +130,7 @@ const baseSelect = {
   role: user.role,
   status: user.status,
   customerId: user.customerId,
+  coachId: user.coachId,
   createdAt: user.createdAt,
 }
 
@@ -132,7 +160,7 @@ export async function getUserRecord(id: string): Promise<UserRecord | null> {
 
 export async function createUserRecord(data: UserInput): Promise<UserRecord> {
   const clubIds = await resolveClubIds(data.role, data.clubIds, [])
-  const customerId = await customerLink(data.role, data.customerId)
+  const links = await personLinks(data.role, data)
 
   const existing = await db
     .select({ id: user.id })
@@ -150,7 +178,7 @@ export async function createUserRecord(data: UserInput): Promise<UserRecord> {
     name: data.name,
     email: data.email,
     role: data.role,
-    customerId,
+    ...links,
     status: "active",
     emailVerified: false,
     createdAt: now,
@@ -176,15 +204,24 @@ export async function updateUserRecord(
   data: { id: string } & UserPatch
 ): Promise<UserRecord> {
   const current = await db
-    .select({ id: user.id, role: user.role, customerId: user.customerId })
+    .select({
+      id: user.id,
+      role: user.role,
+      customerId: user.customerId,
+      coachId: user.coachId,
+    })
     .from(user)
     .where(eq(user.id, data.id))
     .limit(1)
   if (current.length === 0) throw new Error("User not found.")
   const role = data.role ?? current[0].role
-  const customerId = await customerLink(
+  const links = await personLinks(
     role,
-    data.customerId === undefined ? current[0].customerId : data.customerId,
+    {
+      customerId:
+        data.customerId === undefined ? current[0].customerId : data.customerId,
+      coachId: data.coachId === undefined ? current[0].coachId : data.coachId,
+    },
     data.id
   )
 
@@ -203,7 +240,8 @@ export async function updateUserRecord(
   if (data.name !== undefined) set.name = data.name
   if (data.email !== undefined) set.email = data.email
   if (data.role !== undefined) set.role = data.role
-  set.customerId = customerId
+  set.customerId = links.customerId
+  set.coachId = links.coachId
 
   // Recompute the user's clubs only when they or the role change.
   if (data.clubIds !== undefined || data.role !== undefined) {

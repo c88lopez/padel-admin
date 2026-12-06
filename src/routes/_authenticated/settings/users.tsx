@@ -39,10 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { NewUserDrawer } from "@/components/new-user-drawer"
-import type {
-  PlayerCustomerChoice,
-  UserRole,
-} from "@/components/new-user-drawer"
+import type { PersonChoice, UserRole } from "@/components/new-user-drawer"
 import { isPlayerRole, roleLabel, STAFF_ROLES } from "@/lib/users"
 import type { StaffRole } from "@/lib/users"
 import { reachesEveryClub } from "@/lib/permissions"
@@ -54,6 +51,7 @@ import { errorMessage } from "@/lib/errors"
 import {
   createUser,
   deleteUser,
+  listCoachUsers,
   listPlayerCustomers,
   listUsers,
   resetUserPassword,
@@ -67,12 +65,13 @@ export const Route = createFileRoute("/_authenticated/settings/users")({
   beforeLoad: ({ context }) =>
     ensurePermission(context.user.role, "users:manage"),
   loader: async () => {
-    const [users, clubs, customers] = await Promise.all([
+    const [users, clubs, customers, coaches] = await Promise.all([
       listUsers(),
       listClubOptions(),
       listPlayerCustomers(),
+      listCoachUsers(),
     ])
-    return { users, clubs, customers }
+    return { users, clubs, customers, coaches }
   },
   component: UsersSettingsPage,
 })
@@ -86,6 +85,9 @@ interface User {
   // A Player's customer; the name is null once the customer is deleted.
   customerId: string | null
   customerName: string | null
+  // A Coach's coach, if linked; the name is null once the coach is deleted.
+  coachId: string | null
+  coachName: string | null
   // Default club first. Empty for Owner and Admin, who reach every club, and
   // for Players.
   clubs: { id: string; name: string }[]
@@ -95,10 +97,12 @@ function UserActions({
   user,
   clubs,
   customers,
+  coaches,
 }: {
   user: User
   clubs: ClubOption[]
-  customers: PlayerCustomerChoice[]
+  customers: PersonChoice[]
+  coaches: PersonChoice[]
 }) {
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
@@ -164,11 +168,13 @@ function UserActions({
           role: user.role,
           clubIds: user.clubs.map((c) => c.id),
           customerId: user.customerId,
+          coachId: user.coachId,
         }}
         userId={user.id}
         canAssignClubs={clubs.length > 0}
         clubs={clubs}
         customers={customers}
+        coaches={coaches}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSave={async (data) => {
@@ -180,6 +186,7 @@ function UserActions({
               role: data.role,
               clubIds: data.clubIds,
               customerId: data.customerId,
+              coachId: data.coachId,
             },
           })
           router.invalidate()
@@ -360,7 +367,8 @@ function SecuritySection() {
 
 function buildColumns(
   clubs: ClubOption[],
-  customers: PlayerCustomerChoice[]
+  customers: PersonChoice[],
+  coaches: PersonChoice[]
 ): ColumnDef<User>[] {
   return [
     {
@@ -388,9 +396,19 @@ function buildColumns(
       accessorKey: "role",
       header: "Rol",
       cell: ({ row }) => (
-        <Badge variant="secondary">
-          {roleLabel(row.getValue<UserRole>("role"))}
-        </Badge>
+        <span className="flex items-center gap-2">
+          <Badge variant="secondary">
+            {roleLabel(row.getValue<UserRole>("role"))}
+          </Badge>
+          {row.original.coachName && (
+            <span
+              className="text-muted-foreground"
+              title="Entrenador vinculado"
+            >
+              {row.original.coachName}
+            </span>
+          )}
+        </span>
       ),
     },
     {
@@ -429,7 +447,12 @@ function buildColumns(
       enableSorting: false,
       meta: { className: "text-right" },
       cell: ({ row }) => (
-        <UserActions user={row.original} clubs={clubs} customers={customers} />
+        <UserActions
+          user={row.original}
+          clubs={clubs}
+          customers={customers}
+          coaches={coaches}
+        />
       ),
     },
   ]
@@ -437,12 +460,12 @@ function buildColumns(
 
 function UsersSettingsPage() {
   const router = useRouter()
-  const { users: rawUsers, clubs, customers } = Route.useLoaderData()
+  const { users: rawUsers, clubs, customers, coaches } = Route.useLoaderData()
   const users: User[] = rawUsers
 
   const columns = useMemo(
-    () => buildColumns(clubs, customers),
-    [clubs, customers]
+    () => buildColumns(clubs, customers, coaches),
+    [clubs, customers, coaches]
   )
 
   return (
@@ -459,6 +482,7 @@ function UsersSettingsPage() {
             canAssignClubs={clubs.length > 0}
             clubs={clubs}
             customers={customers}
+            coaches={coaches}
             onSave={async (data) => {
               await createUser({
                 data: {
@@ -468,6 +492,7 @@ function UsersSettingsPage() {
                   password: data.password ?? "",
                   clubIds: data.clubIds,
                   customerId: data.customerId,
+                  coachId: data.coachId,
                 },
               })
               router.invalidate()
