@@ -9,6 +9,7 @@ import {
 import type { Icon } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 import { commandItems } from "@/lib/navigation"
+import type { NavAccess } from "@/lib/navigation"
 import { enabledBlocks } from "@/lib/activities/templates"
 import type { ActivitySummary } from "@/lib/activities/templates"
 import { useAssistant } from "@/components/assistant-panel"
@@ -24,8 +25,10 @@ interface Command {
 
 export function CommandPalette({
   activities,
+  access,
 }: {
   activities: ActivitySummary[]
+  access: NavAccess
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -49,13 +52,13 @@ export function CommandPalette({
           assistant.setOpen(true)
         },
       },
-      ...commandItems(enabledBlocks(activities)).map((item) => ({
+      ...commandItems(enabledBlocks(activities), access).map((item) => ({
         ...item,
         id: item.to,
         run: () => void router.navigate({ to: item.to }),
       })),
     ],
-    [activities, assistant, router]
+    [activities, access, assistant, router]
   )
 
   useEffect(() => {

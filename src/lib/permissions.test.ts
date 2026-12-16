@@ -44,6 +44,19 @@ describe("can", () => {
     expect(can("Coach", "catalog:manage")).toBe(false)
   })
 
+  it("keeps communications to Owner and Admin, and the log to Manager too", () => {
+    for (const role of ["Owner", "Admin"]) {
+      expect(can(role, "communications:manage")).toBe(true)
+      expect(can(role, "communications:view")).toBe(true)
+    }
+    expect(can("Manager", "communications:manage")).toBe(false)
+    expect(can("Manager", "communications:view")).toBe(true)
+    for (const role of ["Front Desk", "Coach"]) {
+      expect(can(role, "communications:manage")).toBe(false)
+      expect(can(role, "communications:view")).toBe(false)
+    }
+  })
+
   it("limits Coach to its own classes and coach record", () => {
     expect(can("Coach", "ownClasses:manage")).toBe(true)
     expect(can("Coach", "ownCoach:manage")).toBe(true)

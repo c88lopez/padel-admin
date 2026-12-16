@@ -277,4 +277,58 @@ describe("NewCustomerDrawer", () => {
       )
     ).toBeInTheDocument()
   })
+
+  it("hides WhatsApp consent unless the organization uses communications", () => {
+    render(<NewCustomerDrawer view={padel} open onOpenChange={vi.fn()} />)
+    expect(
+      screen.queryByText("Promociones por WhatsApp")
+    ).not.toBeInTheDocument()
+  })
+
+  it("sends the phone's WhatsApp consent only when it changed", async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <NewCustomerDrawer
+        view={padel}
+        customer={{ ...existingCustomer, whatsappConsent: "opted_in" }}
+        showWhatsappConsent
+        open
+        onOpenChange={vi.fn()}
+      />
+    )
+    expect(
+      screen.getByText(/Aplica a todos los clientes con este teléfono/)
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() =>
+      expect(updateCustomer).toHaveBeenCalledWith({
+        data: expect.objectContaining({ whatsappConsent: undefined }),
+      })
+    )
+
+    vi.mocked(updateCustomer).mockClear()
+    rerender(
+      <NewCustomerDrawer
+        view={padel}
+        customer={{ ...existingCustomer, whatsappConsent: "opted_in" }}
+        showWhatsappConsent
+        open
+        onOpenChange={vi.fn()}
+      />
+    )
+    const consent = screen.getByRole("combobox", {
+      name: "Promociones por WhatsApp",
+    })
+    await user.click(consent)
+    await user.click(
+      await screen.findByRole("option", { name: "Dado de baja" })
+    )
+    await user.click(screen.getByRole("button", { name: "Guardar cambios" }))
+    await waitFor(() =>
+      expect(updateCustomer).toHaveBeenCalledWith({
+        data: expect.objectContaining({ whatsappConsent: "opted_out" }),
+      })
+    )
+  })
 })

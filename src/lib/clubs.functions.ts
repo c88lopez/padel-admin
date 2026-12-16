@@ -16,6 +16,7 @@ import {
 } from "@/lib/club-members.server"
 import { AppError } from "@/lib/errors"
 import { listActivityRecords } from "@/lib/activities.server"
+import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
 import type { ActivitySummary } from "@/lib/activities/templates"
 
 // Clubs are created, renamed and deleted only through the hidden platform API
@@ -67,6 +68,8 @@ export interface ClubContext {
   clubs: { id: string; name: string; accent: string }[]
   // The active club's activities; drives which sections the navigation shows.
   activities: ActivitySummary[]
+  // The organization has WhatsApp communications on.
+  communicationsEnabled: boolean
 }
 
 // Club context for the sidebar club switcher: the clubs the user reaches
@@ -91,7 +94,15 @@ export const getClubContext = createServerFn({ method: "GET" }).handler(
           })
         )
       : []
-    return { activeClubId, activeClubName, clubs, activities }
+    const { enabled: communicationsEnabled } =
+      await getOrganizationCommunicationsRecord()
+    return {
+      activeClubId,
+      activeClubName,
+      clubs,
+      activities,
+      communicationsEnabled,
+    }
   }
 )
 

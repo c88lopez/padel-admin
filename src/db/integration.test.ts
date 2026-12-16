@@ -945,10 +945,15 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "coach_activity",
       "customer",
       "customer_activity_profile",
+      "customer_group",
+      "customer_group_member",
+      "message_template",
+      "organization_communications",
       "product",
       "session",
       "user",
       "verification",
+      "whatsapp_contact",
     ]
     // The tenant root, read by slug before a request has a scope.
     const UNSCOPED = ["organization"]
@@ -4596,6 +4601,283 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         "2026-03-30",
       ])
       await db.delete(club).where(eq(club.id, clubId))
+    })
+  })
+
+  describe("communications (communication-settings, message-templates, customer-groups, whatsapp-contacts)", () => {
+    const load = async () => ({
+      settings: await import("@/lib/communication-settings.server"),
+      templates: await import("@/lib/message-templates.server"),
+      groups: await import("@/lib/customer-groups.server"),
+      contacts: await import("@/lib/whatsapp-contacts.server"),
+      customers: await import("@/lib/customers.server"),
+    })
+    let m: Awaited<ReturnType<typeof load>>
+
+    beforeAll(async () => {
+      m = await load()
+    })
+
+    beforeEach(async () => {
+      await db.delete(schema.messageTemplate)
+      await db.delete(schema.customerGroup)
+      await db.delete(schema.whatsappContact)
+      await db.delete(schema.clubCommunications)
+      await db.delete(schema.organizationCommunications)
+    })
+
+    async function insertCustomer(fullName: string, phone: string) {
+      const [row] = await db
+        .insert(customer)
+        .values({ fullName, email: "c@test.dev", phone, gender: "Female" })
+        .returning({ id: customer.id })
+      return row.id
+    }
+
+    async function appErrorCode(promise: Promise<unknown>) {
+      try {
+        await promise
+      } catch (error) {
+        return (error as { code?: string }).code
+      }
+      return undefined
+    }
+
+    describe("settings", () => {
+      it("starts off, with the defaults", async () => {
+        const { DEFAULT_CLUB_COMMUNICATIONS } =
+          await import("@/lib/communications")
+        expect(await m.settings.getOrganizationCommunicationsRecord()).toEqual({
+          enabled: false,
+          faq: "",
+        })
+        expect(await m.settings.getClubCommunicationsRecord(CLUB_ID)).toEqual(
+          DEFAULT_CLUB_COMMUNICATIONS
+        )
+      })
+
+      it("saves only the patched fields, per club", async () => {
+        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          enabled: true,
+        })
+        const saved = await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          reminderHoursBefore: 6,
+          faq: "Precio: $20.000",
+        })
+        expect(saved).toMatchObject({
+          enabled: true,
+          reminderHoursBefore: 6,
+          faq: "Precio: $20.000",
+          botEnabled: true,
+        })
+        expect(
+          (await m.settings.getClubCommunicationsRecord(CLUB_B_ID)).enabled
+        ).toBe(false)
+      })
+
+      it("refuses reminder hours outside 1–72", async () => {
+        await expect(
+          m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+            reminderHoursBefore: 100,
+          })
+        ).rejects.toMatchObject({
+          cause: { constraint: "club_communications_reminder_hours_check" },
+        })
+      })
+
+      it("turns the organization on and keeps its FAQ", async () => {
+        await m.settings.updateOrganizationCommunicationsRecord({
+          faq: "Reglas",
+        })
+        expect(
+          await m.settings.updateOrganizationCommunicationsRecord({
+            enabled: true,
+          })
+        ).toEqual({ enabled: true, faq: "Reglas" })
+      })
+    })
+
+    describe("templates", () => {
+      it("creates the system templates once", async () => {
+        await m.templates.ensureSystemTemplates()
+        const listed = await m.templates.listMessageTemplateRecords()
+        expect(listed.map((t) => t.purpose).sort()).toEqual([
+          "reservation_cancelled_ack",
+          "reservation_reminder",
+        ])
+        expect(listed.every((t) => t.system && t.status === "draft")).toBe(true)
+      })
+
+      it("gives a system template another name when a broadcast took it", async () => {
+        await m.templates.createMessageTemplateRecord({
+          name: "Recordatorio de reserva",
+          category: "marketing",
+          body: "Hola {cliente}, novedades.",
+        })
+        const reminder = (await m.templates.listMessageTemplateRecords()).find(
+          (t) => t.purpose === "reservation_reminder"
+        )
+        expect(reminder?.name).toBe("Recordatorio de reserva (sistema)")
+      })
+
+      it("refuses a duplicate name, ignoring case and spaces", async () => {
+        const input = {
+          name: "Promo",
+          category: "marketing" as const,
+          body: "Hola {cliente}, hay promo.",
+        }
+        await m.templates.createMessageTemplateRecord(input)
+        expect(
+          await appErrorCode(
+            m.templates.createMessageTemplateRecord({
+              ...input,
+              name: "  promo ",
+            })
+          )
+        ).toBe("errors.template.nameTaken")
+      })
+
+      it("refuses an invalid body", async () => {
+        expect(
+          await appErrorCode(
+            m.templates.createMessageTemplateRecord({
+              name: "Mala",
+              category: "marketing",
+              body: "Hola, nos vemos el {fecha} temprano",
+            })
+          )
+        ).toBe("errors.template.invalidBody")
+      })
+
+      it("sends an edited template back to draft, clearing the rejection", async () => {
+        const created = await m.templates.createMessageTemplateRecord({
+          name: "Promo",
+          category: "marketing",
+          body: "Hola {cliente}, hay promo.",
+        })
+        await db
+          .update(schema.messageTemplate)
+          .set({ status: "rejected", rejectionReason: "Formato" })
+          .where(eq(schema.messageTemplate.id, created.id))
+        const updated = await m.templates.updateMessageTemplateRecord(
+          created.id,
+          { name: "Promo", category: "utility", body: "Hola {cliente}, aviso." }
+        )
+        expect(updated).toMatchObject({
+          status: "draft",
+          rejectionReason: null,
+          category: "utility",
+        })
+      })
+
+      it("keeps system templates utility and undeletable", async () => {
+        const reminder = (await m.templates.listMessageTemplateRecords()).find(
+          (t) => t.purpose === "reservation_reminder"
+        )
+        if (!reminder) throw new Error("no reminder")
+        const updated = await m.templates.updateMessageTemplateRecord(
+          reminder.id,
+          {
+            name: reminder.name,
+            category: "marketing",
+            body: "Hola {cliente}, tu reserva es el {fecha} a las {hora}.",
+          }
+        )
+        expect(updated.category).toBe("utility")
+        expect(
+          await appErrorCode(
+            m.templates.deleteMessageTemplateRecord(reminder.id)
+          )
+        ).toBe("errors.template.system")
+      })
+    })
+
+    describe("groups", () => {
+      it("adds members once, counts them and drops them with the customer", async () => {
+        const group = await m.groups.createCustomerGroupRecord({
+          name: "Martes",
+          description: "",
+        })
+        const ana = await insertCustomer("Ana", "11 1111 1111")
+        const bea = await insertCustomer("Bea", "11 2222 2222")
+
+        expect(
+          await m.groups.addCustomerGroupMembers(group.id, [ana, bea, ana])
+        ).toEqual({ added: 2 })
+        expect(await m.groups.addCustomerGroupMembers(group.id, [ana])).toEqual(
+          { added: 0 }
+        )
+        expect(
+          (await m.groups.listCustomerGroupMemberRecords(group.id)).map(
+            (r) => r.fullName
+          )
+        ).toEqual(["Ana", "Bea"])
+
+        await db.delete(customer).where(eq(customer.id, bea))
+        const [listed] = await m.groups.listCustomerGroupRecords()
+        expect(listed).toMatchObject({ name: "Martes", memberCount: 1 })
+
+        await m.groups.removeCustomerGroupMember(group.id, ana)
+        expect(await m.groups.listCustomerGroupMemberRecords(group.id)).toEqual(
+          []
+        )
+      })
+
+      it("refuses unknown customers and duplicate names", async () => {
+        const group = await m.groups.createCustomerGroupRecord({
+          name: "Martes",
+          description: "",
+        })
+        expect(
+          await appErrorCode(
+            m.groups.addCustomerGroupMembers(group.id, [randomUUID()])
+          )
+        ).toBe("errors.customer.notFound")
+        expect(
+          await appErrorCode(
+            m.groups.createCustomerGroupRecord({
+              name: "MARTES",
+              description: "",
+            })
+          )
+        ).toBe("errors.customerGroup.nameTaken")
+      })
+    })
+
+    describe("consent per phone", () => {
+      it("is shared by everyone with the phone's digits", async () => {
+        await insertCustomer("Ana", "+54 11 3333-4444")
+        await insertCustomer("Hija de Ana", "541133334444")
+        await insertCustomer("Otra", "11 5555 6666")
+
+        await m.contacts.setWhatsappConsent(
+          "54 11 3333 4444",
+          "opted_out",
+          "staff",
+          null
+        )
+        const listed = await m.customers.listCustomerRecords(CLUB_ID)
+        const consent = Object.fromEntries(
+          listed.map((c) => [c.fullName, c.whatsappConsent])
+        )
+        expect(consent).toEqual({
+          Ana: "opted_out",
+          "Hija de Ana": "opted_out",
+          Otra: "unknown",
+        })
+
+        await m.contacts.setWhatsappConsent(
+          "+54 11 3333-4444",
+          "opted_in",
+          "customer",
+          null
+        )
+        const [row] = await db.select().from(schema.whatsappContact)
+        expect(row).toMatchObject({
+          consent: "opted_in",
+          consentSource: "customer",
+        })
+      })
     })
   })
 })

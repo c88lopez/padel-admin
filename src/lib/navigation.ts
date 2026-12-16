@@ -13,6 +13,7 @@ import {
   IconDashboard,
   IconLayoutGrid,
   IconMapPin,
+  IconMessageCircle,
   IconPalette,
   IconReceipt,
   IconSchool,
@@ -27,12 +28,35 @@ import {
   getTemplate,
 } from "@/lib/activities/templates"
 import type { ActivitySummary, BlockKey } from "@/lib/activities/templates"
+import { can } from "@/lib/permissions"
+import type { Permission } from "@/lib/permissions"
 
 // Sidebar group keys. "activity" entries are repeated in one group per active
 // activity that provides their block, labelled with the activity's name.
 // "customers" entries are repeated in the Customers group once per active
 // activity, labelled with what it calls its customers (Jugadores, Alumnos…).
 export type SidebarGroup = "general" | "activity" | "inventory" | "customers"
+
+// Modules an organization turns on; their entries show only then.
+export type NavFeature = "communications"
+
+// Who's looking: entries with a permission or a feature need them.
+export interface NavAccess {
+  role: string | null | undefined
+  features: ReadonlySet<NavFeature>
+}
+
+export function navAccess(
+  role: string | null | undefined,
+  communicationsEnabled: boolean
+): NavAccess {
+  return {
+    role,
+    features: new Set<NavFeature>(
+      communicationsEnabled ? ["communications"] : []
+    ),
+  }
+}
 
 export interface NavEntry {
   to: string
@@ -52,6 +76,12 @@ export interface NavEntry {
   // The page filters by the `activity` search param, so activity groups link
   // to it already filtered.
   activityFilter?: boolean
+  // Only shown to roles with this permission.
+  permission?: Permission
+  // Only shown when the organization has this module on.
+  feature?: NavFeature
+  // The page has sub-pages (tabs), which keep the entry highlighted.
+  matchNested?: boolean
 }
 
 export const NAV_ENTRIES: NavEntry[] = [
@@ -62,6 +92,18 @@ export const NAV_ENTRIES: NavEntry[] = [
     sidebarLabel: "Panel",
     commandGroup: "Pistas",
     commandLabel: "Panel",
+  },
+  {
+    to: "/communications",
+    icon: IconMessageCircle,
+    permission: "communications:manage",
+    feature: "communications",
+    matchNested: true,
+    sidebarGroup: "general",
+    sidebarLabel: "Comunicaciones",
+    commandGroup: "Comunicaciones",
+    commandLabel: "Comunicaciones",
+    keywords: "whatsapp mensajes plantillas grupos messages templates groups",
   },
   {
     to: "/reservations",
@@ -207,6 +249,7 @@ export interface SidebarNavItem {
   icon: Icon
   label: string
   search?: { activity: string }
+  matchNested?: boolean
 }
 
 export interface SidebarNavGroup {
@@ -216,8 +259,16 @@ export interface SidebarNavGroup {
   items: SidebarNavItem[]
 }
 
-function isVisible(entry: NavEntry, blocks: ReadonlySet<BlockKey>): boolean {
-  return entry.block === undefined || blocks.has(entry.block)
+function isVisible(
+  entry: NavEntry,
+  blocks: ReadonlySet<BlockKey>,
+  access?: NavAccess
+): boolean {
+  return (
+    (entry.block === undefined || blocks.has(entry.block)) &&
+    (entry.permission === undefined || can(access?.role, entry.permission)) &&
+    (entry.feature === undefined || !!access?.features.has(entry.feature))
+  )
 }
 
 function toSidebarItem(entry: NavEntry, activityId?: string): SidebarNavItem {
@@ -225,6 +276,7 @@ function toSidebarItem(entry: NavEntry, activityId?: string): SidebarNavItem {
     to: entry.to,
     icon: entry.icon,
     label: entry.sidebarLabel as string,
+    ...(entry.matchNested ? { matchNested: true } : {}),
     ...(activityId && entry.activityFilter
       ? { search: { activity: activityId } }
       : {}),
@@ -234,10 +286,12 @@ function toSidebarItem(entry: NavEntry, activityId?: string): SidebarNavItem {
 // Entries for a shared sidebar group, in declaration order.
 export function sidebarItemsForGroup(
   group: "general" | "inventory",
-  blocks: ReadonlySet<BlockKey>
+  blocks: ReadonlySet<BlockKey>,
+  access?: NavAccess
 ): SidebarNavItem[] {
   return NAV_ENTRIES.filter(
-    (e) => e.sidebarGroup === group && e.sidebarLabel && isVisible(e, blocks)
+    (e) =>
+      e.sidebarGroup === group && e.sidebarLabel && isVisible(e, blocks, access)
   ).map((e) => toSidebarItem(e))
 }
 
@@ -276,11 +330,12 @@ export function sidebarCustomerItems(
  */
 export function sidebarGroups(
   activities: readonly ActivitySummary[],
-  activityName: (activity: ActivitySummary) => string
+  activityName: (activity: ActivitySummary) => string,
+  access?: NavAccess
 ): SidebarNavGroup[] {
   const blocks = enabledBlocks(activities)
   const groups: SidebarNavGroup[] = [
-    { key: "general", items: sidebarItemsForGroup("general", blocks) },
+    { key: "general", items: sidebarItemsForGroup("general", blocks, access) },
     ...activities
       .filter((a) => a.active)
       .map((a) => ({
@@ -291,7 +346,7 @@ export function sidebarGroups(
     {
       key: "inventory",
       label: "Inventario",
-      items: sidebarItemsForGroup("inventory", blocks),
+      items: sidebarItemsForGroup("inventory", blocks, access),
     },
     {
       key: "customers",
@@ -307,19 +362,20 @@ export function sidebarGroups(
  * it. Paths match exactly, since some items' paths are prefixes of others
  * (Stock is /inventory). An item repeated per activity matches on the URL's
  * `activity`; without one, the first matches, as the pages default to the
- * first active activity and the groups are in that order.
+ * first active activity and the groups are in that order. With no exact
+ * match, an item with sub-pages matches them.
  */
 export function activeSidebarItem(
   groups: readonly SidebarNavGroup[],
   pathname: string,
   activity: unknown
 ): SidebarNavItem | undefined {
-  const candidates = groups
-    .flatMap((g) => g.items)
-    .filter((item) => item.to === pathname)
+  const items = groups.flatMap((g) => g.items)
+  const candidates = items.filter((item) => item.to === pathname)
   return (
     candidates.find((item) => item.search?.activity === activity) ??
-    candidates[0]
+    candidates.at(0) ??
+    items.find((item) => item.matchNested && pathname.startsWith(`${item.to}/`))
   )
 }
 
@@ -333,9 +389,12 @@ export interface CommandNavItem {
 
 // Command-palette entries, in declaration order, limited to the building
 // blocks the club's activities provide.
-export function commandItems(blocks: ReadonlySet<BlockKey>): CommandNavItem[] {
+export function commandItems(
+  blocks: ReadonlySet<BlockKey>,
+  access?: NavAccess
+): CommandNavItem[] {
   return NAV_ENTRIES.filter(
-    (e) => e.commandLabel && e.commandGroup && isVisible(e, blocks)
+    (e) => e.commandLabel && e.commandGroup && isVisible(e, blocks, access)
   ).map((e) => ({
     to: e.to,
     icon: e.icon,
