@@ -152,6 +152,32 @@
   }
 }
 
+/* The content area behind the pages: the club's color fading out from the
+   bottom-right corner, so white cards (and the tables and timeline, which get
+   bg-card) stand out. The sidebar is tinted with the same hue, so an inset
+   shadow along its edge keeps the two apart for every club color. It's on
+   <main>, so it stays put while the page scrolls. Dark mode stays below
+   --card so cards remain the lighter surface. */
+.app-canvas {
+  background-color: oklch(0.998 0.002 var(--brand-hue));
+  background-image: radial-gradient(
+    circle at 100% 100%,
+    oklch(0.962 0.016 var(--brand-hue)) 0%,
+    oklch(0.99 0.005 var(--brand-hue)) 35vmax,
+    transparent 65vmax
+  );
+  box-shadow: inset 10px 0 12px -10px oklch(0 0 0 / 0.12);
+}
+.dark .app-canvas {
+  background-image: linear-gradient(
+    135deg,
+    oklch(0.19 0.02 var(--brand-hue)) 0%,
+    oklch(0.155 0.015 var(--brand-hue)) 55%,
+    oklch(0.115 0.01 var(--brand-hue)) 100%
+  );
+  box-shadow: inset 10px 0 12px -10px oklch(0 0 0 / 0.5);
+}
+
 /* The current sidebar page is filled with the club's color, so it stands
    out from hover (a light tint of it) and brands the sidebar. Unlayered, so it
    beats the primitive's data-active utilities without editing ui/. */
