@@ -8,24 +8,33 @@ import {
 } from "@/components/settings-section"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/errors"
 import {
   getOrganizationName,
   renameOrganization,
 } from "@/lib/organizations.functions"
+import {
+  getOrganizationCommunications,
+  setCommunicationsEnabled,
+} from "@/lib/communications.functions"
 
-// The organization's own settings: its name. Its address (the slug in the
-// host) changes only through the platform API.
+// The organization's own settings: its name and whether it uses WhatsApp
+// communications. Its address (the slug in the host) changes only through the
+// platform API.
 export const Route = createFileRoute("/_authenticated/settings/organization")({
   beforeLoad: ({ context }) =>
     ensurePermission(context.user.role, "users:manage"),
-  loader: () => getOrganizationName(),
+  loader: async () => ({
+    name: await getOrganizationName(),
+    communications: await getOrganizationCommunications(),
+  }),
   component: OrganizationSettingsPage,
 })
 
 function OrganizationSettingsPage() {
   const router = useRouter()
-  const savedName = Route.useLoaderData()
+  const { name: savedName, communications } = Route.useLoaderData()
   const [name, setName] = useState(savedName)
   useEffect(() => {
     setName(savedName)
@@ -46,6 +55,20 @@ function OrganizationSettingsPage() {
         description: errorMessage(error, "Inténtalo de nuevo."),
       })
       setName(savedName)
+    }
+  }
+
+  async function toggleCommunications(enabled: boolean) {
+    try {
+      await setCommunicationsEnabled({ data: { enabled } })
+      await router.invalidate()
+      toast.success(
+        enabled ? "Comunicaciones activadas" : "Comunicaciones desactivadas"
+      )
+    } catch (error) {
+      toast.error("No se pudo cambiar la configuración", {
+        description: errorMessage(error, "Inténtalo de nuevo."),
+      })
     }
   }
 
@@ -72,6 +95,21 @@ function OrganizationSettingsPage() {
               onBlur={saveName}
               className="sm:max-w-sm"
             />
+          </div>
+        </SettingsSection>
+        <SettingsSection
+          title="Comunicaciones"
+          description="Mensajes de WhatsApp a los clientes: envíos, asistente y recordatorios de reservas. Después, cada club las activa en Comunicaciones → Ajustes."
+        >
+          <div className="flex items-center gap-3">
+            <Switch
+              id="organizationCommunications"
+              checked={communications.enabled}
+              onCheckedChange={(enabled) => void toggleCommunications(enabled)}
+            />
+            <Label htmlFor="organizationCommunications">
+              Usar comunicaciones por WhatsApp
+            </Label>
           </div>
         </SettingsSection>
       </SettingsSectionList>

@@ -16,6 +16,10 @@ The tables scoped to the organization instead of a club:
 | `product` | The catalog is shared by the organization's clubs; each club's price and stock are in `club_product`. |
 | `coach`, `coach_activity` | Shared by the organization's clubs: the same person teaches in several. A coach is unique per organization by phone digits (`phone_key`), and teaches templates (`padel`), not a club's activity rows. Their classes stay club-scoped. |
 | `customer`, `customer_activity_profile` | Shared by the organization's clubs: the same person plays or takes classes in several. A customer is unique per organization by phone digits plus normalized name (`phone_key`, `name_key`; a family can share a phone), and is in templates (`padel`), with one level per template. Their bookings and class sign-ups stay club-scoped. |
+| `organization_communications` | The organization's switch for WhatsApp communications and the FAQ its assistant uses in every club. Each club's own side is `club_communications`. |
+| `message_template` | WhatsApp templates are reviewed by Meta per business account, which the organization's clubs share. |
+| `customer_group`, `customer_group_member` | Groups of the organization's customers, who are shared by its clubs. |
+| `whatsapp_contact` | WhatsApp consent belongs to a phone (`phone_key`), which may be several customers' (a family) or nobody's yet, across every club. |
 
 `organization` itself is the only table with neither: the request's host picks it by slug, before anything is scoped.
 

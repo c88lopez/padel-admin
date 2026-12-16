@@ -13,6 +13,7 @@ import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PlayerRouteImport } from './routes/player'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
+import { Route as AuthenticatedCommunicationsRouteImport } from './routes/_authenticated/communications'
 import { Route as AuthenticatedCustomersRouteImport } from './routes/_authenticated/customers'
 import { Route as AuthenticatedReservationsRouteImport } from './routes/_authenticated/reservations'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
@@ -26,6 +27,10 @@ import { Route as PlayerIndexRouteImport } from './routes/player/index'
 import { Route as PlayerProfileRouteImport } from './routes/player/profile'
 import { Route as AuthenticatedCoachesIndexRouteImport } from './routes/_authenticated/coaches/index'
 import { Route as AuthenticatedCoachesClassesRouteImport } from './routes/_authenticated/coaches/classes'
+import { Route as AuthenticatedCommunicationsIndexRouteImport } from './routes/_authenticated/communications/index'
+import { Route as AuthenticatedCommunicationsGroupsRouteImport } from './routes/_authenticated/communications/groups'
+import { Route as AuthenticatedCommunicationsSettingsRouteImport } from './routes/_authenticated/communications/settings'
+import { Route as AuthenticatedCommunicationsTemplatesRouteImport } from './routes/_authenticated/communications/templates'
 import { Route as AuthenticatedInventoryIndexRouteImport } from './routes/_authenticated/inventory/index'
 import { Route as AuthenticatedInventoryDashboardRouteImport } from './routes/_authenticated/inventory/dashboard'
 import { Route as AuthenticatedInventorySalesLogRouteImport } from './routes/_authenticated/inventory/sales-log'
@@ -68,6 +73,12 @@ const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedCommunicationsRoute =
+  AuthenticatedCommunicationsRouteImport.update({
+    id: '/communications',
+    path: '/communications',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedCustomersRoute = AuthenticatedCustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
@@ -136,6 +147,30 @@ const AuthenticatedCoachesClassesRoute =
     id: '/coaches/classes',
     path: '/coaches/classes',
     getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedCommunicationsIndexRoute =
+  AuthenticatedCommunicationsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedCommunicationsRoute,
+  } as any)
+const AuthenticatedCommunicationsGroupsRoute =
+  AuthenticatedCommunicationsGroupsRouteImport.update({
+    id: '/groups',
+    path: '/groups',
+    getParentRoute: () => AuthenticatedCommunicationsRoute,
+  } as any)
+const AuthenticatedCommunicationsSettingsRoute =
+  AuthenticatedCommunicationsSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AuthenticatedCommunicationsRoute,
+  } as any)
+const AuthenticatedCommunicationsTemplatesRoute =
+  AuthenticatedCommunicationsTemplatesRouteImport.update({
+    id: '/templates',
+    path: '/templates',
+    getParentRoute: () => AuthenticatedCommunicationsRoute,
   } as any)
 const AuthenticatedInventoryIndexRoute =
   AuthenticatedInventoryIndexRouteImport.update({
@@ -274,6 +309,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
   '/login': typeof LoginRoute
   '/player': typeof PlayerRouteWithChildren
+  '/communications': typeof AuthenticatedCommunicationsRouteWithChildren
   '/customers': typeof AuthenticatedCustomersRoute
   '/reservations': typeof AuthenticatedReservationsRoute
   '/settings': typeof AuthenticatedSettingsRouteWithChildren
@@ -286,6 +322,9 @@ export interface FileRoutesByFullPath {
   '/player/profile': typeof PlayerProfileRoute
   '/player/': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
+  '/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
+  '/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
+  '/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
   '/inventory/dashboard': typeof AuthenticatedInventoryDashboardRoute
   '/inventory/sales-log': typeof AuthenticatedInventorySalesLogRoute
   '/settings/activities': typeof AuthenticatedSettingsActivitiesRoute
@@ -300,6 +339,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/users/$id': typeof ApiUsersIdRoute
   '/coaches/': typeof AuthenticatedCoachesIndexRoute
+  '/communications/': typeof AuthenticatedCommunicationsIndexRoute
   '/inventory/': typeof AuthenticatedInventoryIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/api/users/': typeof ApiUsersIndexRoute
@@ -324,6 +364,9 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/player': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
+  '/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
+  '/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
+  '/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
   '/inventory/dashboard': typeof AuthenticatedInventoryDashboardRoute
   '/inventory/sales-log': typeof AuthenticatedInventorySalesLogRoute
   '/settings/activities': typeof AuthenticatedSettingsActivitiesRoute
@@ -338,6 +381,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/users/$id': typeof ApiUsersIdRoute
   '/coaches': typeof AuthenticatedCoachesIndexRoute
+  '/communications': typeof AuthenticatedCommunicationsIndexRoute
   '/inventory': typeof AuthenticatedInventoryIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/api/users': typeof ApiUsersIndexRoute
@@ -353,6 +397,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteWithChildren
   '/login': typeof LoginRoute
   '/player': typeof PlayerRouteWithChildren
+  '/_authenticated/communications': typeof AuthenticatedCommunicationsRouteWithChildren
   '/_authenticated/customers': typeof AuthenticatedCustomersRoute
   '/_authenticated/reservations': typeof AuthenticatedReservationsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteWithChildren
@@ -366,6 +411,9 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/player/': typeof PlayerIndexRoute
   '/_authenticated/coaches/classes': typeof AuthenticatedCoachesClassesRoute
+  '/_authenticated/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
+  '/_authenticated/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
+  '/_authenticated/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
   '/_authenticated/inventory/dashboard': typeof AuthenticatedInventoryDashboardRoute
   '/_authenticated/inventory/sales-log': typeof AuthenticatedInventorySalesLogRoute
   '/_authenticated/settings/activities': typeof AuthenticatedSettingsActivitiesRoute
@@ -380,6 +428,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/users/$id': typeof ApiUsersIdRoute
   '/_authenticated/coaches/': typeof AuthenticatedCoachesIndexRoute
+  '/_authenticated/communications/': typeof AuthenticatedCommunicationsIndexRoute
   '/_authenticated/inventory/': typeof AuthenticatedInventoryIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/api/users/': typeof ApiUsersIndexRoute
@@ -396,6 +445,7 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/player'
+    | '/communications'
     | '/customers'
     | '/reservations'
     | '/settings'
@@ -408,6 +458,9 @@ export interface FileRouteTypes {
     | '/player/profile'
     | '/player/'
     | '/coaches/classes'
+    | '/communications/groups'
+    | '/communications/settings'
+    | '/communications/templates'
     | '/inventory/dashboard'
     | '/inventory/sales-log'
     | '/settings/activities'
@@ -422,6 +475,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/users/$id'
     | '/coaches/'
+    | '/communications/'
     | '/inventory/'
     | '/settings/'
     | '/api/users/'
@@ -446,6 +500,9 @@ export interface FileRouteTypes {
     | '/'
     | '/player'
     | '/coaches/classes'
+    | '/communications/groups'
+    | '/communications/settings'
+    | '/communications/templates'
     | '/inventory/dashboard'
     | '/inventory/sales-log'
     | '/settings/activities'
@@ -460,6 +517,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/users/$id'
     | '/coaches'
+    | '/communications'
     | '/inventory'
     | '/settings'
     | '/api/users'
@@ -474,6 +532,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/login'
     | '/player'
+    | '/_authenticated/communications'
     | '/_authenticated/customers'
     | '/_authenticated/reservations'
     | '/_authenticated/settings'
@@ -487,6 +546,9 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/player/'
     | '/_authenticated/coaches/classes'
+    | '/_authenticated/communications/groups'
+    | '/_authenticated/communications/settings'
+    | '/_authenticated/communications/templates'
     | '/_authenticated/inventory/dashboard'
     | '/_authenticated/inventory/sales-log'
     | '/_authenticated/settings/activities'
@@ -501,6 +563,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/users/$id'
     | '/_authenticated/coaches/'
+    | '/_authenticated/communications/'
     | '/_authenticated/inventory/'
     | '/_authenticated/settings/'
     | '/api/users/'
@@ -560,6 +623,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/communications': {
+      id: '/_authenticated/communications'
+      path: '/communications'
+      fullPath: '/communications'
+      preLoaderRoute: typeof AuthenticatedCommunicationsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/customers': {
@@ -652,6 +722,34 @@ declare module '@tanstack/react-router' {
       fullPath: '/coaches/classes'
       preLoaderRoute: typeof AuthenticatedCoachesClassesRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/communications/': {
+      id: '/_authenticated/communications/'
+      path: '/'
+      fullPath: '/communications/'
+      preLoaderRoute: typeof AuthenticatedCommunicationsIndexRouteImport
+      parentRoute: typeof AuthenticatedCommunicationsRoute
+    }
+    '/_authenticated/communications/groups': {
+      id: '/_authenticated/communications/groups'
+      path: '/groups'
+      fullPath: '/communications/groups'
+      preLoaderRoute: typeof AuthenticatedCommunicationsGroupsRouteImport
+      parentRoute: typeof AuthenticatedCommunicationsRoute
+    }
+    '/_authenticated/communications/settings': {
+      id: '/_authenticated/communications/settings'
+      path: '/settings'
+      fullPath: '/communications/settings'
+      preLoaderRoute: typeof AuthenticatedCommunicationsSettingsRouteImport
+      parentRoute: typeof AuthenticatedCommunicationsRoute
+    }
+    '/_authenticated/communications/templates': {
+      id: '/_authenticated/communications/templates'
+      path: '/templates'
+      fullPath: '/communications/templates'
+      preLoaderRoute: typeof AuthenticatedCommunicationsTemplatesRouteImport
+      parentRoute: typeof AuthenticatedCommunicationsRoute
     }
     '/_authenticated/inventory/': {
       id: '/_authenticated/inventory/'
@@ -810,6 +908,30 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AuthenticatedCommunicationsRouteChildren {
+  AuthenticatedCommunicationsGroupsRoute: typeof AuthenticatedCommunicationsGroupsRoute
+  AuthenticatedCommunicationsSettingsRoute: typeof AuthenticatedCommunicationsSettingsRoute
+  AuthenticatedCommunicationsTemplatesRoute: typeof AuthenticatedCommunicationsTemplatesRoute
+  AuthenticatedCommunicationsIndexRoute: typeof AuthenticatedCommunicationsIndexRoute
+}
+
+const AuthenticatedCommunicationsRouteChildren: AuthenticatedCommunicationsRouteChildren =
+  {
+    AuthenticatedCommunicationsGroupsRoute:
+      AuthenticatedCommunicationsGroupsRoute,
+    AuthenticatedCommunicationsSettingsRoute:
+      AuthenticatedCommunicationsSettingsRoute,
+    AuthenticatedCommunicationsTemplatesRoute:
+      AuthenticatedCommunicationsTemplatesRoute,
+    AuthenticatedCommunicationsIndexRoute:
+      AuthenticatedCommunicationsIndexRoute,
+  }
+
+const AuthenticatedCommunicationsRouteWithChildren =
+  AuthenticatedCommunicationsRoute._addFileChildren(
+    AuthenticatedCommunicationsRouteChildren,
+  )
+
 interface AuthenticatedSettingsRouteChildren {
   AuthenticatedSettingsActivitiesRoute: typeof AuthenticatedSettingsActivitiesRoute
   AuthenticatedSettingsCatalogRoute: typeof AuthenticatedSettingsCatalogRoute
@@ -845,6 +967,7 @@ const AuthenticatedSettingsRouteWithChildren =
   )
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedCommunicationsRoute: typeof AuthenticatedCommunicationsRouteWithChildren
   AuthenticatedCustomersRoute: typeof AuthenticatedCustomersRoute
   AuthenticatedReservationsRoute: typeof AuthenticatedReservationsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRouteWithChildren
@@ -858,6 +981,8 @@ interface AuthenticatedRouteChildren {
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedCommunicationsRoute:
+    AuthenticatedCommunicationsRouteWithChildren,
   AuthenticatedCustomersRoute: AuthenticatedCustomersRoute,
   AuthenticatedReservationsRoute: AuthenticatedReservationsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRouteWithChildren,

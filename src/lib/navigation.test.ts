@@ -10,7 +10,7 @@ import {
 } from "./navigation"
 import { BLOCK_KEYS } from "./activities/templates"
 import type { ActivitySummary, BlockKey } from "./activities/templates"
-import type { SidebarNavItem } from "./navigation"
+import type { NavAccess, SidebarNavItem } from "./navigation"
 
 const ALL_BLOCKS = new Set<BlockKey>(BLOCK_KEYS)
 const NO_BLOCKS = new Set<BlockKey>()
@@ -214,5 +214,53 @@ describe("activeSidebarItem", () => {
 
   it("returns undefined for pages outside the sidebar", () => {
     expect(activeSidebarItem(groups, "/profile", undefined)).toBeUndefined()
+  })
+
+  it("matches a section's sub-pages only for items that have them", () => {
+    const communications = {
+      to: "/communications",
+      icon,
+      label: "Comunicaciones",
+      matchNested: true,
+    }
+    const withSections = [...groups, { key: "more", items: [communications] }]
+    expect(
+      activeSidebarItem(withSections, "/communications/templates", undefined)
+    ).toBe(communications)
+    expect(
+      activeSidebarItem(withSections, "/inventory/other", undefined)
+    ).toBeUndefined()
+  })
+})
+
+describe("permission and module gating", () => {
+  const on: NavAccess = {
+    role: "Owner",
+    features: new Set(["communications"]),
+  }
+  const routes = (access?: NavAccess) =>
+    routesOf(sidebarItemsForGroup("general", NO_BLOCKS, access))
+
+  it("shows Comunicaciones to Owner and Admin when the module is on", () => {
+    expect(routes(on)).toContain("/communications")
+    expect(routes({ ...on, role: "Admin" })).toContain("/communications")
+    expect(commandItems(NO_BLOCKS, on).map((i) => i.to)).toContain(
+      "/communications"
+    )
+  })
+
+  it("hides it from other roles, with the module off, or without access", () => {
+    expect(routes({ ...on, role: "Manager" })).not.toContain("/communications")
+    expect(routes({ ...on, features: new Set() })).not.toContain(
+      "/communications"
+    )
+    expect(routes()).not.toContain("/communications")
+  })
+
+  it("passes access through to the sidebar groups", () => {
+    const general = sidebarGroups([], nameOf, on).find(
+      (g) => g.key === "general"
+    )
+    expect(general?.items.map((i) => i.to)).toEqual(["/", "/communications"])
   })
 })

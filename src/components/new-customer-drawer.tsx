@@ -43,6 +43,8 @@ import {
 } from "@/components/ui/select"
 import { levelsFor, NO_LEVELS } from "@/lib/activities/levels"
 import type { CustomerView } from "@/hooks/use-customer-view"
+import { CONSENT_LABELS, WHATSAPP_CONSENTS } from "@/lib/communications"
+import type { WhatsappConsent } from "@/lib/communications"
 
 function makeSchema(hasLevels: boolean) {
   return z.object({
@@ -59,6 +61,7 @@ function makeSchema(hasLevels: boolean) {
     category: hasLevels
       ? z.string().min(1, "La categoría es obligatoria")
       : z.string(),
+    whatsappConsent: z.enum(WHATSAPP_CONSENTS),
   })
 }
 
@@ -74,6 +77,7 @@ export interface CustomerData {
   birthDate?: Date
   gender: "Male" | "Female"
   category: string
+  whatsappConsent?: WhatsappConsent
 }
 
 interface Props {
@@ -85,12 +89,29 @@ interface Props {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onSaved?: () => void
+  // The organization uses WhatsApp communications: show the phone's consent.
+  showWhatsappConsent?: boolean
+}
+
+function toValues(customer?: CustomerData): FormInput {
+  return customer
+    ? { ...customer, whatsappConsent: customer.whatsappConsent ?? "unknown" }
+    : {
+        fullName: "",
+        email: "",
+        phone: "",
+        birthDate: undefined,
+        gender: undefined,
+        category: "",
+        whatsappConsent: "unknown",
+      }
 }
 
 export function NewCustomerDrawer({
   view,
   trigger,
   customer,
+  showWhatsappConsent = false,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSaved,
@@ -111,28 +132,12 @@ export function NewCustomerDrawer({
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
-    defaultValues: customer ?? {
-      fullName: "",
-      email: "",
-      phone: "",
-      birthDate: undefined,
-      gender: undefined,
-      category: "",
-    },
+    defaultValues: toValues(customer),
   })
 
   useEffect(() => {
     if (open) {
-      form.reset(
-        customer ?? {
-          fullName: "",
-          email: "",
-          phone: "",
-          birthDate: undefined,
-          gender: undefined,
-          category: "",
-        }
-      )
+      form.reset(toValues(customer))
       reset()
       setExistingId(null)
     }
@@ -157,6 +162,12 @@ export function NewCustomerDrawer({
       gender: values.gender as "Male" | "Female",
       category: hasLevels ? values.category : null,
       activityId: view.activity.id,
+      // Sent only when changed: saving it records who changed it and when.
+      whatsappConsent:
+        showWhatsappConsent &&
+        values.whatsappConsent !== (customer?.whatsappConsent ?? "unknown")
+          ? values.whatsappConsent
+          : undefined,
     }
     run({
       action: () =>
@@ -364,6 +375,37 @@ export function NewCustomerDrawer({
                         ))}
                       </SelectContent>
                     </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {showWhatsappConsent && (
+              <FormField
+                control={form.control}
+                name="whatsappConsent"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Promociones por WhatsApp</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {WHATSAPP_CONSENTS.map((consent) => (
+                          <SelectItem key={consent} value={consent}>
+                            {CONSENT_LABELS[consent]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-sm text-muted-foreground">
+                      Aplica a todos los clientes con este teléfono. Dado de
+                      baja tampoco recibe recordatorios.
+                    </p>
                     <FormMessage />
                   </FormItem>
                 )}

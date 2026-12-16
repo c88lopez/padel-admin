@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useMemo } from "react"
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
@@ -18,6 +18,7 @@ import { getAppSettings } from "@/lib/app-settings.functions"
 import { applyUiSettings } from "@/lib/ui-settings"
 import { useUiSettings } from "@/hooks/use-ui-settings"
 import { hasStaffAccess } from "@/lib/permissions"
+import { navAccess } from "@/lib/navigation"
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async () => {
@@ -39,6 +40,10 @@ export const Route = createFileRoute("/_authenticated")({
 function AuthenticatedLayout() {
   const { user } = Route.useRouteContext()
   const { products, clubContext } = Route.useLoaderData()
+  const access = useMemo(
+    () => navAccess(user.role, clubContext.communicationsEnabled),
+    [user.role, clubContext.communicationsEnabled]
+  )
 
   // The server renders the saved UI before first paint (see __root.tsx); this
   // keeps <html> in step on client-side changes: a club switch or a new
@@ -52,12 +57,15 @@ function AuthenticatedLayout() {
     <TooltipProvider>
       <AssistantProvider>
         <SidebarProvider>
-          <AppSidebar clubContext={clubContext} user={user} />
+          <AppSidebar clubContext={clubContext} user={user} access={access} />
           <main className="flex h-svh min-w-0 flex-1 flex-col overflow-hidden">
             <header className="z-10 flex h-12 shrink-0 items-center gap-3 border-b bg-background px-4">
               <SidebarTrigger />
               <Separator orientation="vertical" />
-              <CommandPalette activities={clubContext.activities} />
+              <CommandPalette
+                activities={clubContext.activities}
+                access={access}
+              />
               <div className="ml-auto flex items-center gap-3">
                 <AssistantTrigger />
                 <NotificationsDrawer products={products} />

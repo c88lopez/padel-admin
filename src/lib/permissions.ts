@@ -23,6 +23,10 @@ export const PERMISSIONS = [
   // Only the user's own coach record, without the activities it teaches.
   "ownCoach:manage",
   "tournaments:manage",
+  // WhatsApp communications: templates, groups, broadcasts and their settings.
+  "communications:manage",
+  // Reading a customer's communication log.
+  "communications:view",
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]
@@ -43,6 +47,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "coaches:manage",
     "classes:manage",
     "tournaments:manage",
+    "communications:view",
   ],
   Coach: ["ownClasses:manage", "ownCoach:manage"],
   "Front Desk": ["customers:manage", "reservations:manage", "inventory:manage"],

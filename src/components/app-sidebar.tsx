@@ -20,7 +20,7 @@ import type { ClubContext } from "@/lib/clubs.functions"
 import { clubAvatarStyle, initialsFromName } from "@/lib/club-avatar"
 import { activeSidebarItem, sidebarGroups } from "@/lib/navigation"
 import { activityDisplayName } from "@/lib/activities/templates"
-import type { SidebarNavItem } from "@/lib/navigation"
+import type { NavAccess, SidebarNavItem } from "@/lib/navigation"
 import { errorMessage } from "@/lib/errors"
 import { ClubSwitchOverlay } from "@/components/club-switch-overlay"
 
@@ -184,14 +184,22 @@ export type SidebarUser = {
 export function AppSidebar({
   clubContext,
   user,
+  access,
 }: {
   clubContext: ClubContext
   user: SidebarUser
+  // Which permission- and module-gated entries to show.
+  access: NavAccess
 }) {
   const router = useRouter()
   const groups = useMemo(
-    () => sidebarGroups(clubContext.activities, (a) => activityDisplayName(a)),
-    [clubContext.activities]
+    () =>
+      sidebarGroups(
+        clubContext.activities,
+        (a) => activityDisplayName(a),
+        access
+      ),
+    [clubContext.activities, access]
   )
   const pathname = useLocation({ select: (l) => l.pathname })
   const activity = useSearch({

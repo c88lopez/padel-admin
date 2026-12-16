@@ -1,7 +1,12 @@
 import { and, asc, count, eq, ne, sql } from "drizzle-orm"
 import { db } from "@/db"
 import type { Tx } from "@/db"
-import { customerActivityProfile, customer, user } from "@/db/schema"
+import {
+  customerActivityProfile,
+  customer,
+  user,
+  whatsappContact,
+} from "@/db/schema"
 import type { Customer } from "@/db/schema"
 import {
   defaultCustomerActivity,
@@ -13,6 +18,7 @@ import { AppError } from "@/lib/errors"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { hasPhoneDigits, nameKey, phoneKey } from "@/lib/person-keys"
 import type { Gender } from "@/lib/customers"
+import type { WhatsappConsent } from "@/lib/communications"
 
 // Data access for the organization's customers (no auth). Customers are shared
 // by the organization's clubs; their bookings and class sign-ups stay
@@ -42,9 +48,12 @@ export type CustomerRecord = Omit<Customer, "phoneKey" | "nameKey"> & {
   category: string | null
 }
 
-// A listed customer, and whether they have a Player login (user.customer_id),
-// so pickers can tell them apart.
-export type CustomerListRecord = CustomerRecord & { hasAccount: boolean }
+// A listed customer, whether they have a Player login (user.customer_id), so
+// pickers can tell them apart, and their phone's WhatsApp consent.
+export type CustomerListRecord = CustomerRecord & {
+  hasAccount: boolean
+  whatsappConsent: WhatsappConsent
+}
 
 const IDENTITY_UNIQUE = "customer_organization_id_phone_key_name_key_unique"
 
@@ -239,16 +248,29 @@ export async function listCustomerRecords(
     row: customerColumns,
     level: customerActivityProfile.level,
     accountId: user.id,
+    consent: whatsappContact.consent,
   }
   const toRecord = ({
     row,
     level,
     accountId,
+    consent,
   }: {
     row: Omit<CustomerRecord, "category">
     level: string | null
     accountId: string | null
-  }) => ({ ...row, category: level, hasAccount: accountId !== null })
+    consent: WhatsappConsent | null
+  }) => ({
+    ...row,
+    category: level,
+    hasAccount: accountId !== null,
+    whatsappConsent: consent ?? "unknown",
+  })
+  // Consent belongs to the phone, shared by everyone with its digits.
+  const consentOn = and(
+    eq(whatsappContact.organizationId, customer.organizationId),
+    eq(whatsappContact.phoneKey, customer.phoneKey)
+  )
   if (templateKey) {
     const rows = await db
       .select(columns)
@@ -261,6 +283,7 @@ export async function listCustomerRecords(
         )
       )
       .leftJoin(user, eq(user.customerId, customer.id))
+      .leftJoin(whatsappContact, consentOn)
       .where(eq(customer.organizationId, organizationId))
       .orderBy(asc(customer.fullName))
     return rows.map(toRecord)
@@ -277,6 +300,7 @@ export async function listCustomerRecords(
       )
     )
     .leftJoin(user, eq(user.customerId, customer.id))
+    .leftJoin(whatsappContact, consentOn)
     .where(eq(customer.organizationId, organizationId))
     .orderBy(asc(customer.fullName))
   return rows.map(toRecord)

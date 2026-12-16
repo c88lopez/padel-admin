@@ -29,6 +29,7 @@ import { RowActions } from "@/components/row-actions"
 import { deleteCustomer, listCustomers } from "@/lib/customers.functions"
 import { getCustomerStats } from "@/lib/stats.functions"
 import { useCan } from "@/hooks/use-permissions"
+import { useCommunicationsEnabled } from "@/hooks/use-communications"
 import type { CustomerListRecord } from "@/lib/customers.functions"
 import { listActivities } from "@/lib/activities.functions"
 import { allLevels, levelRank, NO_LEVELS } from "@/lib/activities/levels"
@@ -98,6 +99,7 @@ function CustomerActions({
   const router = useRouter()
   const canManage = useCan("customers:manage")
   const canManageUsers = useCan("users:manage")
+  const communicationsEnabled = useCommunicationsEnabled()
   const [editOpen, setEditOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
 
@@ -130,6 +132,7 @@ function CustomerActions({
             : undefined,
           category: customer.category ?? "",
         }}
+        showWhatsappConsent={communicationsEnabled}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={() => router.invalidate()}
@@ -249,6 +252,7 @@ function CustomersPage() {
   const router = useRouter()
   const canManage = useCan("customers:manage")
   const { activity, customers, stats } = Route.useLoaderData()
+  const communicationsEnabled = useCommunicationsEnabled()
   const view = useCustomerView(activity)
   const { levelScale } = view
   const hasLevels = levelScale !== NO_LEVELS
@@ -279,6 +283,7 @@ function CustomersPage() {
           canManage && (
             <NewCustomerDrawer
               view={view}
+              showWhatsappConsent={communicationsEnabled}
               onSaved={() => router.invalidate()}
               trigger={
                 <Button size="sm">
