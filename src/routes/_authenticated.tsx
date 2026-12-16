@@ -58,7 +58,7 @@ function AuthenticatedLayout() {
       <AssistantProvider>
         <SidebarProvider>
           <AppSidebar clubContext={clubContext} user={user} access={access} />
-          <main className="flex h-svh min-w-0 flex-1 flex-col overflow-hidden">
+          <main className="app-canvas flex h-svh min-w-0 flex-1 flex-col overflow-hidden">
             <header className="z-10 flex h-12 shrink-0 items-center gap-3 border-b bg-background px-4">
               <SidebarTrigger />
               <Separator orientation="vertical" />

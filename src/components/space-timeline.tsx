@@ -146,11 +146,14 @@ export function SpaceTimeline({
         </div>
       </div>
 
-      <div ref={scrollRef} className="overflow-x-auto rounded-md border">
+      <div
+        ref={scrollRef}
+        className="overflow-x-auto rounded-md border bg-card shadow-sm"
+      >
         <div style={{ width: innerWidth }}>
           {/* Hour header */}
           <div className="flex border-b">
-            <div className="sticky left-0 z-30 flex w-16 shrink-0 items-center border-r bg-background px-3 text-xs font-bold">
+            <div className="sticky left-0 z-30 flex w-16 shrink-0 items-center border-r bg-card px-3 text-xs font-bold">
               {spaceNoun(spaces)}
             </div>
             <div className="relative h-8 flex-1 overflow-visible">
@@ -178,7 +181,7 @@ export function SpaceTimeline({
                 )}
               >
                 {/* Label */}
-                <div className="sticky left-0 z-30 flex w-16 shrink-0 items-center border-r bg-background px-3 text-xs font-bold text-muted-foreground">
+                <div className="sticky left-0 z-30 flex w-16 shrink-0 items-center border-r bg-card px-3 text-xs font-bold text-muted-foreground">
                   {spaceShortName(space)}
                 </div>
 
