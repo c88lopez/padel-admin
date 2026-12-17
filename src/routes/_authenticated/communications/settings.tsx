@@ -5,6 +5,7 @@ import {
   SettingsSection,
   SettingsSectionList,
 } from "@/components/settings-section"
+import { CostEstimate } from "@/components/cost-estimate"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -82,7 +83,7 @@ function clamp(text: string, { min, max }: { min: number; max: number }) {
 
 function CommunicationsSettingsPage() {
   const router = useRouter()
-  const { organization, club, senders } = Route.useLoaderData()
+  const { organization, club, senders, reminderCost } = Route.useLoaderData()
   const sender = resolveSender(club.senderMode, senders)
   const [clubFaq, setClubFaq] = useSavedText(club.faq)
   const [orgFaq, setOrgFaq] = useSavedText(organization.faq)
@@ -294,6 +295,18 @@ function CommunicationsSettingsPage() {
                 className="sm:max-w-32"
               />
             </div>
+            <CostEstimate
+              label="Costo mensual estimado de Meta"
+              estimate={reminderCost}
+              note={[
+                `Calculado con las reservas de los últimos ${reminderCost.days} días.`,
+                reminderCost.withoutReminder > 0 &&
+                  `${reminderCost.withoutReminder} no tendrían recordatorio: sin cliente, sin teléfono válido o dado de baja.`,
+                "Si el cliente escribió en las 24 horas previas, el recordatorio es gratis.",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            />
           </div>
         </SettingsSection>
       </SettingsSectionList>

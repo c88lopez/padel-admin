@@ -254,6 +254,10 @@ test("a club sends a broadcast", async ({ page, request }) => {
   await drawer.getByRole("button", { name: "Revisar" }).click()
   const summary = drawer.getByRole("region", { name: "Resumen del envío" })
   await expect(summary).toContainText("a 1 persona")
+  // One utility message to an Argentine number: US$ 0,026.
+  await expect(summary).toContainText(
+    "Costo estimado de Meta: US$ 0,03 (1 mensaje)"
+  )
   await expect(summary).toContainText(
     `Hola Carlos López, hoy cerramos temprano (${run}).`
   )

@@ -4891,5 +4891,59 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
       })
     })
+    describe("reminder cost estimate", () => {
+      it("prices one reminder per booking of the last 30 days that would get one", async () => {
+        const { estimateReminderCost } =
+          await import("@/lib/reminder-cost.server")
+        const { todayInZone } = await import("@/lib/tz")
+        const { addDays } = await import("@/lib/recurrence")
+        const today = todayInZone(DEFAULT_RESERVATION_SETTINGS.timezone)
+        const ana = await insertCustomer("Ana", "11 2222-3333")
+        const out = await insertCustomer("Beto", "11 4444-5555")
+        const noPhone = await insertCustomer("Caro", "123")
+        await m.contacts.setWhatsappConsent(
+          "11 4444-5555",
+          "opted_out",
+          "customer",
+          null
+        )
+        const booking = {
+          customerName: "x",
+          bookedBy: "Front Desk",
+          startTime: "18:00",
+          durationMinutes: 60,
+          paymentStatus: "unpaid" as const,
+          spaceId: COURT1_ID,
+          clubId: CLUB_ID,
+        }
+        await db.insert(reservation).values([
+          { ...booking, customerId: ana, date: addDays(today, -1) },
+          { ...booking, customerId: ana, date: addDays(today, -5) },
+          { ...booking, customerId: out, date: addDays(today, -2) },
+          { ...booking, customerId: noPhone, date: addDays(today, -3) },
+          { ...booking, customerId: null, date: addDays(today, -4) },
+          // Outside the period, and another club's: not counted.
+          { ...booking, customerId: ana, date: addDays(today, -40) },
+          { ...booking, customerId: ana, date: addDays(today, 2) },
+          {
+            ...booking,
+            spaceId: COURT_B_ID,
+            clubId: CLUB_B_ID,
+            customerId: ana,
+            date: addDays(today, -1),
+          },
+        ])
+
+        const estimate = await estimateReminderCost(CLUB_ID)
+        expect(estimate).toMatchObject({
+          days: 30,
+          priced: 2,
+          unpriced: 0,
+          undeliverable: 0,
+          withoutReminder: 3,
+        })
+        expect(estimate.total).toBeCloseTo(2 * 0.026)
+      })
+    })
   })
 })

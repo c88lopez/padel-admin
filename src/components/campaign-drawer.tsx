@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
+import { CostEstimate } from "@/components/cost-estimate"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -278,6 +279,11 @@ function PreviewSummary({ preview }: { preview: CampaignPreview }) {
       <p className="rounded-xl bg-muted p-3 whitespace-pre-wrap">
         {preview.preview}
       </p>
+      <CostEstimate
+        label="Costo estimado de Meta"
+        estimate={preview.cost}
+        note={`Cada mensaje de ${CATEGORY_LABELS[preview.category].toLowerCase()} entregado se cobra.`}
+      />
       {preview.skipped.length > 0 && (
         <div>
           <p className="font-medium">No lo reciben {preview.skipped.length}:</p>
