@@ -3,8 +3,14 @@ import { parseAppBaseUrl } from "@/lib/app-url"
 import { organizationSlugFromHost } from "@/lib/organizations"
 
 // Paths that answer without an organization: the probes, the local metrics
-// route and the platform API (which names its organization in the path).
-const ORGANIZATION_FREE = ["/api/healthz", "/api/readyz", "/api/metrics"]
+// route, the communications service's events (which name theirs in the body)
+// and the platform API (which names its organization in the path).
+const ORGANIZATION_FREE = [
+  "/api/healthz",
+  "/api/readyz",
+  "/api/metrics",
+  "/api/communications/events",
+]
 const ORGANIZATION_FREE_PREFIX = "/api/platform/"
 
 export function needsOrganization(pathname: string): boolean {

@@ -10,6 +10,8 @@ import {
   createMessageTemplateRecord,
   deleteMessageTemplateRecord,
   listMessageTemplateRecords,
+  refreshMessageTemplateStatus,
+  submitMessageTemplateRecord,
   updateMessageTemplateRecord,
 } from "@/lib/message-templates.server"
 
@@ -51,4 +53,23 @@ export const deleteMessageTemplate = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireCommunications()
     return deleteMessageTemplateRecord(data.id)
+  })
+
+const byId = (data: unknown) => z.object({ id: z.string().min(1) }).parse(data)
+
+// Enviar a revisión: hands a draft to Meta's review, through the service.
+export const submitMessageTemplate = createServerFn({ method: "POST" })
+  .validator(byId)
+  .handler(async ({ data }) => {
+    await requireCommunications()
+    return submitMessageTemplateRecord(data.id)
+  })
+
+// Actualizar estado: asks the service for Meta's verdict now, instead of
+// waiting for its event.
+export const refreshMessageTemplate = createServerFn({ method: "POST" })
+  .validator(byId)
+  .handler(async ({ data }) => {
+    await requireCommunications()
+    return refreshMessageTemplateStatus(data.id)
   })

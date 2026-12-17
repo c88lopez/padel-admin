@@ -10,10 +10,16 @@ import { RowActions } from "@/components/row-actions"
 import { MessageTemplateDrawer } from "@/components/message-template-drawer"
 import { TemplateStatusBadge } from "@/components/template-status-badge"
 import { errorMessage } from "@/lib/errors"
-import { CATEGORY_LABELS, PURPOSE_LABELS } from "@/lib/message-templates"
+import {
+  CATEGORY_LABELS,
+  PURPOSE_LABELS,
+  STATUS_LABELS,
+} from "@/lib/message-templates"
 import {
   deleteMessageTemplate,
   listMessageTemplates,
+  refreshMessageTemplate,
+  submitMessageTemplate,
 } from "@/lib/message-templates.functions"
 import type { MessageTemplateRecord } from "@/lib/message-templates.functions"
 
@@ -29,6 +35,39 @@ export const Route = createFileRoute(
 function TemplateActions({ template }: { template: MessageTemplateRecord }) {
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
+
+  async function handleSubmit() {
+    try {
+      await submitMessageTemplate({ data: { id: template.id } })
+      toast.success("Plantilla enviada a revisión", {
+        description: "WhatsApp suele responder en minutos, a veces en un día.",
+      })
+      router.invalidate()
+    } catch (error) {
+      toast.error("No se pudo enviar a revisión", {
+        description: errorMessage(error, "Inténtalo de nuevo."),
+      })
+    }
+  }
+
+  async function handleRefresh() {
+    try {
+      const fresh = await refreshMessageTemplate({ data: { id: template.id } })
+      toast.success("Estado actualizado", {
+        description: STATUS_LABELS[fresh.status],
+      })
+      router.invalidate()
+    } catch (error) {
+      toast.error("No se pudo actualizar el estado", {
+        description: errorMessage(error, "Inténtalo de nuevo."),
+      })
+    }
+  }
+
+  const extraItems =
+    template.status === "draft"
+      ? [{ label: "Enviar a revisión", onClick: handleSubmit }]
+      : [{ label: "Actualizar estado", onClick: handleRefresh }]
 
   async function handleDelete() {
     try {
@@ -51,6 +90,7 @@ function TemplateActions({ template }: { template: MessageTemplateRecord }) {
         onSaved={() => router.invalidate()}
       />
       <RowActions
+        extraItems={extraItems}
         onEdit={() => setEditOpen(true)}
         onDelete={template.system ? undefined : handleDelete}
       />
@@ -104,7 +144,8 @@ function TemplatesPage() {
       <div className="flex items-start justify-between gap-4">
         <p className="text-sm text-muted-foreground">
           Los mensajes que se envían a tus clientes. Las comparten todos los
-          clubes, y WhatsApp revisa cada una antes de poder usarla.
+          clubes, y WhatsApp revisa cada una antes de poder usarla: creala o
+          editala, y después Enviar a revisión desde su menú.
         </p>
         <div className="shrink-0">
           <Button size="sm" onClick={() => setCreateOpen(true)}>

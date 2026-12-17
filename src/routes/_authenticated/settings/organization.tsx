@@ -111,6 +111,11 @@ function OrganizationSettingsPage() {
               Usar comunicaciones por WhatsApp
             </Label>
           </div>
+          <p className="mt-3 text-sm text-muted-foreground">
+            {communications.sharedSender
+              ? `Número compartido por los clubes: ${communications.sharedSender.displayPhone}.`
+              : "La organización todavía no tiene un número compartido. Los números los configura el equipo de la plataforma."}
+          </p>
         </SettingsSection>
       </SettingsSectionList>
     </div>

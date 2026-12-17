@@ -67,6 +67,7 @@ export async function getClubCommunicationsRecord(
   const rows = await db
     .select({
       enabled: clubCommunications.enabled,
+      senderMode: clubCommunications.senderMode,
       botEnabled: clubCommunications.botEnabled,
       faq: clubCommunications.faq,
       remindersEnabled: clubCommunications.remindersEnabled,

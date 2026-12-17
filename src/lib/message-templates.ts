@@ -242,3 +242,29 @@ export function toMetaBody(body: string): {
 export function variableToken(name: TemplateVariable): string {
   return `{${name}}`
 }
+
+/**
+ * The name Meta knows a template by: lowercase letters, digits and "_",
+ * unique in the business account. The app's name, simplified, plus part of
+ * the template's id, so renaming or two similar names never collide.
+ */
+export function metaTemplateName(name: string, id: string): string {
+  const slug = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40)
+    .replace(/_+$/, "")
+  const suffix = id
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase()
+    .slice(0, 8)
+  return `${slug || "plantilla"}_${suffix}`
+}
+
+/** Only approved templates can be sent. */
+export function isSendable(status: TemplateStatus): boolean {
+  return status === "approved"
+}

@@ -71,6 +71,8 @@ Organizations and their clubs are created, renamed and deleted only by the app's
 - `GET/POST /api/platform/organizations`, `GET/PATCH /api/platform/organizations/:organizationId`: creating an organization also creates its first Owner (`{ slug, name, owner: { name, email, password } }`). It's then used at `http://<slug>.<host>`.
 - `GET/POST /api/platform/organizations/:organizationId/clubs`, `GET/PATCH/DELETE …/clubs/:clubId`: creating a club also gives it its default activity, spaces and reservation settings. Deleting one removes all of its data, and answers 409 while a member belongs to no other club.
 
+- `GET /api/platform/organizations/:organizationId/whatsapp-senders`, `PUT/DELETE …/whatsapp-senders/:phoneNumberId`: the organization's WhatsApp numbers (`{ wabaId, displayPhone, label?, clubId }`, `clubId: null` for the number its clubs share), registered in the communications service. All of an organization's numbers share one WhatsApp Business Account. A number that has sent or received messages can't be deleted (409).
+
 Requests are in `httpRequests/platform/organizations.http` and `httpRequests/api/clubs.http`.
 
 Core tables include:
@@ -107,6 +109,7 @@ All app routes live under the `_authenticated` layout (redirects to `/login` whe
 | `/`                       | Dashboard — court occupancy, weekly reservations, today's bookings |
 | `/reservations`           | Court reservations                                                 |
 | `/customers`              | Customers (one list per activity: padel players, pilates students) |
+| `/communications`         | WhatsApp: broadcasts, templates, groups and settings               |
 | `/coaches`                | Coaches                                                            |
 | `/coaches/classes`        | Classes                                                            |
 | `/tournaments`            | Tournaments                                                        |

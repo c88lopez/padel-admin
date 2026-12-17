@@ -37,4 +37,10 @@ describe("needsCsrfCheck", () => {
       false
     )
   })
+
+  it("skips the communications service's signed events", () => {
+    expect(
+      needsCsrfCheck({ ...base, pathname: "/api/communications/events" })
+    ).toBe(false)
+  })
 })

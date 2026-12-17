@@ -1,5 +1,10 @@
 import { defineConfig, devices } from "@playwright/test"
-import { PLATFORM_API_KEY } from "./e2e/helpers"
+import {
+  COMMUNICATIONS_API_KEY,
+  COMMUNICATIONS_EVENTS_SECRET,
+  FAKE_COMMUNICATIONS_URL,
+  PLATFORM_API_KEY,
+} from "./e2e/helpers"
 
 // E2E runs on its own port + database so it never touches your dev server (3003)
 // or dev DB. The app reads `DATABASE_URL` from the environment (injected below),
@@ -66,20 +71,36 @@ export default defineConfig({
       dependencies: ["setup"],
     },
   ],
-  webServer: {
-    command: "bun run build && node .output/server/index.mjs",
-    // The probes answer on any host.
-    url: `${APP_BASE_URL}/api/healthz`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      PORT: String(PORT),
-      DATABASE_URL,
-      APP_BASE_URL,
-      BETTER_AUTH_SECRET,
-      PLATFORM_API_KEY,
+  webServer: [
+    // A stand-in for the communications service (WhatsApp), which the app
+    // calls; specs read what it got and play Meta's part through it.
+    {
+      command: "bun e2e/fake-communications.ts",
+      url: `${FAKE_COMMUNICATIONS_URL}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        PORT: new URL(FAKE_COMMUNICATIONS_URL).port,
+        API_KEY: COMMUNICATIONS_API_KEY,
+      },
     },
-  },
+    {
+      command: "bun run build && node .output/server/index.mjs",
+      // The probes answer on any host.
+      url: `${APP_BASE_URL}/api/healthz`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        PORT: String(PORT),
+        DATABASE_URL,
+        APP_BASE_URL,
+        BETTER_AUTH_SECRET,
+        PLATFORM_API_KEY,
+        COMMUNICATIONS_URL: FAKE_COMMUNICATIONS_URL,
+        COMMUNICATIONS_API_KEY,
+        COMMUNICATIONS_EVENTS_SECRET,
+      },
+    },
+  ],
 })

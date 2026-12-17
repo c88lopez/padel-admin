@@ -15,11 +15,12 @@ describe("needsOrganization", () => {
     }
   })
 
-  it("isn't needed by the probes, metrics and the platform API", () => {
+  it("isn't needed by the probes, metrics, events and the platform API", () => {
     for (const path of [
       "/api/healthz",
       "/api/readyz",
       "/api/metrics",
+      "/api/communications/events",
       "/api/platform/clubs",
     ]) {
       expect(needsOrganization(path)).toBe(false)

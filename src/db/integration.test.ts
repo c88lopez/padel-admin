@@ -954,6 +954,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "user",
       "verification",
       "whatsapp_contact",
+      "whatsapp_sender",
     ]
     // The tenant root, read by slug before a request has a scope.
     const UNSCOPED = ["organization"]

@@ -16,8 +16,14 @@ export interface OrganizationCommunications {
   faq: string
 }
 
+// Which WhatsApp number a club sends from: the organization's shared one, or
+// its own.
+export const SENDER_MODES = ["organization", "club"] as const
+export type SenderMode = (typeof SENDER_MODES)[number]
+
 export interface ClubCommunications {
   enabled: boolean
+  senderMode: SenderMode
   botEnabled: boolean
   // The club's own answers: prices, schedules, how to get there.
   faq: string
@@ -33,6 +39,7 @@ export const DEFAULT_ORGANIZATION_COMMUNICATIONS: OrganizationCommunications = {
 
 export const DEFAULT_CLUB_COMMUNICATIONS: ClubCommunications = {
   enabled: false,
+  senderMode: "organization",
   botEnabled: true,
   faq: "",
   remindersEnabled: true,
@@ -46,6 +53,35 @@ export function communicationsActive(
   club: Pick<ClubCommunications, "enabled">
 ): boolean {
   return organization.enabled && club.enabled
+}
+
+/** A WhatsApp number as the app shows it and sends from it. */
+export interface SenderSummary {
+  id: string
+  displayPhone: string
+  label: string
+}
+
+/**
+ * The number a club sends from: its own in "club" mode, the organization's
+ * shared one otherwise. Null when the chosen one isn't provisioned, so
+ * nothing can be sent.
+ */
+export function resolveSender<T>(
+  mode: SenderMode,
+  senders: { organization: T | null; club: T | null }
+): T | null {
+  return mode === "club" ? senders.club : senders.organization
+}
+
+// What the service accepts as a WhatsApp number: an international number's
+// digits (E.164: up to 15), country code first.
+const WHATSAPP_DIGITS = /^\d{8,15}$/
+
+/** The digits to send to, or null when the phone can't be a WhatsApp number. */
+export function whatsappNumber(phone: string): string | null {
+  const digits = phone.replace(/\D/g, "")
+  return WHATSAPP_DIGITS.test(digits) ? digits : null
 }
 
 // Consent belongs to a phone, not a customer: a family can share one, and a

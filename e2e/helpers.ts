@@ -8,6 +8,13 @@ export const SIGNED_OUT_STATE = { cookies: [], origins: [] }
 export const PLATFORM_API_KEY =
   process.env.PLATFORM_API_KEY ?? "e2e-platform-key-not-for-production"
 
+// The fake communications service the E2E server calls
+// (e2e/fake-communications.ts), its key, and the secret the specs sign the
+// app's events with.
+export const FAKE_COMMUNICATIONS_URL = "http://localhost:3105"
+export const COMMUNICATIONS_API_KEY = "e2e-communications-key"
+export const COMMUNICATIONS_EVENTS_SECRET = "e2e-events-secret"
+
 // The organization migration 0026 creates; the suite runs on its host.
 export const DEFAULT_ORGANIZATION_ID = "00000000-0000-0000-0000-00000000a001"
 

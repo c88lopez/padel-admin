@@ -28,6 +28,7 @@ import { Route as PlayerProfileRouteImport } from './routes/player/profile'
 import { Route as AuthenticatedCoachesIndexRouteImport } from './routes/_authenticated/coaches/index'
 import { Route as AuthenticatedCoachesClassesRouteImport } from './routes/_authenticated/coaches/classes'
 import { Route as AuthenticatedCommunicationsIndexRouteImport } from './routes/_authenticated/communications/index'
+import { Route as AuthenticatedCommunicationsCampaignsRouteImport } from './routes/_authenticated/communications/campaigns'
 import { Route as AuthenticatedCommunicationsGroupsRouteImport } from './routes/_authenticated/communications/groups'
 import { Route as AuthenticatedCommunicationsSettingsRouteImport } from './routes/_authenticated/communications/settings'
 import { Route as AuthenticatedCommunicationsTemplatesRouteImport } from './routes/_authenticated/communications/templates'
@@ -45,11 +46,14 @@ import { Route as AuthenticatedSettingsSpacesRouteImport } from './routes/_authe
 import { Route as AuthenticatedSettingsUiRouteImport } from './routes/_authenticated/settings/ui'
 import { Route as AuthenticatedSettingsUsersRouteImport } from './routes/_authenticated/settings/users'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiCommunicationsEventsRouteImport } from './routes/api/communications/events'
 import { Route as ApiUsersIndexRouteImport } from './routes/api/users/index'
 import { Route as ApiUsersIdRouteImport } from './routes/api/users/$id'
 import { Route as ApiPlatformOrganizationsIndexRouteImport } from './routes/api/platform/organizations/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdIndexRouteImport } from './routes/api/platform/organizations/$organizationId/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRouteImport } from './routes/api/platform/organizations/$organizationId/whatsapp-senders/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRouteImport } from './routes/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
 import { Route as ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/$clubId/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/$clubId/activities/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
@@ -154,6 +158,12 @@ const AuthenticatedCommunicationsIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedCommunicationsRoute,
   } as any)
+const AuthenticatedCommunicationsCampaignsRoute =
+  AuthenticatedCommunicationsCampaignsRouteImport.update({
+    id: '/campaigns',
+    path: '/campaigns',
+    getParentRoute: () => AuthenticatedCommunicationsRoute,
+  } as any)
 const AuthenticatedCommunicationsGroupsRoute =
   AuthenticatedCommunicationsGroupsRouteImport.update({
     id: '/groups',
@@ -254,6 +264,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCommunicationsEventsRoute = ApiCommunicationsEventsRouteImport.update({
+  id: '/api/communications/events',
+  path: '/api/communications/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiUsersIndexRoute = ApiUsersIndexRouteImport.update({
   id: '/api/users/',
   path: '/api/users/',
@@ -282,6 +297,20 @@ const ApiPlatformOrganizationsOrganizationIdClubsIndexRoute =
     path: '/api/platform/organizations/$organizationId/clubs/',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute =
+  ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRouteImport.update({
+    id: '/api/platform/organizations/$organizationId/whatsapp-senders/',
+    path: '/api/platform/organizations/$organizationId/whatsapp-senders/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute =
+  ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRouteImport.update(
+    {
+      id: '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId',
+      path: '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId',
+      getParentRoute: () => rootRouteImport,
+    } as any,
+  )
 const ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute =
   ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRouteImport.update({
     id: '/api/platform/organizations/$organizationId/clubs/$clubId/',
@@ -322,6 +351,7 @@ export interface FileRoutesByFullPath {
   '/player/profile': typeof PlayerProfileRoute
   '/player/': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
+  '/communications/campaigns': typeof AuthenticatedCommunicationsCampaignsRoute
   '/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
   '/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
   '/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
@@ -337,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/settings/ui': typeof AuthenticatedSettingsUiRoute
   '/settings/users': typeof AuthenticatedSettingsUsersRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/communications/events': typeof ApiCommunicationsEventsRoute
   '/api/users/$id': typeof ApiUsersIdRoute
   '/coaches/': typeof AuthenticatedCoachesIndexRoute
   '/communications/': typeof AuthenticatedCommunicationsIndexRoute
@@ -345,7 +376,9 @@ export interface FileRoutesByFullPath {
   '/api/users/': typeof ApiUsersIndexRoute
   '/api/platform/organizations/': typeof ApiPlatformOrganizationsIndexRoute
   '/api/platform/organizations/$organizationId/': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   '/api/platform/organizations/$organizationId/clubs/': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  '/api/platform/organizations/$organizationId/whatsapp-senders/': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/activities/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
@@ -364,6 +397,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
   '/player': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
+  '/communications/campaigns': typeof AuthenticatedCommunicationsCampaignsRoute
   '/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
   '/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
   '/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
@@ -379,6 +413,7 @@ export interface FileRoutesByTo {
   '/settings/ui': typeof AuthenticatedSettingsUiRoute
   '/settings/users': typeof AuthenticatedSettingsUsersRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/communications/events': typeof ApiCommunicationsEventsRoute
   '/api/users/$id': typeof ApiUsersIdRoute
   '/coaches': typeof AuthenticatedCoachesIndexRoute
   '/communications': typeof AuthenticatedCommunicationsIndexRoute
@@ -387,7 +422,9 @@ export interface FileRoutesByTo {
   '/api/users': typeof ApiUsersIndexRoute
   '/api/platform/organizations': typeof ApiPlatformOrganizationsIndexRoute
   '/api/platform/organizations/$organizationId': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   '/api/platform/organizations/$organizationId/clubs': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  '/api/platform/organizations/$organizationId/whatsapp-senders': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/activities': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
@@ -411,6 +448,7 @@ export interface FileRoutesById {
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/player/': typeof PlayerIndexRoute
   '/_authenticated/coaches/classes': typeof AuthenticatedCoachesClassesRoute
+  '/_authenticated/communications/campaigns': typeof AuthenticatedCommunicationsCampaignsRoute
   '/_authenticated/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
   '/_authenticated/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
   '/_authenticated/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
@@ -426,6 +464,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/ui': typeof AuthenticatedSettingsUiRoute
   '/_authenticated/settings/users': typeof AuthenticatedSettingsUsersRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/communications/events': typeof ApiCommunicationsEventsRoute
   '/api/users/$id': typeof ApiUsersIdRoute
   '/_authenticated/coaches/': typeof AuthenticatedCoachesIndexRoute
   '/_authenticated/communications/': typeof AuthenticatedCommunicationsIndexRoute
@@ -434,7 +473,9 @@ export interface FileRoutesById {
   '/api/users/': typeof ApiUsersIndexRoute
   '/api/platform/organizations/': typeof ApiPlatformOrganizationsIndexRoute
   '/api/platform/organizations/$organizationId/': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   '/api/platform/organizations/$organizationId/clubs/': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  '/api/platform/organizations/$organizationId/whatsapp-senders/': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
   '/api/platform/organizations/$organizationId/clubs/$clubId/activities/': typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
@@ -458,6 +499,7 @@ export interface FileRouteTypes {
     | '/player/profile'
     | '/player/'
     | '/coaches/classes'
+    | '/communications/campaigns'
     | '/communications/groups'
     | '/communications/settings'
     | '/communications/templates'
@@ -473,6 +515,7 @@ export interface FileRouteTypes {
     | '/settings/ui'
     | '/settings/users'
     | '/api/auth/$'
+    | '/api/communications/events'
     | '/api/users/$id'
     | '/coaches/'
     | '/communications/'
@@ -481,7 +524,9 @@ export interface FileRouteTypes {
     | '/api/users/'
     | '/api/platform/organizations/'
     | '/api/platform/organizations/$organizationId/'
+    | '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
     | '/api/platform/organizations/$organizationId/clubs/'
+    | '/api/platform/organizations/$organizationId/whatsapp-senders/'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/'
@@ -500,6 +545,7 @@ export interface FileRouteTypes {
     | '/'
     | '/player'
     | '/coaches/classes'
+    | '/communications/campaigns'
     | '/communications/groups'
     | '/communications/settings'
     | '/communications/templates'
@@ -515,6 +561,7 @@ export interface FileRouteTypes {
     | '/settings/ui'
     | '/settings/users'
     | '/api/auth/$'
+    | '/api/communications/events'
     | '/api/users/$id'
     | '/coaches'
     | '/communications'
@@ -523,7 +570,9 @@ export interface FileRouteTypes {
     | '/api/users'
     | '/api/platform/organizations'
     | '/api/platform/organizations/$organizationId'
+    | '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
     | '/api/platform/organizations/$organizationId/clubs'
+    | '/api/platform/organizations/$organizationId/whatsapp-senders'
     | '/api/platform/organizations/$organizationId/clubs/$clubId'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/activities'
@@ -546,6 +595,7 @@ export interface FileRouteTypes {
     | '/_authenticated/'
     | '/player/'
     | '/_authenticated/coaches/classes'
+    | '/_authenticated/communications/campaigns'
     | '/_authenticated/communications/groups'
     | '/_authenticated/communications/settings'
     | '/_authenticated/communications/templates'
@@ -561,6 +611,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/ui'
     | '/_authenticated/settings/users'
     | '/api/auth/$'
+    | '/api/communications/events'
     | '/api/users/$id'
     | '/_authenticated/coaches/'
     | '/_authenticated/communications/'
@@ -569,7 +620,9 @@ export interface FileRouteTypes {
     | '/api/users/'
     | '/api/platform/organizations/'
     | '/api/platform/organizations/$organizationId/'
+    | '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
     | '/api/platform/organizations/$organizationId/clubs/'
+    | '/api/platform/organizations/$organizationId/whatsapp-senders/'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/$templateKey'
     | '/api/platform/organizations/$organizationId/clubs/$clubId/activities/'
@@ -585,11 +638,14 @@ export interface RootRouteChildren {
   ApiReadyzRoute: typeof ApiReadyzRoute
   ApiTranscribeRoute: typeof ApiTranscribeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiCommunicationsEventsRoute: typeof ApiCommunicationsEventsRoute
   ApiUsersIdRoute: typeof ApiUsersIdRoute
   ApiUsersIndexRoute: typeof ApiUsersIndexRoute
   ApiPlatformOrganizationsIndexRoute: typeof ApiPlatformOrganizationsIndexRoute
   ApiPlatformOrganizationsOrganizationIdIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
+  ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute: typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   ApiPlatformOrganizationsOrganizationIdClubsIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
+  ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute
   ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute
   ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute
   ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesIndexRoute
@@ -730,6 +786,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCommunicationsIndexRouteImport
       parentRoute: typeof AuthenticatedCommunicationsRoute
     }
+    '/_authenticated/communications/campaigns': {
+      id: '/_authenticated/communications/campaigns'
+      path: '/campaigns'
+      fullPath: '/communications/campaigns'
+      preLoaderRoute: typeof AuthenticatedCommunicationsCampaignsRouteImport
+      parentRoute: typeof AuthenticatedCommunicationsRoute
+    }
     '/_authenticated/communications/groups': {
       id: '/_authenticated/communications/groups'
       path: '/groups'
@@ -849,6 +912,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/communications/events': {
+      id: '/api/communications/events'
+      path: '/api/communications/events'
+      fullPath: '/api/communications/events'
+      preLoaderRoute: typeof ApiCommunicationsEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/users/': {
       id: '/api/users/'
       path: '/api/users'
@@ -884,6 +954,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/platform/organizations/$organizationId/whatsapp-senders/': {
+      id: '/api/platform/organizations/$organizationId/whatsapp-senders/'
+      path: '/api/platform/organizations/$organizationId/whatsapp-senders'
+      fullPath: '/api/platform/organizations/$organizationId/whatsapp-senders/'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': {
+      id: '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
+      path: '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
+      fullPath: '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/platform/organizations/$organizationId/clubs/$clubId/': {
       id: '/api/platform/organizations/$organizationId/clubs/$clubId/'
       path: '/api/platform/organizations/$organizationId/clubs/$clubId'
@@ -909,6 +993,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedCommunicationsRouteChildren {
+  AuthenticatedCommunicationsCampaignsRoute: typeof AuthenticatedCommunicationsCampaignsRoute
   AuthenticatedCommunicationsGroupsRoute: typeof AuthenticatedCommunicationsGroupsRoute
   AuthenticatedCommunicationsSettingsRoute: typeof AuthenticatedCommunicationsSettingsRoute
   AuthenticatedCommunicationsTemplatesRoute: typeof AuthenticatedCommunicationsTemplatesRoute
@@ -917,6 +1002,8 @@ interface AuthenticatedCommunicationsRouteChildren {
 
 const AuthenticatedCommunicationsRouteChildren: AuthenticatedCommunicationsRouteChildren =
   {
+    AuthenticatedCommunicationsCampaignsRoute:
+      AuthenticatedCommunicationsCampaignsRoute,
     AuthenticatedCommunicationsGroupsRoute:
       AuthenticatedCommunicationsGroupsRoute,
     AuthenticatedCommunicationsSettingsRoute:
@@ -1022,13 +1109,18 @@ const rootRouteChildren: RootRouteChildren = {
   ApiReadyzRoute: ApiReadyzRoute,
   ApiTranscribeRoute: ApiTranscribeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiCommunicationsEventsRoute: ApiCommunicationsEventsRoute,
   ApiUsersIdRoute: ApiUsersIdRoute,
   ApiUsersIndexRoute: ApiUsersIndexRoute,
   ApiPlatformOrganizationsIndexRoute: ApiPlatformOrganizationsIndexRoute,
   ApiPlatformOrganizationsOrganizationIdIndexRoute:
     ApiPlatformOrganizationsOrganizationIdIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute:
+    ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute,
   ApiPlatformOrganizationsOrganizationIdClubsIndexRoute:
     ApiPlatformOrganizationsOrganizationIdClubsIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute:
+    ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRoute,
   ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute:
     ApiPlatformOrganizationsOrganizationIdClubsClubIdIndexRoute,
   ApiPlatformOrganizationsOrganizationIdClubsClubIdActivitiesTemplateKeyRoute:
