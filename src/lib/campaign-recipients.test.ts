@@ -6,12 +6,19 @@ import {
   skipCounts,
 } from "@/lib/campaign-recipients"
 import type { CampaignCandidate } from "@/lib/campaign-recipients"
+import { whatsappNumber } from "@/lib/whatsapp-numbers"
 
 const person = (
   customerId: string,
   phone: string,
   consent: CampaignCandidate["consent"] = "opted_in"
-): CampaignCandidate => ({ customerId, name: customerId, phone, consent })
+): CampaignCandidate => ({
+  customerId,
+  name: customerId,
+  phone,
+  whatsapp: whatsappNumber(phone, "AR"),
+  consent,
+})
 
 describe("planRecipients", () => {
   it("sends promotions only to phones that opted in", () => {
@@ -61,7 +68,7 @@ describe("planRecipients", () => {
 
   it("sends a shared phone one message, to the first of the family", () => {
     const plan = planRecipients(
-      [person("mamá", "+54 9 11 2345 6789"), person("hijo", "5491123456789")],
+      [person("mamá", "+54 9 11 2345 6789"), person("hijo", "11 2345 6789")],
       "marketing"
     )
     expect(plan.recipients.map((r) => r.customerId)).toEqual(["mamá"])

@@ -1,5 +1,6 @@
 import { listClubRecords } from "@/lib/clubs.server"
-import { whatsappNumber } from "@/lib/communications"
+import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
+import { whatsappNumber } from "@/lib/whatsapp-numbers"
 import * as service from "@/lib/communications-service.server"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
 import { messageKindLabel, metadataString } from "@/lib/message-log"
@@ -7,7 +8,8 @@ import type { MessageStatus } from "@/lib/message-log"
 import { organizationScope } from "@/lib/organization-scope.server"
 
 // A customer's WhatsApp log (no auth), read from the communications service
-// by the customer's phone: what they wrote only knows the phone, and
+// by the customer's phone as WhatsApp knows it (whatsapp-numbers.ts), which is
+// also how replies arrive: what they wrote only knows the phone, and
 // customers are organization-wide, so it spans every club. A family shares a
 // phone, so a message the app sent to another customer on it is marked
 // rather than hidden.
@@ -40,7 +42,8 @@ export async function listCustomerMessageRecords(
   cursor?: string
 ): Promise<CustomerMessagePage> {
   const found = await requireOrganizationCustomer(customerId)
-  const phone = whatsappNumber(found.phone)
+  const { defaultCountry } = await getOrganizationCommunicationsRecord()
+  const phone = whatsappNumber(found.phone, defaultCountry)
   if (!phone) return { phone: null, messages: [], nextCursor: null }
 
   const page = await service.listMessages(organizationScope(), {

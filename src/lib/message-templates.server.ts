@@ -324,7 +324,10 @@ export async function submitMessageTemplateRecord(
       category: submitted.category,
       rejectionReason: submitted.rejectionReason,
       submittedAt: now,
-      statusChangedAt: now,
+      // The service's clock, like its events' occurredAt: an event it wrote
+      // after this version still counts as newer, whatever padel-admin's
+      // clock says.
+      statusChangedAt: new Date(submitted.updatedAt),
       updatedAt: now,
     })
     .where(
@@ -349,11 +352,12 @@ export interface TemplateStatusUpdate {
  * Applies the status the service reports for a template: Meta's review, or a
  * later pause or recategorization. Ignored for a template edited since (a
  * draft again) and for a report older than the last one applied, since events
- * can arrive late or out of order. Returns whether it changed anything.
+ * can arrive late or out of order. "unknown" when no template has that
+ * service id yet: the event can beat the save of a submission.
  */
 export async function applyTemplateStatus(
   update: TemplateStatusUpdate
-): Promise<boolean> {
+): Promise<"applied" | "ignored" | "unknown"> {
   const changed = await db
     .update(messageTemplate)
     .set({
@@ -375,7 +379,17 @@ export async function applyTemplateStatus(
       )
     )
     .returning({ id: messageTemplate.id })
-  return changed.length > 0
+  if (changed.length > 0) return "applied"
+  const known = await db
+    .select({ id: messageTemplate.id })
+    .from(messageTemplate)
+    .where(
+      and(
+        eq(messageTemplate.organizationId, organizationScope()),
+        eq(messageTemplate.serviceTemplateId, update.serviceTemplateId)
+      )
+    )
+  return known.length > 0 ? "ignored" : "unknown"
 }
 
 /** Actualizar estado: asks the service for the template's status now. */
@@ -393,7 +407,7 @@ export async function refreshMessageTemplateStatus(
       status: found.status,
       category: found.category,
       rejectionReason: found.rejectionReason,
-      at: new Date(),
+      at: new Date(found.updatedAt),
     })
   }
   const [fresh] = await db

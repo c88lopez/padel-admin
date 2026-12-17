@@ -11,6 +11,7 @@ import {
 import {
   BOT_DAILY_LIMIT,
   FAQ_MAX_LENGTH,
+  PHONE_COUNTRY_CODES,
   REMINDER_HOURS,
   SENDER_MODES,
 } from "@/lib/communications"
@@ -45,6 +46,16 @@ export const setCommunicationsEnabled = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requirePermission("communications:manage")
     return updateOrganizationCommunicationsRecord({ enabled: data.enabled })
+  })
+
+// How customers' phones without a country code are read, for every club.
+export const setPhoneCountry = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z.object({ defaultCountry: z.enum(PHONE_COUNTRY_CODES) }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    await requirePermission("communications:manage")
+    return updateOrganizationCommunicationsRecord(data)
   })
 
 export const getCommunicationsSettings = createServerFn({

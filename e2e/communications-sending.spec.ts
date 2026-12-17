@@ -159,6 +159,30 @@ test("refuses events that aren't signed with the secret", async ({
   expect(stale.status()).toBe(401)
 })
 
+test("asks for a template's event again before its submission is saved", async ({
+  request,
+}) => {
+  // An event can beat the save of the submission it's about: a non-2xx
+  // answer makes the service deliver it again.
+  const body = JSON.stringify({
+    id: `template.status.early.${run}`,
+    type: "template.status",
+    tenantId: DEFAULT_ORGANIZATION_ID,
+    occurredAt: new Date().toISOString(),
+    data: {
+      templateId: `not-saved-yet-${run}`,
+      status: "rejected",
+      category: "marketing",
+      rejectionReason: "Duplicate",
+    },
+  })
+  const res = await request.post("/api/communications/events", {
+    headers: signed(body),
+    data: body,
+  })
+  expect(res.status()).toBe(409)
+})
+
 test("a template goes through WhatsApp's review", async ({ page, request }) => {
   await enableCommunications(page)
   await page.goto("/settings/organization")

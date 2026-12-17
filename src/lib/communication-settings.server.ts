@@ -23,6 +23,7 @@ export async function getOrganizationCommunicationsRecord(): Promise<Organizatio
     .select({
       enabled: organizationCommunications.enabled,
       faq: organizationCommunications.faq,
+      defaultCountry: organizationCommunications.defaultCountry,
     })
     .from(organizationCommunications)
     .where(eq(organizationCommunications.organizationId, organizationScope()))

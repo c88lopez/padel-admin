@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { z } from "zod"
+import { ApiError } from "@/lib/api-auth"
 import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { logger } from "@/lib/logger.server"
 import { TEMPLATE_CATEGORIES } from "@/lib/message-templates"
@@ -75,19 +76,25 @@ export const serviceEvent = z.discriminatedUnion("type", [
 ])
 export type ServiceEvent = z.output<typeof serviceEvent>
 
-/** Acts on one event, inside its organization's scope. */
+/**
+ * Acts on one event, inside its organization's scope. Throws an ApiError
+ * (409) for a template padel-admin doesn't know yet, so the service delivers
+ * the event again: it can arrive before the submission's save.
+ */
 export async function handleServiceEvent(event: ServiceEvent): Promise<void> {
   if (event.type !== "template.status") return
-  const applied = await applyTemplateStatus({
+  const result = await applyTemplateStatus({
     serviceTemplateId: event.data.templateId,
     status: event.data.status,
     category: event.data.category,
     rejectionReason: event.data.rejectionReason,
     at: event.occurredAt,
   })
-  if (!applied)
+  if (result === "unknown")
+    throw new ApiError(409, "Unknown template; deliver the event again later.")
+  if (result === "ignored")
     logger.info(
       { eventId: event.id },
-      "template status ignored: unknown, edited since or outdated"
+      "template status ignored: edited since or outdated"
     )
 }

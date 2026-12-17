@@ -9,7 +9,7 @@ import { applyTemplateStatus } from "@/lib/message-templates.server"
 
 // Hoisted above the imports by vitest.
 vi.mock("@/lib/message-templates.server", () => ({
-  applyTemplateStatus: vi.fn(() => Promise.resolve(true)),
+  applyTemplateStatus: vi.fn(() => Promise.resolve("applied")),
 }))
 vi.mock("@/lib/logger.server", () => ({ logger: { info: vi.fn() } }))
 
@@ -80,6 +80,25 @@ describe("handleServiceEvent", () => {
       category: "utility",
       rejectionReason: null,
       at: new Date("2026-12-16T10:00:00.000Z"),
+    })
+  })
+
+  it("asks for the event again when the template isn't saved yet", async () => {
+    vi.mocked(applyTemplateStatus).mockResolvedValueOnce("unknown")
+    const event = serviceEvent.parse({
+      id: "template.status.t2.rejected",
+      type: "template.status",
+      tenantId: "org-1",
+      occurredAt: "2026-12-16T10:00:00.000Z",
+      data: {
+        templateId: "t2",
+        status: "rejected",
+        category: "marketing",
+        rejectionReason: "Duplicate name",
+      },
+    })
+    await expect(handleServiceEvent(event)).rejects.toMatchObject({
+      status: 409,
     })
   })
 

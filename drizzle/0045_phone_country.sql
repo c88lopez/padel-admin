@@ -1,0 +1,2 @@
+ALTER TABLE "organization_communications" ADD COLUMN "default_country" text DEFAULT 'AR' NOT NULL;--> statement-breakpoint
+ALTER TABLE "organization_communications" ADD CONSTRAINT "organization_communications_default_country_check" CHECK ("organization_communications"."default_country" IN ('AR', 'BO', 'BR', 'CL', 'CO', 'ES', 'US', 'MX', 'PY', 'PE', 'UY'));

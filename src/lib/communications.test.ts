@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import {
   communicationsActive,
   resolveSender,
-  whatsappNumber,
   DEFAULT_CLUB_COMMUNICATIONS,
   DEFAULT_ORGANIZATION_COMMUNICATIONS,
   receivesMarketing,
@@ -64,17 +63,5 @@ describe("resolveSender", () => {
     expect(
       resolveSender("organization", { organization: null, club: "own" })
     ).toBe(null)
-  })
-})
-
-describe("whatsappNumber", () => {
-  it("keeps an international number's digits", () => {
-    expect(whatsappNumber("+54 9 11 2345-6789")).toBe("5491123456789")
-  })
-
-  it("refuses numbers too short or too long to be one", () => {
-    expect(whatsappNumber("555-0101")).toBe(null)
-    expect(whatsappNumber("")).toBe(null)
-    expect(whatsappNumber("1234567890123456")).toBe(null)
   })
 })

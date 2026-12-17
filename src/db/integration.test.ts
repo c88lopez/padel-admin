@@ -4651,6 +4651,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         expect(await m.settings.getOrganizationCommunicationsRecord()).toEqual({
           enabled: false,
           faq: "",
+          defaultCountry: "AR",
         })
         expect(await m.settings.getClubCommunicationsRecord(CLUB_ID)).toEqual(
           DEFAULT_CLUB_COMMUNICATIONS
@@ -4694,7 +4695,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           await m.settings.updateOrganizationCommunicationsRecord({
             enabled: true,
           })
-        ).toEqual({ enabled: true, faq: "Reglas" })
+        ).toEqual({ enabled: true, faq: "Reglas", defaultCountry: "AR" })
       })
     })
 

@@ -10,8 +10,31 @@ export const REMINDER_HOURS = { min: 1, max: 72, default: 24 } as const
 export const BOT_DAILY_LIMIT = { min: 1, max: 5000, default: 500 } as const
 export const FAQ_MAX_LENGTH = 4000
 
+// The countries a phone saved without a country code can be read in (the
+// organization's choice), with their names in Spanish.
+export const PHONE_COUNTRIES = [
+  { code: "AR", name: "Argentina" },
+  { code: "BO", name: "Bolivia" },
+  { code: "BR", name: "Brasil" },
+  { code: "CL", name: "Chile" },
+  { code: "CO", name: "Colombia" },
+  { code: "ES", name: "España" },
+  { code: "US", name: "Estados Unidos" },
+  { code: "MX", name: "México" },
+  { code: "PY", name: "Paraguay" },
+  { code: "PE", name: "Perú" },
+  { code: "UY", name: "Uruguay" },
+] as const
+export type PhoneCountry = (typeof PHONE_COUNTRIES)[number]["code"]
+export const PHONE_COUNTRY_CODES = PHONE_COUNTRIES.map((c) => c.code) as [
+  PhoneCountry,
+  ...PhoneCountry[],
+]
+
 export interface OrganizationCommunications {
   enabled: boolean
+  // How customers' phones without a country code are read.
+  defaultCountry: PhoneCountry
   // What the assistant knows for every club: general rules, policies.
   faq: string
 }
@@ -34,6 +57,7 @@ export interface ClubCommunications {
 
 export const DEFAULT_ORGANIZATION_COMMUNICATIONS: OrganizationCommunications = {
   enabled: false,
+  defaultCountry: "AR",
   faq: "",
 }
 
@@ -72,16 +96,6 @@ export function resolveSender<T>(
   senders: { organization: T | null; club: T | null }
 ): T | null {
   return mode === "club" ? senders.club : senders.organization
-}
-
-// What the service accepts as a WhatsApp number: an international number's
-// digits (E.164: up to 15), country code first.
-const WHATSAPP_DIGITS = /^\d{8,15}$/
-
-/** The digits to send to, or null when the phone can't be a WhatsApp number. */
-export function whatsappNumber(phone: string): string | null {
-  const digits = phone.replace(/\D/g, "")
-  return WHATSAPP_DIGITS.test(digits) ? digits : null
 }
 
 // Consent belongs to a phone, not a customer: a family can share one, and a

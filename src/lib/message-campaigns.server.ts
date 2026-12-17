@@ -23,7 +23,11 @@ import type {
   SkipReason,
 } from "@/lib/campaign-recipients"
 import { getClubRecord } from "@/lib/clubs.server"
-import { getClubCommunicationsRecord } from "@/lib/communication-settings.server"
+import {
+  getClubCommunicationsRecord,
+  getOrganizationCommunicationsRecord,
+} from "@/lib/communication-settings.server"
+import { whatsappNumber } from "@/lib/whatsapp-numbers"
 import { resolveSender } from "@/lib/communications"
 import type { SenderSummary, WhatsappConsent } from "@/lib/communications"
 import * as service from "@/lib/communications-service.server"
@@ -116,7 +120,11 @@ async function loadCandidates(
     )
     .where(and(eq(customer.organizationId, organizationId), or(...picked)))
     .orderBy(asc(customer.fullName), asc(customer.id))
-  return rows
+  const { defaultCountry } = await getOrganizationCommunicationsRecord()
+  return rows.map((row) => ({
+    ...row,
+    whatsapp: whatsappNumber(row.phone, defaultCountry),
+  }))
 }
 
 interface CampaignPlan {

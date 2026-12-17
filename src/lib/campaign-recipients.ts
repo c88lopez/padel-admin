@@ -6,7 +6,6 @@
 import {
   receivesMarketing,
   receivesServiceMessages,
-  whatsappNumber,
 } from "@/lib/communications"
 import type { WhatsappConsent } from "@/lib/communications"
 import type {
@@ -21,6 +20,9 @@ export interface CampaignCandidate {
   customerId: string
   name: string
   phone: string
+  // The phone as WhatsApp knows it (whatsapp-numbers.ts, on the server), or
+  // null when it isn't a valid number.
+  whatsapp: string | null
   // The phone's consent (whatsapp_contact), "unknown" without a row.
   consent: WhatsappConsent
 }
@@ -54,7 +56,7 @@ function skipReason(
   candidate: CampaignCandidate,
   category: TemplateCategory
 ): SkipReason | null {
-  if (!whatsappNumber(candidate.phone)) return "noPhone"
+  if (!candidate.whatsapp) return "noPhone"
   if (!receivesServiceMessages(candidate.consent)) return "optedOut"
   if (category === "marketing" && !receivesMarketing(candidate.consent))
     return "noConsent"
@@ -77,7 +79,7 @@ export function planRecipients(
   for (const candidate of candidates) {
     if (seenCustomers.has(candidate.customerId)) continue
     seenCustomers.add(candidate.customerId)
-    const to = whatsappNumber(candidate.phone)
+    const to = candidate.whatsapp
     const reason =
       skipReason(candidate, category) ??
       (to && seenPhones.has(to) ? "samePhone" : null)

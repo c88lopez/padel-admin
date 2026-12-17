@@ -15,10 +15,11 @@ import { utcNow } from "./timestamps"
 import { oneOf } from "./checks"
 import {
   BOT_DAILY_LIMIT,
+  PHONE_COUNTRY_CODES,
   REMINDER_HOURS,
   SENDER_MODES,
 } from "@/lib/communications"
-import type { SenderMode } from "@/lib/communications"
+import type { PhoneCountry, SenderMode } from "@/lib/communications"
 
 // The organization's WhatsApp communications: the module's switch and the FAQ
 // the assistant uses in every club. One row per organization, defaults until
@@ -29,12 +30,24 @@ export const organizationCommunications = pgTable(
     organizationId: organizationId().primaryKey(),
     enabled: boolean("enabled").notNull().default(false),
     faq: text("faq").notNull().default(""),
+    // How phones saved without a country code are read (ISO 3166 code).
+    defaultCountry: text("default_country")
+      .$type<PhoneCountry>()
+      .notNull()
+      .default("AR"),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())
       .notNull(),
   },
-  () => [organizationIsolation()]
+  (t) => [
+    organizationIsolation(),
+    oneOf(
+      "organization_communications_default_country_check",
+      t.defaultCountry,
+      PHONE_COUNTRY_CODES
+    ),
+  ]
 )
 
 // A club's side: its own switch, assistant, FAQ and reservation reminders.

@@ -80,8 +80,8 @@ export function CustomerMessagesDrawer({
           {error && <p className="text-sm text-destructive">{error}</p>}
           {phone === null && (
             <p className="text-sm text-muted-foreground">
-              Su teléfono no es un número de WhatsApp válido (con código de
-              país), así que no tiene mensajes.
+              Su teléfono no es un número válido, así que no tiene mensajes. Si
+              es de otro país, guardalo con su código (por ejemplo +598).
             </p>
           )}
           {phone && messages.length === 0 && !loading && !error && (
