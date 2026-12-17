@@ -92,6 +92,21 @@ test("creates a group and adds customers to it", async ({ page }) => {
   await members.getByRole("button", { name: "Agregar (1)" }).click()
   await expect(page.getByText("1 cliente agregado")).toBeVisible()
   await expect(members.getByText("En el grupo (1)")).toBeVisible()
+
+  // The list's count names the members on hover.
+  await page.keyboard.press("Escape")
+  await expect(members).toBeHidden()
+  await page.reload()
+  await waitForHydration(page)
+  await page.getByPlaceholder("Buscar grupos...").fill(name)
+  await page
+    .getByRole("row", { name: new RegExp(name) })
+    .getByRole("cell")
+    .nth(2)
+    .getByText("1", { exact: true })
+    .hover()
+  // Radix also renders a hidden copy for screen readers: read that one.
+  await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveCount(1)
 })
 
 test("saves the club's settings", async ({ page }) => {

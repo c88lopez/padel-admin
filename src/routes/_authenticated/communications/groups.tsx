@@ -4,6 +4,11 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { IconPlus } from "@tabler/icons-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { DataTable } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { CustomerGroupDrawer } from "@/components/customer-group-drawer"
@@ -74,7 +79,11 @@ const columns: ColumnDef<CustomerGroupRecord>[] = [
         <span className="text-muted-foreground">—</span>
       ),
   },
-  { accessorKey: "memberCount", header: "Miembros" },
+  {
+    accessorKey: "memberCount",
+    header: "Miembros",
+    cell: ({ row }) => <MemberCount group={row.original} />,
+  },
   {
     id: "actions",
     enableSorting: false,
@@ -82,6 +91,33 @@ const columns: ColumnDef<CustomerGroupRecord>[] = [
     cell: ({ row }) => <GroupActions group={row.original} />,
   },
 ]
+
+// The count, with the members' names on hover (the first ones, for a big
+// group).
+function MemberCount({ group }: { group: CustomerGroupRecord }) {
+  if (group.memberCount === 0) return <>0</>
+  const more = group.memberCount - group.memberNames.length
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          tabIndex={0}
+          className="cursor-help underline decoration-dotted underline-offset-4"
+        >
+          {group.memberCount}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs">
+        <ul aria-label={`Miembros de ${group.name}`}>
+          {group.memberNames.map((name, i) => (
+            <li key={`${name}-${i}`}>{name}</li>
+          ))}
+          {more > 0 && <li>y {more} más</li>}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
 
 function GroupsPage() {
   const router = useRouter()
