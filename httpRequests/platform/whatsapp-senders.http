@@ -1,0 +1,52 @@
+# Requests for the hidden platform API's WhatsApp numbers (app owners only).
+# Environments, hosts and the key are set up like activities.http. Meta's ids
+# come from the Meta app (WhatsApp → API Setup): the phone number id and the
+# WhatsApp Business Account id. Set them in http-client.private.env.json:
+#   {"k8s": {"platformApiKey": "…", "phoneNumberId": "…", "wabaId": "…"}}
+#
+# The number is registered in the communications service too, which must be
+# up (503 otherwise).
+
+### List the organization's numbers (clubId null: the shared one)
+GET {{host}}/api/platform/organizations/{{organizationId}}/whatsapp-senders
+Authorization: Bearer {{platformApiKey}}
+
+> {%
+    client.test("returns 200 with the numbers", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(Array.isArray(response.body.senders), "senders is not an array");
+    });
+%}
+
+### Register the organization's shared number (or change it)
+PUT {{host}}/api/platform/organizations/{{organizationId}}/whatsapp-senders/{{phoneNumberId}}
+Authorization: Bearer {{platformApiKey}}
+Content-Type: application/json
+
+{
+  "wabaId": "{{wabaId}}",
+  "displayPhone": "{{displayPhone}}",
+  "label": "WhatsApp de la organización",
+  "clubId": null
+}
+
+> {%
+    client.test("returns 201 when new, 200 when changed", () => {
+        client.assert(response.status === 201 || response.status === 200, "status " + response.status);
+    });
+%}
+
+### Register a club's own number instead: set clubId to the club's id
+PUT {{host}}/api/platform/organizations/{{organizationId}}/whatsapp-senders/{{phoneNumberId}}
+Authorization: Bearer {{platformApiKey}}
+Content-Type: application/json
+
+{
+  "wabaId": "{{wabaId}}",
+  "displayPhone": "{{displayPhone}}",
+  "clubId": "{{clubId}}"
+}
+
+### Remove a number (409 once it has sent or received messages)
+DELETE {{host}}/api/platform/organizations/{{organizationId}}/whatsapp-senders/{{phoneNumberId}}
+Authorization: Bearer {{platformApiKey}}

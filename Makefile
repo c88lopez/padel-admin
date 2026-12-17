@@ -6,7 +6,7 @@ NAMESPACE := padel-admin
 # Where Postgres runs (the platform repo's manifests/data/).
 DATA_NS   := data
 
-.PHONY: dev-setup dev-reset run test test-integration test-e2e seed admin-password image secrets status logs restart
+.PHONY: dev-setup dev-reset run test test-integration test-e2e seed admin-password image secrets keys status logs restart
 
 ## --- local ---
 # Local runs use the cluster's Postgres through `make tunnel` in the
@@ -44,6 +44,11 @@ dev-reset: ## empty padel_admin_dev and reseed it clean (logins only); also the 
 # Migrates first, so a branch's new migrations are in place before its code
 # runs. Only on padel_admin_dev: the deployed database gets them on deploy.
 run: export DATABASE_URL = $(LOCAL_DATABASE_URL)
+# WhatsApp goes through a local `make run` of the communications service
+# (:3005), which posts its events back here; its keys are the cluster's.
+run: export COMMUNICATIONS_URL ?= http://localhost:3005
+run: export COMMUNICATIONS_API_KEY = $(call secret,communications-keys,API_KEY)
+run: export COMMUNICATIONS_EVENTS_SECRET = $(call secret,communications-keys,EVENTS_SECRET)
 run: ## the dev server on http://default.localhost:3003 against padel_admin_dev, after applying pending migrations (needs make tunnel)
 	bun run db:migrate
 	bun run dev:listen-all
@@ -86,15 +91,18 @@ image: ## build the image locally to try it (CI builds the one the cluster uses)
 # The generated secrets (BETTER_AUTH_SECRET, TOOL_APPROVAL_SECRET and the two
 # API keys) are kept when the Secret already has them: a new BETTER_AUTH_SECRET
 # would log everyone out. AI_GATEWAY_API_KEY comes from the environment, or
-# else from .env; without one the assistant is off.
+# else from .env; without one the assistant is off. The communications
+# service's keys come from the communications-keys Secret in the data
+# namespace, which both repos read, so they can't drift; `keys` creates it
+# when the service's `make secrets` hasn't yet.
 #
 # --server-side: a client-side apply would keep a plain-text copy of the
 # values in the last-applied-configuration annotation. The namespace is Argo
 # CD's: only create it if it doesn't exist yet (before the first sync).
 # @: the recipe holds passwords, so make doesn't echo it.
-secrets: ## create or update the app's Secret (padel-admin-deps)
+secrets: keys ## create or update the app's Secret (padel-admin-deps)
 	kubectl get namespace $(NAMESPACE) >/dev/null 2>&1 || kubectl apply -f k8s/00-namespace.yaml
-	@echo "kubectl -n $(NAMESPACE) create secret generic padel-admin-deps (DATABASE_URL, MIGRATE_DATABASE_URL, BETTER_AUTH_SECRET, TOOL_APPROVAL_SECRET, ADMIN_API_KEY, PLATFORM_API_KEY, AI_GATEWAY_API_KEY)"
+	@echo "kubectl -n $(NAMESPACE) create secret generic padel-admin-deps (DATABASE_URL, MIGRATE_DATABASE_URL, BETTER_AUTH_SECRET, TOOL_APPROVAL_SECRET, ADMIN_API_KEY, PLATFORM_API_KEY, AI_GATEWAY_API_KEY, COMMUNICATIONS_API_KEY, COMMUNICATIONS_EVENTS_SECRET)"
 	@keep() { v=$$(kubectl -n $(NAMESPACE) get secret padel-admin-deps -o jsonpath="{.data.$$1}" 2>/dev/null | base64 -d); \
 	    [ -n "$$v" ] && echo "$$v" || openssl rand -base64 32; }; \
 	  ai="$${AI_GATEWAY_API_KEY:-$$(sed -n 's/^AI_GATEWAY_API_KEY=//p' .env 2>/dev/null)}"; \
@@ -107,7 +115,18 @@ secrets: ## create or update the app's Secret (padel-admin-deps)
 	  --from-literal=ADMIN_API_KEY="$$(keep ADMIN_API_KEY)" \
 	  --from-literal=PLATFORM_API_KEY="$$(keep PLATFORM_API_KEY)" \
 	  --from-literal=AI_GATEWAY_API_KEY="$$ai" \
+	  --from-literal=COMMUNICATIONS_API_KEY="$(call secret,communications-keys,API_KEY)" \
+	  --from-literal=COMMUNICATIONS_EVENTS_SECRET="$(call secret,communications-keys,EVENTS_SECRET)" \
 	  --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f -
+
+# The keys padel-admin and the communications service share. Never replaced:
+# a new value would break the other side until its make secrets ran again.
+keys: ## create the shared communications-keys Secret if it doesn't exist
+	@kubectl -n $(DATA_NS) get secret communications-keys >/dev/null 2>&1 || { \
+	  echo "kubectl -n $(DATA_NS) create secret generic communications-keys (API_KEY, EVENTS_SECRET)"; \
+	  kubectl -n $(DATA_NS) create secret generic communications-keys \
+	    --from-literal=API_KEY="$$(openssl rand -hex 32)" \
+	    --from-literal=EVENTS_SECRET="$$(openssl rand -hex 32)" >/dev/null; }
 
 status: ## show everything running in the namespace
 	kubectl -n $(NAMESPACE) get all,configmap -o wide

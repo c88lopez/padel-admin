@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  isSendable,
+  metaTemplateName,
   categoryFor,
   isSystemPurpose,
   previewTemplate,
@@ -132,5 +134,39 @@ describe("purposes", () => {
   it("limits broadcasts to club variables", () => {
     expect(variablesFor("broadcast")).not.toContain("fecha")
     expect(variablesFor("reservation_reminder")).toContain("reservado_por")
+  })
+})
+
+describe("metaTemplateName", () => {
+  const id = "3f2a9c1e-7b4d-4e2f-9a1b-0c2d3e4f5a6b"
+
+  it("simplifies the name to Meta's characters and adds part of the id", () => {
+    expect(metaTemplateName("Promo de Verano ¡2x1!", id)).toBe(
+      "promo_de_verano_2x1_3f2a9c1e"
+    )
+  })
+
+  it("drops accents", () => {
+    expect(metaTemplateName("Cancelación recibida", id)).toBe(
+      "cancelacion_recibida_3f2a9c1e"
+    )
+  })
+
+  it("names a template without usable characters", () => {
+    expect(metaTemplateName("¡¡¡", id)).toBe("plantilla_3f2a9c1e")
+  })
+
+  it("keeps names within a reasonable length", () => {
+    const name = metaTemplateName("a ".repeat(100), id)
+    expect(name.length).toBeLessThanOrEqual(49)
+    expect(name).toMatch(/^[a-z0-9_]+$/)
+  })
+})
+
+describe("isSendable", () => {
+  it("is true only for approved templates", () => {
+    expect(isSendable("approved")).toBe(true)
+    expect(isSendable("pending")).toBe(false)
+    expect(isSendable("draft")).toBe(false)
   })
 })

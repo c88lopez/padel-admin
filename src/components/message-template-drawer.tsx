@@ -159,7 +159,7 @@ export function MessageTemplateDrawer({
           </DrawerTitle>
           <DrawerDescription>
             {template && template.status !== "draft"
-              ? "Al guardar vuelve a borrador: WhatsApp revisa el texto nuevo."
+              ? "Al guardar vuelve a borrador y no se puede enviar hasta que WhatsApp apruebe el texto nuevo (Enviar a revisión)."
               : "WhatsApp revisa cada plantilla antes de que se pueda enviar."}
           </DrawerDescription>
         </DrawerHeader>
@@ -186,6 +186,12 @@ export function MessageTemplateDrawer({
               <p className="text-sm text-muted-foreground">
                 La usa el sistema para las reservas, así que su categoría es{" "}
                 {CATEGORY_LABELS.utility}.
+              </p>
+            ) : template?.submittedAt ? (
+              <p className="text-sm text-muted-foreground">
+                Categoría: {CATEGORY_LABELS[template.category]}. Ya se envió a
+                revisión, así que no se puede cambiar: para otra categoría, creá
+                otra plantilla.
               </p>
             ) : (
               <FormSelectField

@@ -40,6 +40,7 @@ const reminder: MessageTemplateRecord = {
   body: "Hola {cliente}, te esperamos el {fecha} en {club}.",
   status: "rejected",
   rejectionReason: "Formato incorrecto",
+  submittedAt: new Date("2026-12-01T10:00:00Z"),
   updatedAt: new Date(),
   system: true,
 }

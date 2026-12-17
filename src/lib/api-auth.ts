@@ -2,6 +2,7 @@ import { DrizzleQueryError } from "drizzle-orm"
 import type { DatabaseError } from "pg"
 import { ZodError } from "zod"
 import { auth } from "@/lib/auth"
+import { AppError } from "@/lib/errors"
 import { logger } from "@/lib/logger.server"
 import { can } from "@/lib/permissions"
 import type { Permission } from "@/lib/permissions"
@@ -94,6 +95,15 @@ export async function readJsonBody(request: Request): Promise<unknown> {
 export function apiErrorResponse(error: unknown): Response {
   if (error instanceof ApiError) {
     return Response.json({ error: error.message }, { status: error.status })
+  }
+  if (
+    error instanceof AppError &&
+    error.code === "errors.communications.unavailable"
+  ) {
+    return Response.json(
+      { error: "The communications service is unavailable." },
+      { status: 503 }
+    )
   }
   if (error instanceof ZodError) {
     return Response.json(

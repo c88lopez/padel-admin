@@ -1,0 +1,181 @@
+import { useEffect, useState } from "react"
+import { createFileRoute, useRouter } from "@tanstack/react-router"
+import type { ColumnDef } from "@tanstack/react-table"
+import { IconSend } from "@tabler/icons-react"
+import { format } from "date-fns"
+import { es } from "date-fns/locale"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { DataTable } from "@/components/data-table"
+import { RowActions } from "@/components/row-actions"
+import { CampaignDrawer } from "@/components/campaign-drawer"
+import { errorMessage } from "@/lib/errors"
+import { listCustomerGroups } from "@/lib/customer-groups.functions"
+import {
+  getCampaignDelivery,
+  listCampaigns,
+} from "@/lib/message-campaigns.functions"
+import type { CampaignRecord } from "@/lib/message-campaigns.functions"
+import type { DeliveryCounts } from "@/lib/message-log"
+import { isSendable } from "@/lib/message-templates"
+import { listMessageTemplates } from "@/lib/message-templates.functions"
+
+// Broadcasts from the active club: an approved template to groups and
+// customers, and how each one went (read from the communications service).
+export const Route = createFileRoute(
+  "/_authenticated/communications/campaigns"
+)({
+  loader: async () => {
+    const [campaigns, templates, groups] = await Promise.all([
+      listCampaigns(),
+      listMessageTemplates(),
+      listCustomerGroups(),
+    ])
+    return {
+      campaigns,
+      templates: templates.filter(
+        (t) => t.purpose === "broadcast" && isSendable(t.status)
+      ),
+      groups,
+    }
+  },
+  component: CampaignsPage,
+})
+
+const DELIVERY_ROWS: { key: keyof DeliveryCounts; label: string }[] = [
+  { key: "total", label: "Mensajes" },
+  { key: "queued", label: "En cola" },
+  { key: "sent", label: "Enviados" },
+  { key: "delivered", label: "Entregados" },
+  { key: "read", label: "Leídos" },
+  { key: "failed", label: "Fallidos" },
+]
+
+function DeliveryDialog({
+  campaign,
+  open,
+  onOpenChange,
+}: {
+  campaign: CampaignRecord
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const [counts, setCounts] = useState<DeliveryCounts | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setCounts(null)
+    setError(null)
+    getCampaignDelivery({ data: { id: campaign.id } })
+      .then(setCounts)
+      .catch((e: unknown) => setError(errorMessage(e, "Inténtalo de nuevo.")))
+  }, [open, campaign.id])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Entregas de «{campaign.templateName}»</DialogTitle>
+          <DialogDescription>
+            Según WhatsApp. Leídos solo cuenta a quienes tienen las
+            confirmaciones de lectura activadas.
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <p className="text-sm text-destructive">{error}</p>
+        ) : counts ? (
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            {DELIVERY_ROWS.map((row) => (
+              <div key={row.key} className="contents">
+                <dt className="text-muted-foreground">{row.label}</dt>
+                <dd className="font-medium">{counts[row.key]}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="text-sm text-muted-foreground">Cargando…</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CampaignActions({ campaign }: { campaign: CampaignRecord }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <DeliveryDialog campaign={campaign} open={open} onOpenChange={setOpen} />
+      <RowActions
+        extraItems={[{ label: "Ver entregas", onClick: () => setOpen(true) }]}
+      />
+    </>
+  )
+}
+
+const columns: ColumnDef<CampaignRecord>[] = [
+  {
+    id: "createdAt",
+    header: "Fecha",
+    accessorFn: (row) => row.createdAt.getTime(),
+    cell: ({ row }) =>
+      format(row.original.createdAt, "d MMM yyyy HH:mm", { locale: es }),
+  },
+  { accessorKey: "templateName", header: "Plantilla" },
+  { accessorKey: "recipientCount", header: "Destinatarios" },
+  { accessorKey: "skippedCount", header: "Omitidos" },
+  {
+    id: "createdBy",
+    header: "Enviado por",
+    accessorFn: (row) => row.createdByName ?? "",
+  },
+  {
+    id: "actions",
+    enableSorting: false,
+    meta: { className: "text-right" },
+    cell: ({ row }) => <CampaignActions campaign={row.original} />,
+  },
+]
+
+function CampaignsPage() {
+  const router = useRouter()
+  const { campaigns, templates, groups } = Route.useLoaderData()
+  const [open, setOpen] = useState(false)
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-4">
+        <p className="text-sm text-muted-foreground">
+          Mensajes a grupos y clientes desde el número de este club. Las
+          promociones solo llegan a quienes las aceptaron.
+        </p>
+        <div className="shrink-0">
+          <Button size="sm" onClick={() => setOpen(true)}>
+            <IconSend className="size-4" />
+            Nuevo envío
+          </Button>
+          <CampaignDrawer
+            open={open}
+            onOpenChange={setOpen}
+            templates={templates}
+            groups={groups}
+            onSent={() => void router.invalidate()}
+          />
+        </div>
+      </div>
+
+      <DataTable
+        columns={columns}
+        data={campaigns}
+        searchPlaceholder="Buscar envíos..."
+        enableExport={false}
+      />
+    </div>
+  )
+}

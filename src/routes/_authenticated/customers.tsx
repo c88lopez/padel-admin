@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/chart"
 import { DataTable } from "@/components/data-table"
 import { NewCustomerDrawer } from "@/components/new-customer-drawer"
+import { CustomerMessagesDrawer } from "@/components/customer-messages-drawer"
 import { NewUserDrawer } from "@/components/new-user-drawer"
 import { createUser } from "@/lib/users.functions"
 import { RowActions } from "@/components/row-actions"
@@ -100,8 +101,10 @@ function CustomerActions({
   const canManage = useCan("customers:manage")
   const canManageUsers = useCan("users:manage")
   const communicationsEnabled = useCommunicationsEnabled()
+  const canViewMessages = useCan("communications:view") && communicationsEnabled
   const [editOpen, setEditOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
+  const [messagesOpen, setMessagesOpen] = useState(false)
 
   async function handleDelete() {
     try {
@@ -119,24 +122,42 @@ function CustomerActions({
     }
   }
 
-  if (!canManage) return null
+  if (!canManage && !canViewMessages) return null
+
+  const extraItems = [
+    ...(canViewMessages
+      ? [{ label: "Comunicaciones", onClick: () => setMessagesOpen(true) }]
+      : []),
+    ...(canManageUsers && !customer.hasAccount
+      ? [{ label: "Crear usuario", onClick: () => setUserOpen(true) }]
+      : []),
+  ]
 
   return (
     <>
-      <NewCustomerDrawer
-        view={view}
-        customer={{
-          ...customer,
-          birthDate: customer.birthDate
-            ? parseISO(customer.birthDate)
-            : undefined,
-          category: customer.category ?? "",
-        }}
-        showWhatsappConsent={communicationsEnabled}
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        onSaved={() => router.invalidate()}
-      />
+      {canViewMessages && (
+        <CustomerMessagesDrawer
+          customer={customer}
+          open={messagesOpen}
+          onOpenChange={setMessagesOpen}
+        />
+      )}
+      {canManage && (
+        <NewCustomerDrawer
+          view={view}
+          customer={{
+            ...customer,
+            birthDate: customer.birthDate
+              ? parseISO(customer.birthDate)
+              : undefined,
+            category: customer.category ?? "",
+          }}
+          showWhatsappConsent={communicationsEnabled}
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          onSaved={() => router.invalidate()}
+        />
+      )}
       {canManageUsers && !customer.hasAccount && (
         <NewUserDrawer
           forCustomer={{
@@ -161,13 +182,9 @@ function CustomerActions({
         />
       )}
       <RowActions
-        extraItems={
-          canManageUsers && !customer.hasAccount
-            ? [{ label: "Crear usuario", onClick: () => setUserOpen(true) }]
-            : []
-        }
-        onEdit={() => setEditOpen(true)}
-        onDelete={handleDelete}
+        extraItems={extraItems}
+        onEdit={canManage ? () => setEditOpen(true) : undefined}
+        onDelete={canManage ? handleDelete : undefined}
         deleteDescription={`Se quita de ${activityDisplayName(view.activity)} en todos los clubes de la organización, y se elimina si no queda en ninguna actividad.`}
       />
     </>

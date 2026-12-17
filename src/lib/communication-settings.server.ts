@@ -23,6 +23,7 @@ export async function getOrganizationCommunicationsRecord(): Promise<Organizatio
     .select({
       enabled: organizationCommunications.enabled,
       faq: organizationCommunications.faq,
+      defaultCountry: organizationCommunications.defaultCountry,
     })
     .from(organizationCommunications)
     .where(eq(organizationCommunications.organizationId, organizationScope()))
@@ -67,6 +68,7 @@ export async function getClubCommunicationsRecord(
   const rows = await db
     .select({
       enabled: clubCommunications.enabled,
+      senderMode: clubCommunications.senderMode,
       botEnabled: clubCommunications.botEnabled,
       faq: clubCommunications.faq,
       remindersEnabled: clubCommunications.remindersEnabled,

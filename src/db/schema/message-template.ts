@@ -33,6 +33,14 @@ export const messageTemplate = pgTable(
     body: text("body").notNull(),
     status: text("status").$type<TemplateStatus>().notNull().default("draft"),
     rejectionReason: text("rejection_reason"),
+    // The communications service's copy, once sent to review, and the name
+    // Meta knows it by (lowercase, unique in the business account).
+    serviceTemplateId: text("service_template_id"),
+    metaName: text("meta_name"),
+    submittedAt: timestamp("submitted_at"),
+    // When the service last reported a status, so an older event that
+    // arrives late doesn't undo a newer one.
+    statusChangedAt: timestamp("status_changed_at"),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())
@@ -49,6 +57,9 @@ export const messageTemplate = pgTable(
       .where(
         sql`${t.purpose} IN (${sql.raw(SYSTEM_PURPOSES.map((p) => `'${p}'`).join(", "))})`
       ),
+    uniqueIndex("message_template_service_template_id_unique").on(
+      t.serviceTemplateId
+    ),
     organizationIsolation(),
     oneOf("message_template_purpose_check", t.purpose, TEMPLATE_PURPOSES),
     oneOf("message_template_category_check", t.category, TEMPLATE_CATEGORIES),

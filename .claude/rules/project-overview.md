@@ -93,6 +93,19 @@ Settings live in the database; nothing is kept in the browser's localStorage.
 - The club's accent color is `club.accent` (the switcher colors every club, and `club_settings` only shows the active club). Theme and font size are each user's own (`user.theme`, `user.font_size`, Better Auth additional fields). The root shell renders them into a pre-paint script (`getUiSettingsInitScript`), so pages load without a flash.
 - The time zone belongs to the reservation settings (`club_reservation_settings.timezone`).
 
+## Communications (WhatsApp)
+
+The design and what's built so far are in the workspace's `communications.plan.md` (one level up): read it before changing this area. padel-admin keeps the business side; the `communications` service (sibling repo) owns WhatsApp: it sends, receives Meta's webhook, keeps the message log and posts signed events back.
+
+- The module is on per organization (`organization_communications.enabled`, Settings → Organización) and per club (`club_communications`, Comunicaciones → Ajustes). Pure rules in `src/lib/communications.ts`; templates' variables and Meta's format in `message-templates.ts`; broadcast recipients and consent in `campaign-recipients.ts`.
+- **The service** is called only through `communications-service.server.ts` (`COMMUNICATIONS_URL`, `COMMUNICATIONS_API_KEY`). The tenant is the organization's id. An unreachable service, or a 5xx, is `errors.communications.unavailable` ("El servicio de mensajes no responde"); a 4xx is a `ServiceError` for the caller to map.
+- **Events** arrive at `POST /api/communications/events` (no organization from the host, no CSRF: an HMAC over `"<timestamp>.<body>"` with `COMMUNICATIONS_EVENTS_SECRET`, 5-minute tolerance, `communications-events.server.ts`). The service redelivers until a 2xx, so handlers must be idempotent. `template.status` is applied only when newer than the last status (`status_changed_at`, always a time from the service's clock: its `updatedAt` or an event's `occurredAt`) and never to a draft; for a template not saved yet (an event can beat the submission's save) the route answers 409, so the service delivers it again.
+- **Phones** are free text; `whatsapp-numbers.ts` (server only: `libphonenumber-js` is large) turns them into WhatsApp's digits, reading numbers without a country code in the organization's country (`organization_communications.default_country`, Settings → Organización) and adding Argentina's mobile 9. Sending and the customer log both go through it, so replies (which arrive as 549…) match.
+- **Numbers** (`whatsapp_sender`, organization-scoped; no club = the shared one) are provisioned only through the platform API (`PUT/DELETE /api/platform/organizations/:id/whatsapp-senders/:phoneNumberId`), which registers them in the service with the row's id. A club sends from its own or the shared one (`club_communications.sender_mode`, `resolveSender`).
+- **Templates** are sent to review with Enviar a revisión and go out by the service's id (`service_template_id`). Editing makes a template a draft again, unsendable until re-approved; a submitted template's category is locked.
+- **Broadcasts** (`message_campaign`, club-scoped) send one approved template to groups and customers; the browser picks the campaign id, and every message's idempotency key derives from it. Every message carries `metadata` (`purpose`, `clubId`, `customerId`, `campaignId`, `campaignName`), which the customer log (`customer-messages.server.ts`, `communications:view`) reads back.
+- e2e runs against `e2e/fake-communications.ts`, which Playwright starts on :3105.
+
 ## Observability
 
 - Log with `logger` from `src/lib/logger.server.ts` (pino, JSON on stdout), never `console.*`. Pass errors as `{ err }`. Lines written during a request carry `trace_id`/`span_id`.

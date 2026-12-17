@@ -8,7 +8,16 @@ import {
 } from "@/components/settings-section"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { PHONE_COUNTRIES } from "@/lib/communications"
+import type { PhoneCountry } from "@/lib/communications"
 import { errorMessage } from "@/lib/errors"
 import {
   getOrganizationName,
@@ -17,6 +26,7 @@ import {
 import {
   getOrganizationCommunications,
   setCommunicationsEnabled,
+  setPhoneCountry,
 } from "@/lib/communications.functions"
 
 // The organization's own settings: its name and whether it uses WhatsApp
@@ -72,6 +82,18 @@ function OrganizationSettingsPage() {
     }
   }
 
+  async function saveCountry(defaultCountry: PhoneCountry) {
+    try {
+      await setPhoneCountry({ data: { defaultCountry } })
+      await router.invalidate()
+      toast.success("País de los teléfonos guardado")
+    } catch (error) {
+      toast.error("No se pudo cambiar la configuración", {
+        description: errorMessage(error, "Inténtalo de nuevo."),
+      })
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -110,6 +132,34 @@ function OrganizationSettingsPage() {
             <Label htmlFor="organizationCommunications">
               Usar comunicaciones por WhatsApp
             </Label>
+          </div>
+          <p className="mt-3 text-sm text-muted-foreground">
+            {communications.sharedSender
+              ? `Número compartido por los clubes: ${communications.sharedSender.displayPhone}.`
+              : "La organización todavía no tiene un número compartido. Los números los configura el equipo de la plataforma."}
+          </p>
+          <div className="mt-4 flex flex-col gap-2">
+            <Label htmlFor="phoneCountry">País de los teléfonos</Label>
+            <Select
+              value={communications.defaultCountry}
+              onValueChange={(value) => void saveCountry(value as PhoneCountry)}
+            >
+              <SelectTrigger id="phoneCountry" className="sm:max-w-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PHONE_COUNTRIES.map((country) => (
+                  <SelectItem key={country.code} value={country.code}>
+                    {country.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">
+              Los teléfonos de clientes guardados sin código de país se leen
+              como de este país. Los de otro país necesitan su código (por
+              ejemplo +598).
+            </p>
           </div>
         </SettingsSection>
       </SettingsSectionList>

@@ -11,8 +11,18 @@ import {
 import {
   BOT_DAILY_LIMIT,
   FAQ_MAX_LENGTH,
+  PHONE_COUNTRY_CODES,
   REMINDER_HOURS,
+  SENDER_MODES,
 } from "@/lib/communications"
+import { getClubSenders, getSharedSender } from "@/lib/whatsapp-senders.server"
+import { listCustomerMessageRecords } from "@/lib/customer-messages.server"
+import { AppError } from "@/lib/errors"
+
+export type {
+  CustomerMessage,
+  CustomerMessagePage,
+} from "@/lib/customer-messages.server"
 
 // The communications switches and settings: the organization's (Settings →
 // Organización, and its FAQ in Comunicaciones → Ajustes) and the active
@@ -24,7 +34,10 @@ export const getOrganizationCommunications = createServerFn({
   method: "GET",
 }).handler(async () => {
   await requirePermission("communications:manage")
-  return getOrganizationCommunicationsRecord()
+  return {
+    ...(await getOrganizationCommunicationsRecord()),
+    sharedSender: await getSharedSender(),
+  }
 })
 
 // Turning the module on or off isn't gated on it being on.
@@ -35,6 +48,16 @@ export const setCommunicationsEnabled = createServerFn({ method: "POST" })
     return updateOrganizationCommunicationsRecord({ enabled: data.enabled })
   })
 
+// How customers' phones without a country code are read, for every club.
+export const setPhoneCountry = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z.object({ defaultCountry: z.enum(PHONE_COUNTRY_CODES) }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    await requirePermission("communications:manage")
+    return updateOrganizationCommunicationsRecord(data)
+  })
+
 export const getCommunicationsSettings = createServerFn({
   method: "GET",
 }).handler(async () => {
@@ -43,6 +66,7 @@ export const getCommunicationsSettings = createServerFn({
   return {
     organization: await getOrganizationCommunicationsRecord(),
     club: await getClubCommunicationsRecord(clubId),
+    senders: await getClubSenders(clubId),
   }
 })
 
@@ -56,6 +80,7 @@ export const updateOrganizationFaq = createServerFn({ method: "POST" })
 const clubPatch = z
   .object({
     enabled: z.boolean(),
+    senderMode: z.enum(SENDER_MODES),
     botEnabled: z.boolean(),
     faq: faq.transform((s) => s.trim()),
     remindersEnabled: z.boolean(),
@@ -80,4 +105,25 @@ export const updateClubCommunications = createServerFn({ method: "POST" })
       await requireClubId("communications:manage"),
       data
     )
+  })
+
+// A customer's WhatsApp log, in every club: Owner, Admin and Manager
+// (communications:view), read only, when the organization uses the module.
+export const listCustomerMessages = createServerFn({ method: "GET" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        customerId: z.string().min(1),
+        cursor: z.string().min(1).max(500).optional(),
+      })
+      .parse(data)
+  )
+  .handler(async ({ data }) => {
+    await requirePermission("communications:view")
+    if (!(await getOrganizationCommunicationsRecord()).enabled)
+      throw new AppError(
+        "errors.communications.disabled",
+        "Las comunicaciones están desactivadas para la organización."
+      )
+    return listCustomerMessageRecords(data.customerId, data.cursor)
   })

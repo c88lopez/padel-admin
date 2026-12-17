@@ -7,6 +7,7 @@ import {
 } from "@/components/settings-section"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { errorMessage } from "@/lib/errors"
@@ -14,8 +15,13 @@ import {
   BOT_DAILY_LIMIT,
   FAQ_MAX_LENGTH,
   REMINDER_HOURS,
+  resolveSender,
 } from "@/lib/communications"
-import type { ClubCommunications } from "@/lib/communications"
+import type {
+  ClubCommunications,
+  SenderMode,
+  SenderSummary,
+} from "@/lib/communications"
 import {
   getCommunicationsSettings,
   updateClubCommunications,
@@ -76,7 +82,8 @@ function clamp(text: string, { min, max }: { min: number; max: number }) {
 
 function CommunicationsSettingsPage() {
   const router = useRouter()
-  const { organization, club } = Route.useLoaderData()
+  const { organization, club, senders } = Route.useLoaderData()
+  const sender = resolveSender(club.senderMode, senders)
   const [clubFaq, setClubFaq] = useSavedText(club.faq)
   const [orgFaq, setOrgFaq] = useSavedText(organization.faq)
   const [hours, setHours] = useSavedText(String(club.reminderHoursBefore))
@@ -129,14 +136,16 @@ function CommunicationsSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div
-        role="note"
-        className="rounded-2xl border p-4 text-sm text-muted-foreground"
-      >
-        WhatsApp todavía no está conectado: los envíos, el asistente y los
-        recordatorios empiezan a funcionar cuando se conecte un número. Ya
-        puedes preparar las plantillas, los grupos y estos ajustes.
-      </div>
+      {!sender && (
+        <div
+          role="note"
+          className="rounded-2xl border p-4 text-sm text-muted-foreground"
+        >
+          Este club todavía no tiene un número de WhatsApp: no se envía nada
+          hasta que el equipo de la plataforma configure uno. Ya puedes preparar
+          las plantillas, los grupos y estos ajustes.
+        </div>
+      )}
 
       <SettingsSectionList>
         <SettingsSection
@@ -155,6 +164,19 @@ function CommunicationsSettingsPage() {
                   ? "Comunicaciones activadas en el club"
                   : "Comunicaciones desactivadas en el club"
               )
+            }
+          />
+        </SettingsSection>
+
+        <SettingsSection
+          title="Número de WhatsApp"
+          description="Desde qué número escribe el club. El de la organización lo comparten todos los clubes que lo eligen."
+        >
+          <SenderChoice
+            mode={club.senderMode}
+            senders={senders}
+            onChange={(senderMode) =>
+              void saveClub({ senderMode }, "Número guardado")
             }
           />
         </SettingsSection>
@@ -276,5 +298,61 @@ function CommunicationsSettingsPage() {
         </SettingsSection>
       </SettingsSectionList>
     </div>
+  )
+}
+
+function SenderChoice({
+  mode,
+  senders,
+  onChange,
+}: {
+  mode: SenderMode
+  senders: { organization: SenderSummary | null; club: SenderSummary | null }
+  onChange: (mode: SenderMode) => void
+}) {
+  const options: {
+    mode: SenderMode
+    title: string
+    sender: SenderSummary | null
+  }[] = [
+    {
+      mode: "organization",
+      title: "El número de la organización",
+      sender: senders.organization,
+    },
+    { mode: "club", title: "Un número propio del club", sender: senders.club },
+  ]
+
+  return (
+    <RadioGroup
+      value={mode}
+      onValueChange={(value) => onChange(value as SenderMode)}
+      className="flex flex-col gap-3"
+    >
+      {options.map((option) => (
+        <div key={option.mode} className="flex items-start gap-3">
+          <RadioGroupItem
+            id={`sender-${option.mode}`}
+            value={option.mode}
+            className="mt-0.5"
+          />
+          <div>
+            <Label
+              htmlFor={`sender-${option.mode}`}
+              className="text-sm font-medium"
+            >
+              {option.title}
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              {option.sender
+                ? [option.sender.displayPhone, option.sender.label]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "Sin configurar"}
+            </p>
+          </div>
+        </div>
+      ))}
+    </RadioGroup>
   )
 }
