@@ -4814,12 +4814,22 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             (r) => r.fullName
           )
         ).toEqual(["Ana", "Bea"])
+        expect(await m.groups.listCustomerGroupRecords()).toMatchObject([
+          { name: "Martes", memberCount: 2, memberNames: ["Ana", "Bea"] },
+        ])
 
         await db.delete(customer).where(eq(customer.id, bea))
         const [listed] = await m.groups.listCustomerGroupRecords()
-        expect(listed).toMatchObject({ name: "Martes", memberCount: 1 })
+        expect(listed).toMatchObject({
+          name: "Martes",
+          memberCount: 1,
+          memberNames: ["Ana"],
+        })
 
         await m.groups.removeCustomerGroupMember(group.id, ana)
+        expect(await m.groups.listCustomerGroupRecords()).toMatchObject([
+          { memberCount: 0, memberNames: [] },
+        ])
         expect(await m.groups.listCustomerGroupMemberRecords(group.id)).toEqual(
           []
         )

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray } from "drizzle-orm"
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { customer, customerGroup, customerGroupMember } from "@/db/schema"
 import { AppError } from "@/lib/errors"
@@ -14,7 +14,12 @@ export interface CustomerGroupRecord {
   name: string
   description: string
   memberCount: number
+  // The first MEMBER_PREVIEW members' names, alphabetically, for the list's
+  // tooltip.
+  memberNames: string[]
 }
+
+export const MEMBER_PREVIEW = 20
 
 export interface CustomerGroupInput {
   name: string
@@ -71,12 +76,16 @@ export async function listCustomerGroupRecords(): Promise<
       name: customerGroup.name,
       description: customerGroup.description,
       memberCount: count(customerGroupMember.id),
+      memberNames: sql<
+        string[]
+      >`coalesce((array_agg(${customer.fullName} ORDER BY ${customer.fullName}) FILTER (WHERE ${customer.id} IS NOT NULL))[1:${sql.raw(String(MEMBER_PREVIEW))}], '{}')`,
     })
     .from(customerGroup)
     .leftJoin(
       customerGroupMember,
       eq(customerGroupMember.groupId, customerGroup.id)
     )
+    .leftJoin(customer, eq(customer.id, customerGroupMember.customerId))
     .where(eq(customerGroup.organizationId, organizationScope()))
     .groupBy(customerGroup.id)
     .orderBy(asc(customerGroup.name))
