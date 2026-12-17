@@ -16,9 +16,11 @@ import {
   SENDER_MODES,
 } from "@/lib/communications"
 import { getClubSenders, getSharedSender } from "@/lib/whatsapp-senders.server"
+import { estimateReminderCost } from "@/lib/reminder-cost.server"
 import { listCustomerMessageRecords } from "@/lib/customer-messages.server"
 import { AppError } from "@/lib/errors"
 
+export type { ReminderCostEstimate } from "@/lib/reminder-cost.server"
 export type {
   CustomerMessage,
   CustomerMessagePage,
@@ -67,6 +69,7 @@ export const getCommunicationsSettings = createServerFn({
     organization: await getOrganizationCommunicationsRecord(),
     club: await getClubCommunicationsRecord(clubId),
     senders: await getClubSenders(clubId),
+    reminderCost: await estimateReminderCost(clubId),
   }
 })
 

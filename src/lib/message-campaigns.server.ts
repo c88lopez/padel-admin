@@ -44,6 +44,9 @@ import {
 import { requireOrganizationTemplate } from "@/lib/message-templates.server"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { getClubSenders } from "@/lib/whatsapp-senders.server"
+import { estimateCost } from "@/lib/whatsapp-pricing"
+import type { CostEstimate } from "@/lib/whatsapp-pricing"
+import type { TemplateCategory } from "@/lib/message-templates"
 
 // Broadcasts (Comunicaciones → Envíos), no auth: one approved template from
 // the active club's number to the customers picked, directly or through
@@ -65,6 +68,9 @@ export interface CampaignPreview {
   skipped: { customerId: string; name: string; reason: SkipReason }[]
   skipCounts: Partial<Record<SkipReason, number>>
   maxRecipients: number
+  category: TemplateCategory
+  // What Meta charges for the messages, at its list rates.
+  cost: CostEstimate
 }
 
 export interface CampaignRecord {
@@ -213,6 +219,11 @@ export async function previewCampaign(
     skipped: plan.skipped,
     skipCounts: skipCounts(plan.skipped),
     maxRecipients: MAX_CAMPAIGN_RECIPIENTS,
+    category: template.category,
+    cost: estimateCost(
+      plan.recipients.map((r) => ({ whatsapp: r.to })),
+      template.category
+    ),
   }
 }
 

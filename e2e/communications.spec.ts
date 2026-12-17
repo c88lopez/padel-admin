@@ -113,6 +113,9 @@ test("saves the club's settings", async ({ page }) => {
   await enableCommunications(page)
   await page.goto("/communications/settings")
   await waitForHydration(page)
+  await expect(
+    page.getByText(/Costo mensual estimado de Meta: US\$/)
+  ).toBeVisible()
   const faq = page.getByLabel("Preguntas frecuentes del club")
   await faq.fill(`Pista: $20.000 (${Date.now()})`)
   await faq.blur()
