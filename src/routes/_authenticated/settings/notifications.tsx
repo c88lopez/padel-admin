@@ -1,6 +1,5 @@
-import { useMemo } from "react"
 import { createFileRoute } from "@tanstack/react-router"
-import { IconBrandWhatsapp, IconMail } from "@tabler/icons-react"
+import { IconMail } from "@tabler/icons-react"
 import { ensurePermission } from "@/lib/route-guards"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -9,8 +8,7 @@ import {
   SettingsSectionList,
 } from "@/components/settings-section"
 import { Switch } from "@/components/ui/switch"
-import { cn } from "@/lib/utils"
-import { DEFAULT_APP_SETTINGS, REMINDER_OFFSETS } from "@/lib/app-settings"
+import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
 import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 
 export const Route = createFileRoute("/_authenticated/settings/notifications")({
@@ -18,20 +16,6 @@ export const Route = createFileRoute("/_authenticated/settings/notifications")({
     ensurePermission(context.user.role, "settings:manage"),
   component: NotificationsSettingsPage,
 })
-
-const OFFSET_LABEL_KEYS = {
-  1: "1 hora",
-  2: "2 horas",
-  24: "1 día",
-  48: "2 días",
-} as const
-
-function buildReminderOffsets(): { hours: number; label: string }[] {
-  return REMINDER_OFFSETS.map((offset) => ({
-    hours: offset.hours,
-    label: OFFSET_LABEL_KEYS[offset.hours as keyof typeof OFFSET_LABEL_KEYS],
-  }))
-}
 
 function ToggleRow({
   title,
@@ -64,16 +48,6 @@ function NotificationsSettingsPage() {
     commit: update,
     replace,
   } = useAppSettingsSection("notifications")
-  const reminderOffsets = useMemo(() => buildReminderOffsets(), [])
-
-  function toggleOffset(hours: number) {
-    const has = notifications.reminderOffsets.includes(hours)
-    update({
-      reminderOffsets: has
-        ? notifications.reminderOffsets.filter((h) => h !== hours)
-        : [...notifications.reminderOffsets, hours].sort((a, b) => b - a),
-    })
-  }
 
   function reset() {
     replace(DEFAULT_APP_SETTINGS.notifications)
@@ -88,7 +62,9 @@ function NotificationsSettingsPage() {
         <div>
           <h2 className="text-lg font-medium">Notificaciones</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Elige cómo y cuándo se notifica a jugadores y personal.
+            Elige cómo y cuándo se notifica a jugadores y personal. Los mensajes
+            de WhatsApp y Telegram a clientes, recordatorios incluidos, se
+            configuran en Comunicaciones → Ajustes.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={reset}>
@@ -113,17 +89,6 @@ function NotificationsSettingsPage() {
                 })
               }
             />
-            <ToggleRow
-              title="WhatsApp"
-              description="Enviar notificaciones por WhatsApp."
-              icon={<IconBrandWhatsapp className="size-5" />}
-              checked={notifications.channels.whatsapp}
-              onChange={(checked) =>
-                update({
-                  channels: { ...notifications.channels, whatsapp: checked },
-                })
-              }
-            />
           </div>
         </SettingsSection>
 
@@ -143,16 +108,6 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
-              title="Recordatorios"
-              description="Antes de una próxima reserva."
-              checked={notifications.events.reminders}
-              onChange={(checked) =>
-                update({
-                  events: { ...notifications.events, reminders: checked },
-                })
-              }
-            />
-            <ToggleRow
               title="Cancelaciones"
               description="Cuando se cancela una reserva."
               checked={notifications.events.cancellations}
@@ -162,35 +117,6 @@ function NotificationsSettingsPage() {
                 })
               }
             />
-          </div>
-        </SettingsSection>
-
-        <SettingsSection
-          title="Tiempo de recordatorio"
-          description="Envía recordatorios con esta antelación al inicio de la reserva."
-        >
-          <div className="flex flex-wrap gap-2">
-            {reminderOffsets.map((offset) => {
-              const active = notifications.reminderOffsets.includes(
-                offset.hours
-              )
-              return (
-                <button
-                  key={offset.hours}
-                  type="button"
-                  disabled={!notifications.events.reminders}
-                  onClick={() => toggleOffset(offset.hours)}
-                  className={cn(
-                    "rounded-full border px-4 py-1.5 text-sm transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50",
-                    active
-                      ? "border-primary bg-primary/10 text-foreground"
-                      : "border-border text-muted-foreground"
-                  )}
-                >
-                  {`${offset.label} antes`}
-                </button>
-              )
-            })}
           </div>
         </SettingsSection>
 

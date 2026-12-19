@@ -22,6 +22,7 @@ The tables scoped to the organization instead of a club:
 | `whatsapp_contact` | WhatsApp consent belongs to a phone (`phone_key`), which may be several customers' (a family) or nobody's yet, across every club. |
 | `telegram_bot` | The organization's Telegram bot, shared by its clubs (one per organization). |
 | `telegram_contact` | A customer's linked Telegram chat and that chat's consent. Customers are the organization's, and a family's chat links several of them. |
+| `conversation` | A customer's chat with one of the organization's senders, for the inbox. A shared number spans clubs, so `club_id` (the club it's about, null until known) is data, not the tenant key: the inbox filters by it in its query. |
 | `whatsapp_sender` | The organization's WhatsApp numbers. One without a club is the number its clubs share; `club_id`, when set, is the club whose own number it is, as data rather than the tenant key. |
 
 `organization` itself is the only table with neither: the request's host picks it by slug, before anything is scoped.

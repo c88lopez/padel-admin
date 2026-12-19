@@ -1,10 +1,9 @@
-import { and, eq, like, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { customer, telegramBot, telegramContact } from "@/db/schema"
 import type { TelegramBot } from "@/db/schema"
 import { ApiError } from "@/lib/api-auth"
-import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
 import * as service from "@/lib/communications-service.server"
 import type { WhatsappConsent } from "@/lib/communications"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
@@ -23,7 +22,7 @@ import {
   readLinkToken,
   telegramLink,
 } from "@/lib/telegram-link.server"
-import { whatsappNumber } from "@/lib/whatsapp-numbers"
+import { customersWithPhone } from "@/lib/whatsapp-contacts.server"
 
 // The organization's Telegram bot and the customers linked to it (no auth).
 // The platform API provisions the bot; customers link their chat with their
@@ -232,7 +231,7 @@ export const receivedTelegramMessage = z.object({
 })
 export type ReceivedTelegramMessage = z.output<typeof receivedTelegramMessage>
 
-async function chatRows(botId: string, chatId: string) {
+export async function chatRows(botId: string, chatId: string) {
   return db
     .select({
       customerId: telegramContact.customerId,
@@ -248,7 +247,7 @@ async function chatRows(botId: string, chatId: string) {
 
 // Links the customers to the chat. The chat's consent, when it has rows
 // already, is theirs too: consent belongs to the person typing.
-async function linkChat(
+export async function linkChat(
   botId: string,
   chatId: string,
   customerIds: readonly string[]
@@ -291,50 +290,23 @@ async function linkChat(
     return consent ?? "unknown"
   })
 }
-// The organization's customers with that phone: a family links all of them.
-// Telegram gives the number in international form; customers' phones are
-// free text, so both go through whatsappNumber (Argentina's mobile 9 too).
-async function customersWithPhone(
-  digits: string
-): Promise<{ id: string; fullName: string }[]> {
-  const { defaultCountry } = await getOrganizationCommunicationsRecord()
-  const shared = whatsappNumber(`+${digits}`, defaultCountry) ?? digits
-  const tail = shared.slice(-8)
-  if (tail.length < 8) return []
-  const candidates = await db
-    .select({
-      id: customer.id,
-      fullName: customer.fullName,
-      phone: customer.phone,
-    })
-    .from(customer)
-    .where(
-      and(
-        eq(customer.organizationId, organizationScope()),
-        like(customer.phoneKey, `%${tail}`)
-      )
-    )
-  return candidates.filter(
-    (c) => whatsappNumber(c.phone, defaultCountry) === shared
-  )
-}
-
 /**
  * Answers a customer's Telegram message: links the chat (personal link or
- * shared phone) and records consent; the rest waits for the inbox. Runs
+ * shared phone) and records consent. Returns the chat's customers when the
+ * message is for the inbox (anything else from a linked chat), else null. Runs
  * again when the service redelivers the event: the writes are upserts and
  * the answer's idempotency key is the message's, so it's sent once.
  */
 export async function handleTelegramMessage(
   message: ReceivedTelegramMessage
-): Promise<void> {
+): Promise<string[] | null> {
   const bot = await getTelegramBot()
   if (bot?.id !== message.senderId) {
     logger.warn(
       { messageId: message.id },
       "telegram message for a bot this organization doesn't have"
     )
-    return
+    return null
   }
   const chatId = message.contactId
   const organization =
@@ -374,28 +346,28 @@ export async function handleTelegramMessage(
         : null
       if (!found) {
         await askPhone(botTexts.badLink(organization))
-        return
+        return null
       }
       await greet([found.id], [found.fullName])
-      return
+      return null
     }
     case "phone": {
       const matches = await customersWithPhone(action.digits)
       if (matches.length === 0) {
         await reply(botTexts.phoneUnknown(organization))
-        return
+        return null
       }
       await greet(
         matches.map((m) => m.id),
         matches.map((m) => m.fullName)
       )
-      return
+      return null
     }
     case "consent": {
       const current = linked.at(0)
       if (!current) {
         await askPhone(botTexts.askPhone(organization))
-        return
+        return null
       }
       await db
         .update(telegramContact)
@@ -412,16 +384,16 @@ export async function handleTelegramMessage(
           )
         )
       await reply(botTexts.consent(action.answer))
-      return
+      return null
     }
     case "alreadyLinked":
       await reply(botTexts.alreadyLinked(organization))
-      return
+      return null
     case "askPhone":
       await askPhone(botTexts.askPhone(organization))
-      return
+      return null
     case "none":
-      return
+      return linked.map((l) => l.customerId)
   }
 }
 

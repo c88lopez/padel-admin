@@ -4,11 +4,15 @@ import { ApiError } from "@/lib/api-auth"
 import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { logger } from "@/lib/logger.server"
 import { TEMPLATE_CATEGORIES } from "@/lib/message-templates"
+import { CHANNELS } from "@/lib/conversations"
+import { recordInboundMessage } from "@/lib/conversations.server"
+import type { InboundMessage } from "@/lib/conversations.server"
 import {
   handleTelegramMessage,
   receivedTelegramMessage,
   unlinkBlockedChat,
 } from "@/lib/telegram.server"
+import { handleWhatsappMessage } from "@/lib/whatsapp-inbound.server"
 
 // The events the communications service posts to /api/communications/events
 // (src/events/ in its repo). Each is signed over "<timestamp>.<body>" with the
@@ -65,14 +69,21 @@ export const serviceEvent = z.discriminatedUnion("type", [
       rejectionReason: z.string().nullable(),
     }),
   }),
-  // Telegram's are the bot's (linking and consent, telegram.server.ts); the
-  // rest waits for the inbox and reservation confirmations, acknowledged
-  // until then. Statuses stay in the service, which the log reads, except a
-  // Telegram delivery refused for good, which unlinks the chat.
+  // A customer's message: Telegram's bot links chats and records consent
+  // (telegram.server.ts), WhatsApp's BAJA and ALTA change consent, and the
+  // rest goes to the inbox. Statuses stay in the service, which the log
+  // reads, except a Telegram delivery refused for good, which unlinks the
+  // chat.
   z.object({
     ...envelope,
     type: z.literal("message.received"),
-    data: z.looseObject({ message: z.looseObject({}) }),
+    data: z.looseObject({
+      message: z.looseObject({}),
+      replyTo: z
+        .object({ metadata: z.looseObject({}).nullable().optional() })
+        .nullable()
+        .optional(),
+    }),
   }),
   z.object({
     ...envelope,
@@ -91,6 +102,37 @@ export type ServiceEvent = z.output<typeof serviceEvent>
  * the bot (Telegram's 403, "Forbidden: ..."), from the metadata every
  * Telegram message carries.
  */
+// What message.received carries, as far as the inbox reads it.
+export const receivedMessage = z.object({
+  id: z.string().min(1),
+  senderId: z.string().min(1),
+  channel: z.enum(CHANNELS),
+  contactId: z.string().min(1),
+  contactName: z.string().nullable().optional(),
+  kind: z.string(),
+  body: z.string(),
+})
+
+/** The inbox's view of a received message, timed by the event. */
+export function inboundMessage(
+  message: z.output<typeof receivedMessage>,
+  replyTo: { metadata?: Record<string, unknown> | null } | null | undefined,
+  receivedAt: Date
+): InboundMessage & { kind: string } {
+  const clubId = replyTo?.metadata?.clubId
+  return {
+    id: message.id,
+    channel: message.channel,
+    senderId: message.senderId,
+    contactId: message.contactId,
+    contactName: message.contactName ?? null,
+    kind: message.kind,
+    body: message.body,
+    receivedAt,
+    replyToClubId: typeof clubId === "string" ? clubId : null,
+  }
+}
+
 export function blockedTelegramChat(data: {
   status: string
   error?: string | null
@@ -109,8 +151,25 @@ export function blockedTelegramChat(data: {
  */
 export async function handleServiceEvent(event: ServiceEvent): Promise<void> {
   if (event.type === "message.received") {
+    const parsed = receivedMessage.safeParse(event.data.message)
+    if (!parsed.success) {
+      logger.warn({ eventId: event.id }, "unreadable message.received")
+      return
+    }
+    const message = inboundMessage(
+      parsed.data,
+      event.data.replyTo,
+      event.occurredAt
+    )
+    if (message.channel === "whatsapp") {
+      await handleWhatsappMessage(message)
+      return
+    }
     const telegram = receivedTelegramMessage.safeParse(event.data.message)
-    if (telegram.success) await handleTelegramMessage(telegram.data)
+    if (!telegram.success) return
+    const customerIds = await handleTelegramMessage(telegram.data)
+    if (customerIds)
+      await recordInboundMessage(message, { customerIds, needsAttention: true })
     return
   }
   if (event.type === "message.status") {

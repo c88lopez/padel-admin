@@ -26,9 +26,9 @@ interface Message {
   tenantId: string
   senderId: string
   channel: "whatsapp" | "telegram"
-  direction: "out"
+  direction: "in" | "out"
   contactId: string
-  contactName: null
+  contactName: string | null
   kind: "template" | "text"
   body: string
   buttons: unknown[]
@@ -83,6 +83,31 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (path === "/__test/templates")
     return send(res, 200, [...templates.values()])
   if (path === "/__test/messages") return send(res, 200, messages)
+  // A customer's message, as Meta or Telegram would deliver it: the spec
+  // then posts the message.received event to the app with it.
+  if (path === "/__test/inbound" && method === "POST") {
+    const body = await readJson(req)
+    const stored: Message = {
+      id: randomUUID(),
+      tenantId: String(body.tenantId),
+      senderId: String(body.senderId),
+      channel: body.channel === "telegram" ? "telegram" : "whatsapp",
+      direction: "in",
+      contactId: String(body.contactId),
+      contactName: (body.contactName as string | undefined) ?? null,
+      kind: "text",
+      body: String(body.body),
+      buttons: [],
+      requestContact: null,
+      status: "received",
+      error: null,
+      metadata: {},
+      idempotencyKey: randomUUID(),
+      createdAt: new Date().toISOString(),
+    }
+    messages.push(stored)
+    return send(res, 201, stored)
+  }
   const statusRoute = /^\/__test\/templates\/([^/]+)\/status$/.exec(path)
   if (statusRoute && method === "POST") {
     const template = templates.get(statusRoute[1])
@@ -263,6 +288,19 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       })
     )
     return send(res, 200, { messages: sent })
+  }
+
+  const thread = /^conversations\/([^/]+)\/([^/]+)\/messages$/.exec(rest)
+  if (thread && method === "GET") {
+    const found = messages
+      .filter(
+        (m) =>
+          m.tenantId === tenantId &&
+          m.senderId === decodeURIComponent(thread[1]) &&
+          m.contactId === decodeURIComponent(thread[2])
+      )
+      .reverse()
+    return send(res, 200, { messages: found, nextCursor: null })
   }
 
   if (rest === "messages" && method === "GET") {

@@ -1,9 +1,12 @@
+import { and, eq, like } from "drizzle-orm"
 import { db } from "@/db"
-import { whatsappContact } from "@/db/schema"
+import { customer, whatsappContact } from "@/db/schema"
+import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
 import type { ConsentSource, WhatsappConsent } from "@/lib/communications"
 import { AppError } from "@/lib/errors"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { phoneKey } from "@/lib/person-keys"
+import { whatsappNumber } from "@/lib/whatsapp-numbers"
 
 // WhatsApp consent per phone (no auth). Everyone with the same digits shares
 // it, so changing it from one customer changes it for the family.
@@ -34,4 +37,36 @@ export async function setWhatsappConsent(
       target: [whatsappContact.organizationId, whatsappContact.phoneKey],
       set: values,
     })
+}
+
+/**
+ * The organization's customers whose phone is that number (international
+ * digits, as WhatsApp and Telegram give it): a family shares one. Phones are
+ * free text, so both sides go through whatsappNumber (Argentina's mobile 9
+ * too).
+ */
+export async function customersWithPhone(
+  digits: string
+): Promise<{ id: string; fullName: string; phoneKey: string | null }[]> {
+  const { defaultCountry } = await getOrganizationCommunicationsRecord()
+  const shared = whatsappNumber(`+${digits}`, defaultCountry) ?? digits
+  const tail = shared.slice(-8)
+  if (tail.length < 8) return []
+  const candidates = await db
+    .select({
+      id: customer.id,
+      fullName: customer.fullName,
+      phone: customer.phone,
+      phoneKey: customer.phoneKey,
+    })
+    .from(customer)
+    .where(
+      and(
+        eq(customer.organizationId, organizationScope()),
+        like(customer.phoneKey, `%${tail}`)
+      )
+    )
+  return candidates
+    .filter((c) => whatsappNumber(c.phone, defaultCountry) === shared)
+    .map((c) => ({ id: c.id, fullName: c.fullName, phoneKey: c.phoneKey }))
 }

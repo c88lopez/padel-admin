@@ -29,6 +29,7 @@ import { Route as AuthenticatedCoachesIndexRouteImport } from './routes/_authent
 import { Route as AuthenticatedCoachesClassesRouteImport } from './routes/_authenticated/coaches/classes'
 import { Route as AuthenticatedCommunicationsIndexRouteImport } from './routes/_authenticated/communications/index'
 import { Route as AuthenticatedCommunicationsCampaignsRouteImport } from './routes/_authenticated/communications/campaigns'
+import { Route as AuthenticatedCommunicationsConversationsRouteImport } from './routes/_authenticated/communications/conversations'
 import { Route as AuthenticatedCommunicationsGroupsRouteImport } from './routes/_authenticated/communications/groups'
 import { Route as AuthenticatedCommunicationsSettingsRouteImport } from './routes/_authenticated/communications/settings'
 import { Route as AuthenticatedCommunicationsTemplatesRouteImport } from './routes/_authenticated/communications/templates'
@@ -163,6 +164,12 @@ const AuthenticatedCommunicationsCampaignsRoute =
   AuthenticatedCommunicationsCampaignsRouteImport.update({
     id: '/campaigns',
     path: '/campaigns',
+    getParentRoute: () => AuthenticatedCommunicationsRoute,
+  } as any)
+const AuthenticatedCommunicationsConversationsRoute =
+  AuthenticatedCommunicationsConversationsRouteImport.update({
+    id: '/conversations',
+    path: '/conversations',
     getParentRoute: () => AuthenticatedCommunicationsRoute,
   } as any)
 const AuthenticatedCommunicationsGroupsRoute =
@@ -359,6 +366,7 @@ export interface FileRoutesByFullPath {
   '/player/': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
   '/communications/campaigns': typeof AuthenticatedCommunicationsCampaignsRoute
+  '/communications/conversations': typeof AuthenticatedCommunicationsConversationsRoute
   '/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
   '/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
   '/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
@@ -406,6 +414,7 @@ export interface FileRoutesByTo {
   '/player': typeof PlayerIndexRoute
   '/coaches/classes': typeof AuthenticatedCoachesClassesRoute
   '/communications/campaigns': typeof AuthenticatedCommunicationsCampaignsRoute
+  '/communications/conversations': typeof AuthenticatedCommunicationsConversationsRoute
   '/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
   '/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
   '/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
@@ -458,6 +467,7 @@ export interface FileRoutesById {
   '/player/': typeof PlayerIndexRoute
   '/_authenticated/coaches/classes': typeof AuthenticatedCoachesClassesRoute
   '/_authenticated/communications/campaigns': typeof AuthenticatedCommunicationsCampaignsRoute
+  '/_authenticated/communications/conversations': typeof AuthenticatedCommunicationsConversationsRoute
   '/_authenticated/communications/groups': typeof AuthenticatedCommunicationsGroupsRoute
   '/_authenticated/communications/settings': typeof AuthenticatedCommunicationsSettingsRoute
   '/_authenticated/communications/templates': typeof AuthenticatedCommunicationsTemplatesRoute
@@ -510,6 +520,7 @@ export interface FileRouteTypes {
     | '/player/'
     | '/coaches/classes'
     | '/communications/campaigns'
+    | '/communications/conversations'
     | '/communications/groups'
     | '/communications/settings'
     | '/communications/templates'
@@ -557,6 +568,7 @@ export interface FileRouteTypes {
     | '/player'
     | '/coaches/classes'
     | '/communications/campaigns'
+    | '/communications/conversations'
     | '/communications/groups'
     | '/communications/settings'
     | '/communications/templates'
@@ -608,6 +620,7 @@ export interface FileRouteTypes {
     | '/player/'
     | '/_authenticated/coaches/classes'
     | '/_authenticated/communications/campaigns'
+    | '/_authenticated/communications/conversations'
     | '/_authenticated/communications/groups'
     | '/_authenticated/communications/settings'
     | '/_authenticated/communications/templates'
@@ -805,6 +818,13 @@ declare module '@tanstack/react-router' {
       path: '/campaigns'
       fullPath: '/communications/campaigns'
       preLoaderRoute: typeof AuthenticatedCommunicationsCampaignsRouteImport
+      parentRoute: typeof AuthenticatedCommunicationsRoute
+    }
+    '/_authenticated/communications/conversations': {
+      id: '/_authenticated/communications/conversations'
+      path: '/conversations'
+      fullPath: '/communications/conversations'
+      preLoaderRoute: typeof AuthenticatedCommunicationsConversationsRouteImport
       parentRoute: typeof AuthenticatedCommunicationsRoute
     }
     '/_authenticated/communications/groups': {
@@ -1015,6 +1035,7 @@ declare module '@tanstack/react-router' {
 
 interface AuthenticatedCommunicationsRouteChildren {
   AuthenticatedCommunicationsCampaignsRoute: typeof AuthenticatedCommunicationsCampaignsRoute
+  AuthenticatedCommunicationsConversationsRoute: typeof AuthenticatedCommunicationsConversationsRoute
   AuthenticatedCommunicationsGroupsRoute: typeof AuthenticatedCommunicationsGroupsRoute
   AuthenticatedCommunicationsSettingsRoute: typeof AuthenticatedCommunicationsSettingsRoute
   AuthenticatedCommunicationsTemplatesRoute: typeof AuthenticatedCommunicationsTemplatesRoute
@@ -1025,6 +1046,8 @@ const AuthenticatedCommunicationsRouteChildren: AuthenticatedCommunicationsRoute
   {
     AuthenticatedCommunicationsCampaignsRoute:
       AuthenticatedCommunicationsCampaignsRoute,
+    AuthenticatedCommunicationsConversationsRoute:
+      AuthenticatedCommunicationsConversationsRoute,
     AuthenticatedCommunicationsGroupsRoute:
       AuthenticatedCommunicationsGroupsRoute,
     AuthenticatedCommunicationsSettingsRoute:

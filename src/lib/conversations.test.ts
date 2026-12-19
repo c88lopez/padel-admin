@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest"
+import {
+  messagePreview,
+  optKeywordReply,
+  replyWindow,
+  resolveConversationClub,
+} from "@/lib/conversations"
+
+describe("resolveConversationClub", () => {
+  const none = {
+    replyToClubId: null,
+    senderClubId: null,
+    currentClubId: null,
+    bookingClubIds: [],
+    candidateClubIds: ["a", "b"],
+  }
+
+  it("follows the message being answered first", () => {
+    expect(
+      resolveConversationClub({
+        ...none,
+        replyToClubId: "b",
+        currentClubId: "a",
+      })
+    ).toBe("b")
+  })
+
+  it("ignores an answered club that no longer uses the number", () => {
+    expect(
+      resolveConversationClub({
+        ...none,
+        replyToClubId: "gone",
+        currentClubId: "a",
+      })
+    ).toBe("a")
+  })
+
+  it("uses the club whose own number it is", () => {
+    expect(
+      resolveConversationClub({
+        ...none,
+        senderClubId: "c",
+        candidateClubIds: ["c"],
+        currentClubId: "a",
+      })
+    ).toBe("c")
+  })
+
+  it("keeps the conversation's club, then the one club the customer books in", () => {
+    expect(resolveConversationClub({ ...none, currentClubId: "a" })).toBe("a")
+    expect(
+      resolveConversationClub({ ...none, bookingClubIds: ["b", "b", "x"] })
+    ).toBe("b")
+  })
+
+  it("can't tell with bookings in several clubs, unless only one uses the number", () => {
+    expect(
+      resolveConversationClub({ ...none, bookingClubIds: ["a", "b"] })
+    ).toBeNull()
+    expect(resolveConversationClub(none)).toBeNull()
+    expect(resolveConversationClub({ ...none, candidateClubIds: ["a"] })).toBe(
+      "a"
+    )
+  })
+})
+
+describe("replyWindow", () => {
+  const now = new Date("2026-12-19T12:00:00Z")
+
+  it("is always open on Telegram", () => {
+    expect(replyWindow("telegram", null, now)).toEqual({
+      open: true,
+      expiresAt: null,
+    })
+  })
+
+  it("is open for 24 hours after the customer's last WhatsApp message", () => {
+    const last = new Date("2026-12-18T13:00:00Z")
+    expect(replyWindow("whatsapp", last, now)).toEqual({
+      open: true,
+      expiresAt: new Date("2026-12-19T13:00:00Z"),
+    })
+    expect(
+      replyWindow("whatsapp", new Date("2026-12-18T11:59:00Z"), now).open
+    ).toBe(false)
+  })
+
+  it("is closed when the customer never wrote", () => {
+    expect(replyWindow("whatsapp", null, now)).toEqual({
+      open: false,
+      expiresAt: null,
+    })
+  })
+})
+
+describe("optKeywordReply", () => {
+  it("confirms each keyword and says how to undo it", () => {
+    expect(optKeywordReply("opt_out", "Padel Club")).toContain("ALTA")
+    expect(optKeywordReply("opt_out", "Padel Club")).toContain("Padel Club")
+    expect(optKeywordReply("opt_in", "Padel Club")).toContain("BAJA")
+  })
+})
+
+describe("messagePreview", () => {
+  it("keeps one line", () => {
+    expect(messagePreview("  Hola\n\n¿tienen  pista? ")).toBe(
+      "Hola ¿tienen pista?"
+    )
+  })
+
+  it("cuts long messages", () => {
+    const preview = messagePreview("a".repeat(300))
+    expect(preview).toHaveLength(140)
+    expect(preview.endsWith("…")).toBe(true)
+  })
+})
