@@ -91,9 +91,15 @@ interface Props {
   onSaved?: () => void
   // The organization uses WhatsApp communications: show the phone's consent.
   showWhatsappConsent?: boolean
+  // A new customer's name and phone, known already (from a conversation).
+  prefill?: Pick<CustomerData, "fullName" | "phone">
 }
 
-function toValues(customer?: CustomerData): FormInput {
+function toValues(
+  customer?: CustomerData,
+  prefill?: Props["prefill"]
+): FormInput {
+  if (!customer && prefill) return { ...toValues(), ...prefill }
   return customer
     ? { ...customer, whatsappConsent: customer.whatsappConsent ?? "unknown" }
     : {
@@ -112,6 +118,7 @@ export function NewCustomerDrawer({
   trigger,
   customer,
   showWhatsappConsent = false,
+  prefill,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSaved,
@@ -132,12 +139,12 @@ export function NewCustomerDrawer({
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
-    defaultValues: toValues(customer),
+    defaultValues: toValues(customer, prefill),
   })
 
   useEffect(() => {
     if (open) {
-      form.reset(toValues(customer))
+      form.reset(toValues(customer, prefill))
       reset()
       setExistingId(null)
     }

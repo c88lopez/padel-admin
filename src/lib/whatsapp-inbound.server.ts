@@ -1,0 +1,53 @@
+import * as service from "@/lib/communications-service.server"
+import { optKeywordReply } from "@/lib/conversations"
+import { recordInboundMessage } from "@/lib/conversations.server"
+import type { InboundMessage } from "@/lib/conversations.server"
+import { optKeyword } from "@/lib/opt-keywords"
+import { organizationScope } from "@/lib/organization-scope.server"
+import { getOrganizationRecord } from "@/lib/organizations.server"
+import {
+  customersWithPhone,
+  setWhatsappConsent,
+} from "@/lib/whatsapp-contacts.server"
+
+/**
+ * A customer's WhatsApp message (no auth): BAJA and ALTA change the phone's
+ * consent and get a fixed answer; anything else goes to the inbox, flagged
+ * for staff until the assistant answers there (step 5b). Runs again when the
+ * service redelivers the event: consent is an upsert, the answer's key is
+ * the message's, and the inbox counts a message once.
+ */
+export async function handleWhatsappMessage(
+  message: InboundMessage & { kind: string }
+): Promise<void> {
+  const customers = await customersWithPhone(message.contactId)
+  const keyword = message.kind === "text" ? optKeyword(message.body) : null
+  if (keyword) {
+    // Consent is kept by the phone's digits as typed on the customer, which
+    // may lack the country code: set it on those and on the number itself.
+    const keys = new Set([
+      message.contactId,
+      ...customers.flatMap((c) => (c.phoneKey ? [c.phoneKey] : [])),
+    ])
+    for (const key of keys)
+      await setWhatsappConsent(
+        key,
+        keyword === "opt_out" ? "opted_out" : "opted_in",
+        "customer",
+        null
+      )
+    const organization =
+      (await getOrganizationRecord(organizationScope()))?.name ?? ""
+    await service.sendMessage(organizationScope(), {
+      senderId: message.senderId,
+      to: message.contactId,
+      text: optKeywordReply(keyword, organization),
+      metadata: { purpose: "keyword" },
+      idempotencyKey: `whatsapp-reply:${message.id}`,
+    })
+  }
+  await recordInboundMessage(message, {
+    customerIds: customers.map((c) => c.id),
+    needsAttention: !keyword,
+  })
+}

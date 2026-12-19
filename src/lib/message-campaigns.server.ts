@@ -48,6 +48,7 @@ import {
 import { requireOrganizationTemplate } from "@/lib/message-templates.server"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { getClubSenders } from "@/lib/whatsapp-senders.server"
+import { noteOutboundClub } from "@/lib/conversation-club.server"
 import { estimateCost } from "@/lib/whatsapp-pricing"
 import type { CostEstimate } from "@/lib/whatsapp-pricing"
 import type { TemplateCategory } from "@/lib/message-templates"
@@ -144,6 +145,37 @@ async function loadCandidates(
   }))
 }
 
+const fail = (code: string, message: string) =>
+  new AppError(`errors.campaign.${code}`, message)
+
+/** What a template's club variables are filled with: the club's profile. */
+export async function loadBroadcastClub(
+  clubId: string
+): Promise<BroadcastClub> {
+  const clubRecord = await getClubRecord(clubId)
+  const { general } = await getAppSettingsRecord(clubId)
+  return {
+    name: clubRecord?.name ?? "",
+    address: general.address,
+    phone: general.phone,
+  }
+}
+
+/** Meta refuses a message with an empty parameter: say which to fill in. */
+export function assertClubValues(
+  variables: ReturnType<typeof toMetaBody>["variables"],
+  club: BroadcastClub
+): void {
+  const missing = missingClubValues(variables, club)
+  if (missing.length > 0)
+    throw fail(
+      "missingClubValues",
+      `La plantilla usa datos que el club no tiene cargados: ${missing
+        .map((name) => VARIABLE_LABELS[name])
+        .join(", ")}. Complétalos en Configuración → General.`
+    )
+}
+
 interface CampaignPlan {
   template: Awaited<ReturnType<typeof requireOrganizationTemplate>>
   sender: SenderSummary | null
@@ -152,9 +184,6 @@ interface CampaignPlan {
   variables: ReturnType<typeof toMetaBody>["variables"]
   plan: RecipientPlan
 }
-
-const fail = (code: string, message: string) =>
-  new AppError(`errors.campaign.${code}`, message)
 
 async function planCampaign(
   clubId: string,
@@ -187,22 +216,9 @@ async function planCampaign(
       ? "ok"
       : "notApproved"
 
-  const clubRecord = await getClubRecord(clubId)
-  const { general } = await getAppSettingsRecord(clubId)
-  const club = {
-    name: clubRecord?.name ?? "",
-    address: general.address,
-    phone: general.phone,
-  }
+  const club = await loadBroadcastClub(clubId)
   const { variables } = toMetaBody(template.body)
-  const missing = missingClubValues(variables, club)
-  if (missing.length > 0)
-    throw fail(
-      "missingClubValues",
-      `La plantilla usa datos que el club no tiene cargados: ${missing
-        .map((name) => VARIABLE_LABELS[name])
-        .join(", ")}. Complétalos en Configuración → General.`
-    )
+  assertClubValues(variables, club)
 
   const plan = planRecipients(
     await loadCandidates(request.groupIds, request.customerIds),
@@ -341,6 +357,21 @@ export async function sendCampaignRecord(
       throw error
     }
   })
+  // Answers to it land in this club's inbox, on a shared number too.
+  if (sender)
+    await noteOutboundClub(
+      "whatsapp",
+      sender.id,
+      plan.recipients.filter((r) => r.channel === "whatsapp").map((r) => r.to),
+      clubId
+    )
+  if (bot)
+    await noteOutboundClub(
+      "telegram",
+      bot.id,
+      plan.recipients.filter((r) => r.channel === "telegram").map((r) => r.to),
+      clubId
+    )
   return {
     recipientCount: plan.recipients.length,
     skippedCount: plan.skipped.length,

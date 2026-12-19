@@ -301,3 +301,19 @@ export function listMessages(
   if (filter.limit) query.set("limit", String(filter.limit))
   return call("GET", `${tenant(tenantId)}/messages?${query.toString()}`)
 }
+
+/** One conversation's messages (a sender with a contact), newest first. */
+export function listConversationMessages(
+  tenantId: string,
+  senderId: string,
+  contactId: string,
+  filter: { cursor?: string; limit?: number } = {}
+): Promise<MessagePage> {
+  const query = new URLSearchParams()
+  if (filter.cursor) query.set("cursor", filter.cursor)
+  if (filter.limit) query.set("limit", String(filter.limit))
+  return call(
+    "GET",
+    `${tenant(tenantId)}/conversations/${encodeURIComponent(senderId)}/${encodeURIComponent(contactId)}/messages?${query.toString()}`
+  )
+}

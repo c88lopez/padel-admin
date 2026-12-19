@@ -78,21 +78,21 @@ test.describe("club settings", () => {
     await page.goto("/settings/notifications")
     await waitForHydration(page)
 
-    const whatsapp = notifSwitch(page, "WhatsApp")
-    await expect(whatsapp).toBeVisible()
-    const before = await whatsapp.getAttribute("aria-checked")
+    const email = notifSwitch(page, "Correo electrónico")
+    await expect(email).toBeVisible()
+    const before = await email.getAttribute("aria-checked")
     const after = before === "true" ? "false" : "true"
-    await saving(page, () => whatsapp.click())
-    await expect(whatsapp).toHaveAttribute("aria-checked", after)
+    await saving(page, () => email.click())
+    await expect(email).toHaveAttribute("aria-checked", after)
 
     await page.reload()
     await waitForHydration(page)
-    await expect(notifSwitch(page, "WhatsApp")).toHaveAttribute(
+    await expect(notifSwitch(page, "Correo electrónico")).toHaveAttribute(
       "aria-checked",
       after
     )
 
-    await saving(page, () => notifSwitch(page, "WhatsApp").click())
+    await saving(page, () => notifSwitch(page, "Correo electrónico").click())
   })
 
   test("password policy switches persist", async ({ page }) => {

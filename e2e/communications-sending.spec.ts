@@ -115,13 +115,14 @@ test("the platform API registers the organization's shared number", async ({
 
   const list = await request.get(SENDERS, { headers: auth })
   expect((await list.json()) as unknown).toEqual({
-    senders: [
+    // The inbox spec adds North Branch's own number meanwhile.
+    senders: expect.arrayContaining([
       expect.objectContaining({
         phoneNumberId: PHONE_NUMBER_ID,
         clubId: null,
         displayPhone: "+54 9 11 5555 0000",
       }),
-    ],
+    ]),
   })
 
   // The organization's numbers share one business account, and it has one

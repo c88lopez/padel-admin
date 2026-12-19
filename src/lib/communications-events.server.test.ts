@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   blockedTelegramChat,
   eventSignature,
@@ -7,13 +7,23 @@ import {
   verifyEventSignature,
 } from "@/lib/communications-events.server"
 import { applyTemplateStatus } from "@/lib/message-templates.server"
+import { recordInboundMessage } from "@/lib/conversations.server"
 import { handleTelegramMessage, unlinkBlockedChat } from "@/lib/telegram.server"
+import { handleWhatsappMessage } from "@/lib/whatsapp-inbound.server"
 
 // Hoisted above the imports by vitest.
 vi.mock("@/lib/message-templates.server", () => ({
   applyTemplateStatus: vi.fn(() => Promise.resolve("applied")),
 }))
-vi.mock("@/lib/logger.server", () => ({ logger: { info: vi.fn() } }))
+vi.mock("@/lib/logger.server", () => ({
+  logger: { info: vi.fn(), warn: vi.fn() },
+}))
+vi.mock("@/lib/conversations.server", () => ({
+  recordInboundMessage: vi.fn(() => Promise.resolve()),
+}))
+vi.mock("@/lib/whatsapp-inbound.server", () => ({
+  handleWhatsappMessage: vi.fn(() => Promise.resolve()),
+}))
 vi.mock("@/lib/telegram.server", async () => {
   const { z } = await import("zod")
   return {
@@ -21,7 +31,7 @@ vi.mock("@/lib/telegram.server", async () => {
       id: z.string(),
       channel: z.literal("telegram"),
     }),
-    handleTelegramMessage: vi.fn(() => Promise.resolve()),
+    handleTelegramMessage: vi.fn(() => Promise.resolve(null)),
     unlinkBlockedChat: vi.fn(() => Promise.resolve()),
   }
 })
@@ -170,21 +180,65 @@ describe("handleServiceEvent, Telegram", () => {
     occurredAt: new Date("2026-12-17T12:00:00Z"),
   }
 
-  it("hands Telegram messages to the bot, and only those", async () => {
-    await handleServiceEvent({
+  const received = (
+    message: Record<string, unknown>,
+    replyTo: { metadata: Record<string, unknown> } | null = null
+  ) =>
+    handleServiceEvent({
       ...envelope,
       type: "message.received",
-      data: { message: { id: "m1", channel: "telegram" } },
+      data: {
+        message: {
+          senderId: "s1",
+          contactId: "5491122223333",
+          contactName: "Ana",
+          kind: "text",
+          body: "hola",
+          ...message,
+        },
+        replyTo,
+      },
     })
-    await handleServiceEvent({
-      ...envelope,
-      type: "message.received",
-      data: { message: { id: "m2", channel: "whatsapp" } },
-    })
-    expect(handleTelegramMessage).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(handleTelegramMessage).mock.calls[0][0]).toMatchObject({
+
+  beforeEach(() => vi.clearAllMocks())
+
+  it("hands WhatsApp messages to the keywords and the inbox, with the club they answer", async () => {
+    await received(
+      { id: "m1", channel: "whatsapp" },
+      { metadata: { clubId: "c1" } }
+    )
+    expect(handleTelegramMessage).not.toHaveBeenCalled()
+    expect(handleWhatsappMessage).toHaveBeenCalledWith({
       id: "m1",
+      channel: "whatsapp",
+      senderId: "s1",
+      contactId: "5491122223333",
+      contactName: "Ana",
+      kind: "text",
+      body: "hola",
+      receivedAt: envelope.occurredAt,
+      replyToClubId: "c1",
     })
+  })
+
+  it("files a Telegram message in the inbox only when the bot leaves it there", async () => {
+    await received({ id: "m1", channel: "telegram", body: "/start" })
+    expect(handleTelegramMessage).toHaveBeenCalledTimes(1)
+    expect(recordInboundMessage).not.toHaveBeenCalled()
+
+    vi.mocked(handleTelegramMessage).mockResolvedValueOnce(["cust1"])
+    await received({ id: "m2", channel: "telegram" })
+    expect(recordInboundMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "m2", replyToClubId: null }),
+      { customerIds: ["cust1"], needsAttention: true }
+    )
+    expect(handleWhatsappMessage).not.toHaveBeenCalled()
+  })
+
+  it("ignores a message it can't read", async () => {
+    await received({ id: "m1", channel: "sms" })
+    expect(handleWhatsappMessage).not.toHaveBeenCalled()
+    expect(handleTelegramMessage).not.toHaveBeenCalled()
   })
 
   it("unlinks a chat that blocked the bot", async () => {
