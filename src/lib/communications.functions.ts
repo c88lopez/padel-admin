@@ -19,6 +19,7 @@ import { getClubSenders, getSharedSender } from "@/lib/whatsapp-senders.server"
 import { estimateReminderCost } from "@/lib/reminder-cost.server"
 import { listCustomerMessageRecords } from "@/lib/customer-messages.server"
 import { AppError } from "@/lib/errors"
+import { getTelegramBot } from "@/lib/telegram.server"
 
 export type { ReminderCostEstimate } from "@/lib/reminder-cost.server"
 export type {
@@ -39,6 +40,7 @@ export const getOrganizationCommunications = createServerFn({
   return {
     ...(await getOrganizationCommunicationsRecord()),
     sharedSender: await getSharedSender(),
+    telegramBot: (await getTelegramBot())?.username ?? null,
   }
 })
 

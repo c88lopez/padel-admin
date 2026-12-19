@@ -11,6 +11,7 @@ import {
 import { getAppSettingsRecord } from "@/lib/app-settings.server"
 import {
   broadcastValues,
+  channelCounts,
   MAX_CAMPAIGN_RECIPIENTS,
   missingClubValues,
   planRecipients,
@@ -19,6 +20,9 @@ import {
 import type {
   BroadcastClub,
   CampaignCandidate,
+  CampaignRecipient,
+  Channel,
+  WhatsappAvailability,
   RecipientPlan,
   SkipReason,
 } from "@/lib/campaign-recipients"
@@ -47,6 +51,8 @@ import { getClubSenders } from "@/lib/whatsapp-senders.server"
 import { estimateCost } from "@/lib/whatsapp-pricing"
 import type { CostEstimate } from "@/lib/whatsapp-pricing"
 import type { TemplateCategory } from "@/lib/message-templates"
+import { getTelegramBot, telegramContactsOf } from "@/lib/telegram.server"
+import type { BotRecord } from "@/lib/telegram.server"
 
 // Broadcasts (Comunicaciones → Envíos), no auth: one approved template from
 // the active club's number to the customers picked, directly or through
@@ -61,7 +67,10 @@ export interface CampaignRequest {
 
 export interface CampaignPreview {
   templateName: string
-  sender: SenderSummary
+  // The club's WhatsApp number and the organization's bot; at least one.
+  sender: SenderSummary | null
+  telegramBot: string | null
+  channels: Record<Channel, number>
   // The template's text for the first recipient (or the examples).
   preview: string
   recipientCount: number
@@ -127,17 +136,18 @@ async function loadCandidates(
     .where(and(eq(customer.organizationId, organizationId), or(...picked)))
     .orderBy(asc(customer.fullName), asc(customer.id))
   const { defaultCountry } = await getOrganizationCommunicationsRecord()
+  const chats = await telegramContactsOf(rows.map((r) => r.customerId))
   return rows.map((row) => ({
     ...row,
     whatsapp: whatsappNumber(row.phone, defaultCountry),
+    telegram: chats.get(row.customerId) ?? null,
   }))
 }
 
 interface CampaignPlan {
-  template: Awaited<ReturnType<typeof requireOrganizationTemplate>> & {
-    serviceTemplateId: string
-  }
-  sender: SenderSummary
+  template: Awaited<ReturnType<typeof requireOrganizationTemplate>>
+  sender: SenderSummary | null
+  bot: BotRecord | null
   club: BroadcastClub
   variables: ReturnType<typeof toMetaBody>["variables"]
   plan: RecipientPlan
@@ -153,11 +163,6 @@ async function planCampaign(
   const template = await requireOrganizationTemplate(request.templateId)
   if (template.purpose !== "broadcast")
     throw fail("notBroadcast", "Esa plantilla no es para envíos.")
-  if (!isSendable(template.status) || !template.serviceTemplateId)
-    throw fail(
-      "notApproved",
-      "La plantilla todavía no está aprobada por WhatsApp."
-    )
 
   const settings = await getClubCommunicationsRecord(clubId)
   if (!settings.enabled)
@@ -169,8 +174,18 @@ async function planCampaign(
     settings.senderMode,
     await getClubSenders(clubId)
   )
-  if (!sender)
-    throw fail("noSender", "El club todavía no tiene un número de WhatsApp.")
+  const bot = await getTelegramBot()
+  if (!sender && !bot)
+    throw fail(
+      "noSender",
+      "El club todavía no tiene un número de WhatsApp ni un bot de Telegram."
+    )
+  // Telegram sends the text as it is: only WhatsApp waits for Meta.
+  const whatsapp: WhatsappAvailability = !sender
+    ? "noNumber"
+    : isSendable(template.status) && template.serviceTemplateId
+      ? "ok"
+      : "notApproved"
 
   const clubRecord = await getClubRecord(clubId)
   const { general } = await getAppSettingsRecord(clubId)
@@ -191,11 +206,13 @@ async function planCampaign(
 
   const plan = planRecipients(
     await loadCandidates(request.groupIds, request.customerIds),
-    template.category
+    template.category,
+    whatsapp
   )
   return {
-    template: { ...template, serviceTemplateId: template.serviceTemplateId },
+    template,
     sender,
+    bot,
     club,
     variables,
     plan,
@@ -206,11 +223,16 @@ export async function previewCampaign(
   clubId: string,
   request: CampaignRequest
 ): Promise<CampaignPreview> {
-  const { template, sender, club, plan } = await planCampaign(clubId, request)
+  const { template, sender, bot, club, plan } = await planCampaign(
+    clubId,
+    request
+  )
   const first = plan.recipients.at(0)
   return {
     templateName: template.name,
     sender,
+    telegramBot: bot?.username ?? null,
+    channels: channelCounts(plan.recipients),
     preview: renderTemplate(
       template.body,
       broadcastValues(club, first?.name ?? VARIABLE_EXAMPLES.cliente)
@@ -220,8 +242,11 @@ export async function previewCampaign(
     skipCounts: skipCounts(plan.skipped),
     maxRecipients: MAX_CAMPAIGN_RECIPIENTS,
     category: template.category,
+    // Telegram is free.
     cost: estimateCost(
-      plan.recipients.map((r) => ({ whatsapp: r.to })),
+      plan.recipients
+        .filter((r) => r.channel === "whatsapp")
+        .map((r) => ({ whatsapp: r.to })),
       template.category
     ),
   }
@@ -241,7 +266,7 @@ export async function sendCampaignRecord(
   request: CampaignRequest
 ): Promise<{ recipientCount: number; skippedCount: number }> {
   const organizationId = organizationScope()
-  const { template, sender, club, variables, plan } = await planCampaign(
+  const { template, sender, bot, club, variables, plan } = await planCampaign(
     clubId,
     request
   )
@@ -261,32 +286,52 @@ export async function sendCampaignRecord(
         clubId,
         templateId: template.id,
         templateName: template.name,
-        senderId: sender.id,
+        senderId: sender?.id ?? bot?.id ?? "",
         recipientCount: plan.recipients.length,
         skippedCount: plan.skipped.length,
         createdByUserId: userId,
       })
       .onConflictDoNothing()
+    const metadata = (recipient: CampaignRecipient) => ({
+      purpose: "broadcast",
+      clubId,
+      customerId: recipient.customerId,
+      campaignId,
+      campaignName: template.name,
+      ...(recipient.channel === "telegram"
+        ? { channel: "telegram", chatId: recipient.to }
+        : {}),
+    })
+    const onWhatsapp = plan.recipients.filter((r) => r.channel === "whatsapp")
+    const onTelegram = plan.recipients.filter((r) => r.channel === "telegram")
     try {
-      await service.sendBatch(organizationId, {
-        senderId: sender.id,
-        templateId: template.serviceTemplateId,
-        recipients: plan.recipients.map((recipient) => {
-          const values = broadcastValues(club, recipient.name)
-          return {
+      if (onWhatsapp.length > 0 && sender && template.serviceTemplateId)
+        await service.sendBatch(organizationId, {
+          senderId: sender.id,
+          templateId: template.serviceTemplateId,
+          recipients: onWhatsapp.map((recipient) => {
+            const values = broadcastValues(club, recipient.name)
+            return {
+              to: recipient.to,
+              variables: variables.map((name) => values[name] ?? ""),
+              metadata: metadata(recipient),
+              idempotencyKey: `campaign:${campaignId}:${recipient.to}`,
+            }
+          }),
+        })
+      if (onTelegram.length > 0 && bot)
+        await service.sendTelegramBatch(organizationId, {
+          senderId: bot.id,
+          recipients: onTelegram.map((recipient) => ({
             to: recipient.to,
-            variables: variables.map((name) => values[name] ?? ""),
-            metadata: {
-              purpose: "broadcast",
-              clubId,
-              customerId: recipient.customerId,
-              campaignId,
-              campaignName: template.name,
-            },
-            idempotencyKey: `campaign:${campaignId}:${recipient.to}`,
-          }
-        }),
-      })
+            text: renderTemplate(
+              template.body,
+              broadcastValues(club, recipient.name)
+            ),
+            metadata: metadata(recipient),
+            idempotencyKey: `campaign:${campaignId}:telegram:${recipient.to}`,
+          })),
+        })
     } catch (error) {
       if (error instanceof service.ServiceError)
         throw fail(

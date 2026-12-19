@@ -20,6 +20,7 @@ export const MESSAGE_PURPOSES = [
   "reminder",
   "assistant",
   "staff",
+  "telegram_bot",
 ] as const
 export type MessagePurpose = (typeof MESSAGE_PURPOSES)[number]
 
@@ -37,7 +38,13 @@ const PURPOSE_LABELS: Record<MessagePurpose, string> = {
   reminder: "Recordatorio",
   assistant: "Asistente",
   staff: "Staff",
+  telegram_bot: "Bot de Telegram",
 }
+
+export const CHANNEL_LABELS = {
+  whatsapp: "WhatsApp",
+  telegram: "Telegram",
+} as const
 
 export function messageKindLabel(
   direction: "in" | "out",

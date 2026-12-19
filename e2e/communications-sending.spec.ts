@@ -268,13 +268,13 @@ test("a club sends a broadcast", async ({ page, request }) => {
   const res = await request.get(`${FAKE_COMMUNICATIONS_URL}/__test/messages`)
   const sent = (
     (await res.json()) as {
-      contactPhone: string
+      contactId: string
       body: string
       metadata: Record<string, string>
     }[]
   ).filter((m) => m.body.includes(run))
   expect(sent).toHaveLength(1)
-  expect(sent[0].contactPhone).toBe("5491123456789")
+  expect(sent[0].contactId).toBe("5491123456789")
   expect(sent[0].metadata).toMatchObject({
     purpose: "broadcast",
     campaignName: TEMPLATE,

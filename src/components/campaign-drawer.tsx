@@ -30,7 +30,7 @@ import {
   sendCampaign,
 } from "@/lib/message-campaigns.functions"
 import type { CampaignPreview } from "@/lib/message-campaigns.functions"
-import { CATEGORY_LABELS } from "@/lib/message-templates"
+import { CATEGORY_LABELS, isSendable } from "@/lib/message-templates"
 import type { MessageTemplateRecord } from "@/lib/message-templates.functions"
 
 // Customers shown at once while searching; the search narrows it down.
@@ -39,7 +39,8 @@ const MAX_SHOWN = 50
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
-  // The organization's approved broadcast templates.
+  // The organization's broadcast templates: approved ones, and with a
+  // Telegram bot the rest too.
   templates: MessageTemplateRecord[]
   groups: CustomerGroupRecord[]
   onSent: () => void
@@ -146,14 +147,15 @@ export function CampaignDrawer({
         <DrawerHeader>
           <DrawerTitle>Nuevo envío</DrawerTitle>
           <DrawerDescription>
-            Una plantilla aprobada, desde el número de este club. Revisá a
-            quiénes llega antes de enviarlo.
+            Una plantilla, por Telegram a quienes lo vincularon y por el
+            WhatsApp del club (una vez aprobada) al resto. Revisá a quiénes
+            llega antes de enviarlo.
           </DrawerDescription>
         </DrawerHeader>
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-2">
           {templates.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No hay plantillas de envío aprobadas. Creá una en Plantillas y
+              No hay plantillas de envío para usar. Creá una en Plantillas y
               enviala a revisión.
             </p>
           ) : (
@@ -167,6 +169,9 @@ export function CampaignDrawer({
                   {templates.map((t) => (
                     <SelectItem key={t.id} value={t.id}>
                       {t.name} · {CATEGORY_LABELS[t.category]}
+                      {isSendable(t.status)
+                        ? ""
+                        : " · solo Telegram hasta que WhatsApp la apruebe"}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -267,10 +272,23 @@ function PreviewSummary({ preview }: { preview: CampaignPreview }) {
       className="flex flex-col gap-3 rounded-2xl border p-4 text-sm"
     >
       <p>
-        Desde {preview.sender.displayPhone} a{" "}
-        <strong>{preview.recipientCount}</strong>{" "}
+        Llega a <strong>{preview.recipientCount}</strong>{" "}
         {preview.recipientCount === 1 ? "persona" : "personas"}.
       </p>
+      <ul aria-label="Por canal" className="flex flex-col gap-1">
+        {preview.sender && (
+          <li>
+            WhatsApp, desde {preview.sender.displayPhone}:{" "}
+            <strong>{preview.channels.whatsapp}</strong>
+          </li>
+        )}
+        {preview.telegramBot && (
+          <li>
+            Telegram, desde @{preview.telegramBot}:{" "}
+            <strong>{preview.channels.telegram}</strong>
+          </li>
+        )}
+      </ul>
       {tooMany && (
         <p className="text-destructive">
           Un envío llega a {preview.maxRecipients} personas como máximo.

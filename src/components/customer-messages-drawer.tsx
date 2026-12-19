@@ -13,7 +13,7 @@ import {
 import { listCustomerMessages } from "@/lib/communications.functions"
 import type { CustomerMessage } from "@/lib/communications.functions"
 import { errorMessage } from "@/lib/errors"
-import { STATUS_LABELS } from "@/lib/message-log"
+import { CHANNEL_LABELS, STATUS_LABELS } from "@/lib/message-log"
 
 interface Props {
   customer: { id: string; fullName: string }
@@ -32,7 +32,8 @@ export function CustomerMessagesDrawer({
 }: Props) {
   const [messages, setMessages] = useState<CustomerMessage[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
-  const [phone, setPhone] = useState<string | null | undefined>(undefined)
+  // Undefined until the first page: whether WhatsApp or Telegram can reach them.
+  const [reachable, setReachable] = useState<boolean | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -44,7 +45,7 @@ export function CustomerMessagesDrawer({
         const page = await listCustomerMessages({
           data: { customerId: customer.id, cursor: from },
         })
-        setPhone(page.phone)
+        setReachable(page.phone !== null || page.telegram)
         setMessages((prev) =>
           from ? [...prev, ...page.messages] : page.messages
         )
@@ -62,7 +63,7 @@ export function CustomerMessagesDrawer({
     if (!open) return
     setMessages([])
     setCursor(null)
-    setPhone(undefined)
+    setReachable(undefined)
     void load()
   }, [open, load])
 
@@ -72,19 +73,20 @@ export function CustomerMessagesDrawer({
         <DrawerHeader>
           <DrawerTitle>Comunicaciones de {customer.fullName}</DrawerTitle>
           <DrawerDescription>
-            Los mensajes de WhatsApp con su teléfono en todos los clubes, de los
-            últimos 12 meses.
+            Los mensajes de WhatsApp con su teléfono y de Telegram con su chat
+            vinculado, en todos los clubes, de los últimos 12 meses.
           </DrawerDescription>
         </DrawerHeader>
         <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-2">
           {error && <p className="text-sm text-destructive">{error}</p>}
-          {phone === null && (
+          {reachable === false && (
             <p className="text-sm text-muted-foreground">
-              Su teléfono no es un número válido, así que no tiene mensajes. Si
-              es de otro país, guardalo con su código (por ejemplo +598).
+              Su teléfono no es un número válido y no vinculó Telegram, así que
+              no tiene mensajes. Si el teléfono es de otro país, guardalo con su
+              código (por ejemplo +598).
             </p>
           )}
-          {phone && messages.length === 0 && !loading && !error && (
+          {reachable && messages.length === 0 && !loading && !error && (
             <p className="text-sm text-muted-foreground">
               Todavía no hay mensajes.
             </p>
@@ -124,15 +126,18 @@ function MessageEntry({ message: m }: { message: CustomerMessage }) {
         <span>
           {format(parseISO(m.createdAt), "d MMM yyyy HH:mm", { locale: es })}
         </span>
+        <Badge variant="outline">{CHANNEL_LABELS[m.channel]}</Badge>
         <Badge variant="outline">{m.kindLabel}</Badge>
         {m.clubName && <span>{m.clubName}</span>}
         {m.campaignName && <span>«{m.campaignName}»</span>}
         {m.sharedPhone && (
           <Badge
             variant="secondary"
-            title="Se envió a otro cliente con este teléfono"
+            title="Se envió a otro cliente con este teléfono o chat"
           >
-            Teléfono compartido
+            {m.channel === "telegram"
+              ? "Chat compartido"
+              : "Teléfono compartido"}
           </Badge>
         )}
       </div>

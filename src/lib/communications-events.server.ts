@@ -4,6 +4,11 @@ import { ApiError } from "@/lib/api-auth"
 import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { logger } from "@/lib/logger.server"
 import { TEMPLATE_CATEGORIES } from "@/lib/message-templates"
+import {
+  handleTelegramMessage,
+  receivedTelegramMessage,
+  unlinkBlockedChat,
+} from "@/lib/telegram.server"
 
 // The events the communications service posts to /api/communications/events
 // (src/events/ in its repo). Each is signed over "<timestamp>.<body>" with the
@@ -60,21 +65,42 @@ export const serviceEvent = z.discriminatedUnion("type", [
       rejectionReason: z.string().nullable(),
     }),
   }),
-  // Handled from step 4 (the inbox and the assistant) and step 5 (reservation
-  // confirmations); until then they're acknowledged. Statuses stay in the
-  // service, which the log reads.
+  // Telegram's are the bot's (linking and consent, telegram.server.ts); the
+  // rest waits for the inbox and reservation confirmations, acknowledged
+  // until then. Statuses stay in the service, which the log reads, except a
+  // Telegram delivery refused for good, which unlinks the chat.
   z.object({
     ...envelope,
     type: z.literal("message.received"),
-    data: z.looseObject({}),
+    data: z.looseObject({ message: z.looseObject({}) }),
   }),
   z.object({
     ...envelope,
     type: z.literal("message.status"),
-    data: z.looseObject({}),
+    data: z.looseObject({
+      status: z.string(),
+      error: z.string().nullable().optional(),
+      metadata: z.looseObject({}).nullable().optional(),
+    }),
   }),
 ])
 export type ServiceEvent = z.output<typeof serviceEvent>
+
+/**
+ * The chat of a Telegram message that failed because the customer blocked
+ * the bot (Telegram's 403, "Forbidden: ..."), from the metadata every
+ * Telegram message carries.
+ */
+export function blockedTelegramChat(data: {
+  status: string
+  error?: string | null
+  metadata?: Record<string, unknown> | null
+}): string | null {
+  if (data.status !== "failed" || !data.error?.startsWith("Forbidden:"))
+    return null
+  const { channel, chatId } = data.metadata ?? {}
+  return channel === "telegram" && typeof chatId === "string" ? chatId : null
+}
 
 /**
  * Acts on one event, inside its organization's scope. Throws an ApiError
@@ -82,7 +108,16 @@ export type ServiceEvent = z.output<typeof serviceEvent>
  * the event again: it can arrive before the submission's save.
  */
 export async function handleServiceEvent(event: ServiceEvent): Promise<void> {
-  if (event.type !== "template.status") return
+  if (event.type === "message.received") {
+    const telegram = receivedTelegramMessage.safeParse(event.data.message)
+    if (telegram.success) await handleTelegramMessage(telegram.data)
+    return
+  }
+  if (event.type === "message.status") {
+    const chatId = blockedTelegramChat(event.data)
+    if (chatId) await unlinkBlockedChat(chatId)
+    return
+  }
   const result = await applyTemplateStatus({
     serviceTemplateId: event.data.templateId,
     status: event.data.status,

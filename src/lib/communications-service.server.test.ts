@@ -72,23 +72,27 @@ describe("the communications service client", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it("filters the log by phone and metadata", async () => {
+  it("filters the log by contacts on every channel and metadata", async () => {
     fetchMock.mockResolvedValue(
       Response.json({ messages: [], nextCursor: null })
     )
     await listMessages("o", {
-      contactPhone: "5491123456789",
+      contacts: [
+        { channel: "whatsapp", contactId: "5491123456789" },
+        { channel: "telegram", contactId: "42" },
+      ],
       metadata: { campaignId: "c1" },
       cursor: "abc",
       limit: 20,
     })
     const url = new URL(String(fetchMock.mock.calls[0][0]))
     expect(url.pathname).toBe("/tenants/o/messages")
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      contactPhone: "5491123456789",
-      "metadata.campaignId": "c1",
-      cursor: "abc",
-      limit: "20",
-    })
+    expect(url.searchParams.getAll("contact")).toEqual([
+      "whatsapp:5491123456789",
+      "telegram:42",
+    ])
+    expect(url.searchParams.get("metadata.campaignId")).toBe("c1")
+    expect(url.searchParams.get("cursor")).toBe("abc")
+    expect(url.searchParams.get("limit")).toBe("20")
   })
 })

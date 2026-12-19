@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   broadcastValues,
+  channelCounts,
   missingClubValues,
   planRecipients,
   skipCounts,
@@ -11,13 +12,89 @@ import { whatsappNumber } from "@/lib/whatsapp-numbers"
 const person = (
   customerId: string,
   phone: string,
-  consent: CampaignCandidate["consent"] = "opted_in"
+  consent: CampaignCandidate["consent"] = "opted_in",
+  telegram: CampaignCandidate["telegram"] = null
 ): CampaignCandidate => ({
   customerId,
   name: customerId,
   phone,
   whatsapp: whatsappNumber(phone, "AR"),
   consent,
+  telegram,
+})
+
+describe("planRecipients, on two channels", () => {
+  it("sends on Telegram to linked customers, on WhatsApp to the rest", () => {
+    const plan = planRecipients(
+      [
+        person("ana", "+54 9 11 2345 6789", "opted_in", {
+          chatId: "42",
+          consent: "opted_in",
+        }),
+        person("beto", "+54 9 11 4567 8901"),
+      ],
+      "marketing"
+    )
+    expect(plan.recipients.map((r) => [r.customerId, r.channel, r.to])).toEqual(
+      [
+        ["ana", "telegram", "42"],
+        ["beto", "whatsapp", "5491145678901"],
+      ]
+    )
+    expect(channelCounts(plan.recipients)).toEqual({
+      whatsapp: 1,
+      telegram: 1,
+    })
+  })
+
+  it("keeps a chat's answer: no promotions on WhatsApp instead", () => {
+    const plan = planRecipients(
+      [
+        person("ana", "+54 9 11 2345 6789", "opted_in", {
+          chatId: "42",
+          consent: "unknown",
+        }),
+      ],
+      "marketing"
+    )
+    expect(plan.recipients).toEqual([])
+    expect(plan.skipped.map((s) => s.reason)).toEqual(["noConsent"])
+    // A service message still goes, on Telegram.
+    expect(
+      planRecipients(
+        [person("ana", "", "unknown", { chatId: "42", consent: "unknown" })],
+        "utility"
+      ).recipients.map((r) => r.channel)
+    ).toEqual(["telegram"])
+  })
+
+  it("reaches linked customers when WhatsApp can't send", () => {
+    const candidates = [
+      person("ana", "+54 9 11 2345 6789", "opted_in", {
+        chatId: "42",
+        consent: "opted_in",
+      }),
+      person("beto", "+54 9 11 4567 8901"),
+    ]
+    for (const availability of ["noNumber", "notApproved"] as const) {
+      const plan = planRecipients(candidates, "utility", availability)
+      expect(plan.recipients.map((r) => r.customerId)).toEqual(["ana"])
+      expect(plan.skipped.map((s) => s.reason)).toEqual([availability])
+    }
+  })
+
+  it("sends a family's chat one message", () => {
+    const chat = { chatId: "42", consent: "opted_in" as const }
+    const plan = planRecipients(
+      [
+        person("ana", "+54 9 11 2345 6789", "opted_in", chat),
+        person("luis", "+54 9 11 9999 0000", "opted_in", chat),
+      ],
+      "utility"
+    )
+    expect(plan.recipients.map((r) => r.customerId)).toEqual(["ana"])
+    expect(plan.skipped.map((s) => s.reason)).toEqual(["samePhone"])
+  })
 })
 
 describe("planRecipients", () => {

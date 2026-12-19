@@ -93,7 +93,7 @@ Settings live in the database; nothing is kept in the browser's localStorage.
 - The club's accent color is `club.accent` (the switcher colors every club, and `club_settings` only shows the active club). Theme and font size are each user's own (`user.theme`, `user.font_size`, Better Auth additional fields). The root shell renders them into a pre-paint script (`getUiSettingsInitScript`), so pages load without a flash.
 - The time zone belongs to the reservation settings (`club_reservation_settings.timezone`).
 
-## Communications (WhatsApp)
+## Communications (WhatsApp and Telegram)
 
 The design and what's built so far are in the workspace's `communications.plan.md` (one level up): read it before changing this area. padel-admin keeps the business side; the `communications` service (sibling repo) owns WhatsApp: it sends, receives Meta's webhook, keeps the message log and posts signed events back.
 
@@ -104,6 +104,7 @@ The design and what's built so far are in the workspace's `communications.plan.m
 - **Numbers** (`whatsapp_sender`, organization-scoped; no club = the shared one) are provisioned only through the platform API (`PUT/DELETE /api/platform/organizations/:id/whatsapp-senders/:phoneNumberId`), which registers them in the service with the row's id. A club sends from its own or the shared one (`club_communications.sender_mode`, `resolveSender`).
 - **Templates** are sent to review with Enviar a revisión and go out by the service's id (`service_template_id`). Editing makes a template a draft again, unsendable until re-approved; a submitted template's category is locked.
 - **Broadcasts** (`message_campaign`, club-scoped) send one approved template to groups and customers; the browser picks the campaign id, and every message's idempotency key derives from it. Every message carries `metadata` (`purpose`, `clubId`, `customerId`, `campaignId`, `campaignName`), which the customer log (`customer-messages.server.ts`, `communications:view`) reads back.
+- **Telegram** is a second channel (plan: "Telegram: a second channel"). One bot per organization (`telegram_bot`, provisioned through `PUT/DELETE /api/platform/organizations/:id/telegram-bot`). A customer links a chat through their personal link (`telegram-link.server.ts`: signed, 30 days; the customer row's Telegram dialog shows it with a QR code) or by sharing their phone with the bot, which links every customer with that number; `telegram_contact` holds each link and the chat's consent. The bot's rules are pure (`telegram-bot.ts`); events reach `handleTelegramMessage` (`telegram.server.ts`). A message goes out on one channel: Telegram when the customer has a linked chat, else WhatsApp (`planRecipients`); a chat that blocks the bot (a `Forbidden:` failure) is unlinked.
 - e2e runs against `e2e/fake-communications.ts`, which Playwright starts on :3105.
 
 ## Observability
