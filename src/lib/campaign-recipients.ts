@@ -1,7 +1,9 @@
 /**
- * Who a broadcast reaches: the customers picked, directly or through their
- * groups, minus those WhatsApp can't or mustn't reach. Pure, so the preview
- * and the send agree. See communications.plan.md at the workspace root.
+ * Who a broadcast reaches, and on which channel: the customers picked,
+ * directly or through their groups, minus those who can't or mustn't be
+ * reached. One channel per customer: Telegram when their chat is linked,
+ * otherwise WhatsApp. Pure, so the preview and the send agree. See
+ * communications.plan.md at the workspace root.
  */
 import {
   receivesMarketing,
@@ -25,25 +27,38 @@ export interface CampaignCandidate {
   whatsapp: string | null
   // The phone's consent (whatsapp_contact), "unknown" without a row.
   consent: WhatsappConsent
+  // Their linked Telegram chat and its consent, or null.
+  telegram: { chatId: string; consent: WhatsappConsent } | null
 }
+
+export type Channel = "whatsapp" | "telegram"
+
+// Whether the club can send the template on WhatsApp: a number and Meta's
+// approval. Telegram needs neither.
+export type WhatsappAvailability = "ok" | "noNumber" | "notApproved"
 
 export const SKIP_REASONS = [
   "noPhone",
   "optedOut",
   "noConsent",
   "samePhone",
+  "noNumber",
+  "notApproved",
 ] as const
 export type SkipReason = (typeof SKIP_REASONS)[number]
 
 export const SKIP_LABELS: Record<SkipReason, string> = {
-  noPhone: "Sin un teléfono válido",
+  noPhone: "Sin un teléfono válido ni Telegram",
   optedOut: "Se dio de baja",
   noConsent: "No aceptó promociones",
-  samePhone: "Comparte el teléfono con otro destinatario",
+  samePhone: "Comparte el teléfono o el chat con otro destinatario",
+  noNumber: "Sin Telegram, y el club no tiene número de WhatsApp",
+  notApproved: "Sin Telegram, y WhatsApp todavía no aprobó la plantilla",
 }
 
 export interface CampaignRecipient extends CampaignCandidate {
-  // The digits the message goes to.
+  channel: Channel
+  // The WhatsApp digits or the Telegram chat the message goes to.
   to: string
 }
 
@@ -52,38 +67,63 @@ export interface RecipientPlan {
   skipped: { customerId: string; name: string; reason: SkipReason }[]
 }
 
-function skipReason(
-  candidate: CampaignCandidate,
+function consentReason(
+  consent: WhatsappConsent,
   category: TemplateCategory
 ): SkipReason | null {
-  if (!candidate.whatsapp) return "noPhone"
-  if (!receivesServiceMessages(candidate.consent)) return "optedOut"
-  if (category === "marketing" && !receivesMarketing(candidate.consent))
+  if (!receivesServiceMessages(consent)) return "optedOut"
+  if (category === "marketing" && !receivesMarketing(consent))
     return "noConsent"
   return null
 }
 
+// The channel and address a candidate gets, or why they're skipped. A linked
+// chat's answer stands: declining promotions on Telegram isn't undone by
+// sending them on WhatsApp.
+function route(
+  candidate: CampaignCandidate,
+  category: TemplateCategory,
+  whatsapp: WhatsappAvailability
+): { channel: Channel; to: string } | { reason: SkipReason } {
+  if (candidate.telegram) {
+    const reason = consentReason(candidate.telegram.consent, category)
+    return reason
+      ? { reason }
+      : { channel: "telegram", to: candidate.telegram.chatId }
+  }
+  if (!candidate.whatsapp) return { reason: "noPhone" }
+  if (whatsapp !== "ok") return { reason: whatsapp }
+  const reason = consentReason(candidate.consent, category)
+  return reason ? { reason } : { channel: "whatsapp", to: candidate.whatsapp }
+}
+
 /**
- * Splits the candidates into who gets the message and who doesn't, and why.
- * A customer picked twice counts once. Promotions need the phone's consent;
- * every message skips phones that opted out. A family's shared phone gets
- * one message, addressed to the first of them.
+ * Splits the candidates into who gets the message, on which channel, and who
+ * doesn't, and why. A customer picked twice counts once. Promotions need
+ * consent (the chat's on Telegram, the phone's on WhatsApp); every message
+ * skips those who opted out. A family's shared phone or chat gets one
+ * message, addressed to the first of them.
  */
 export function planRecipients(
   candidates: readonly CampaignCandidate[],
-  category: TemplateCategory
+  category: TemplateCategory,
+  whatsapp: WhatsappAvailability = "ok"
 ): RecipientPlan {
   const plan: RecipientPlan = { recipients: [], skipped: [] }
   const seenCustomers = new Set<string>()
-  const seenPhones = new Set<string>()
+  const seenAddresses = new Set<string>()
   for (const candidate of candidates) {
     if (seenCustomers.has(candidate.customerId)) continue
     seenCustomers.add(candidate.customerId)
-    const to = candidate.whatsapp
+    const routed = route(candidate, category, whatsapp)
+    const address = "to" in routed ? `${routed.channel}:${routed.to}` : null
     const reason =
-      skipReason(candidate, category) ??
-      (to && seenPhones.has(to) ? "samePhone" : null)
-    if (reason || !to) {
+      "reason" in routed
+        ? routed.reason
+        : address && seenAddresses.has(address)
+          ? "samePhone"
+          : null
+    if (reason || !("to" in routed) || !address) {
       plan.skipped.push({
         customerId: candidate.customerId,
         name: candidate.name,
@@ -91,10 +131,19 @@ export function planRecipients(
       })
       continue
     }
-    seenPhones.add(to)
-    plan.recipients.push({ ...candidate, to })
+    seenAddresses.add(address)
+    plan.recipients.push({ ...candidate, ...routed })
   }
   return plan
+}
+
+/** How many recipients each channel has, for the preview. */
+export function channelCounts(
+  recipients: readonly Pick<CampaignRecipient, "channel">[]
+): Record<Channel, number> {
+  const counts = { whatsapp: 0, telegram: 0 }
+  for (const { channel } of recipients) counts[channel]++
+  return counts
 }
 
 /** How many were skipped for each reason, for the preview. */

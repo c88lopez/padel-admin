@@ -24,6 +24,7 @@ import {
 import { DataTable } from "@/components/data-table"
 import { NewCustomerDrawer } from "@/components/new-customer-drawer"
 import { CustomerMessagesDrawer } from "@/components/customer-messages-drawer"
+import { CustomerTelegramDialog } from "@/components/customer-telegram-dialog"
 import { NewUserDrawer } from "@/components/new-user-drawer"
 import { createUser } from "@/lib/users.functions"
 import { RowActions } from "@/components/row-actions"
@@ -105,6 +106,7 @@ function CustomerActions({
   const [editOpen, setEditOpen] = useState(false)
   const [userOpen, setUserOpen] = useState(false)
   const [messagesOpen, setMessagesOpen] = useState(false)
+  const [telegramOpen, setTelegramOpen] = useState(false)
 
   async function handleDelete() {
     try {
@@ -126,7 +128,10 @@ function CustomerActions({
 
   const extraItems = [
     ...(canViewMessages
-      ? [{ label: "Comunicaciones", onClick: () => setMessagesOpen(true) }]
+      ? [
+          { label: "Comunicaciones", onClick: () => setMessagesOpen(true) },
+          { label: "Telegram", onClick: () => setTelegramOpen(true) },
+        ]
       : []),
     ...(canManageUsers && !customer.hasAccount
       ? [{ label: "Crear usuario", onClick: () => setUserOpen(true) }]
@@ -136,11 +141,18 @@ function CustomerActions({
   return (
     <>
       {canViewMessages && (
-        <CustomerMessagesDrawer
-          customer={customer}
-          open={messagesOpen}
-          onOpenChange={setMessagesOpen}
-        />
+        <>
+          <CustomerMessagesDrawer
+            customer={customer}
+            open={messagesOpen}
+            onOpenChange={setMessagesOpen}
+          />
+          <CustomerTelegramDialog
+            customer={customer}
+            open={telegramOpen}
+            onOpenChange={setTelegramOpen}
+          />
+        </>
       )}
       {canManage && (
         <NewCustomerDrawer

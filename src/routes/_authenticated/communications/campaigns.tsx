@@ -25,22 +25,28 @@ import type { CampaignRecord } from "@/lib/message-campaigns.functions"
 import type { DeliveryCounts } from "@/lib/message-log"
 import { isSendable } from "@/lib/message-templates"
 import { listMessageTemplates } from "@/lib/message-templates.functions"
+import { getTelegramBotUsername } from "@/lib/telegram.functions"
 
-// Broadcasts from the active club: an approved template to groups and
-// customers, and how each one went (read from the communications service).
+// Broadcasts from the active club: a template to groups and customers, on
+// Telegram to those linked and on WhatsApp (once approved) to the rest, and how each one went (read from the communications service).
 export const Route = createFileRoute(
   "/_authenticated/communications/campaigns"
 )({
   loader: async () => {
-    const [campaigns, templates, groups] = await Promise.all([
+    const [campaigns, templates, groups, telegramBot] = await Promise.all([
       listCampaigns(),
       listMessageTemplates(),
       listCustomerGroups(),
+      getTelegramBotUsername(),
     ])
     return {
       campaigns,
+      // With a Telegram bot, a template goes to linked customers before
+      // WhatsApp approves it.
       templates: templates.filter(
-        (t) => t.purpose === "broadcast" && isSendable(t.status)
+        (t) =>
+          t.purpose === "broadcast" &&
+          (telegramBot !== null || isSendable(t.status))
       ),
       groups,
     }

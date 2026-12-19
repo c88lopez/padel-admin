@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto"
+import { createServer } from "node:http"
+import type { Server } from "node:http"
+import type { AddressInfo } from "node:net"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import type { NodePgDatabase } from "drizzle-orm/node-postgres"
@@ -38,6 +41,7 @@ import { classStatus } from "@/lib/classes"
 import type { RecurrenceRule } from "@/lib/recurrence"
 import type { ClassSeriesEdit } from "@/lib/class-series-edit.server"
 import type { Actor } from "@/lib/users"
+import type * as TelegramServer from "@/lib/telegram.server"
 
 // Integration tests that exercise the real schema/migrations against a live
 // Postgres. They only run when DATABASE_URL_TEST points at a throwaway database
@@ -951,6 +955,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "organization_communications",
       "product",
       "session",
+      "telegram_bot",
+      "telegram_contact",
       "user",
       "verification",
       "whatsapp_contact",
@@ -4791,6 +4797,216 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             m.templates.deleteMessageTemplateRecord(reminder.id)
           )
         ).toBe("errors.template.system")
+      })
+    })
+
+    describe("telegram (telegram.server)", () => {
+      // A stand-in for the communications service: records what it gets.
+      const requests: { method: string; path: string; body: unknown }[] = []
+      let putAnswer: { status: number; body: object } = {
+        status: 201,
+        body: { id: "x", channel: "telegram", botUsername: "padel_bot" },
+      }
+      let server: Server
+      const saved = { ...process.env }
+      let t: typeof TelegramServer
+
+      beforeAll(async () => {
+        server = createServer((req, res) => {
+          let raw = ""
+          req.on("data", (chunk: Buffer) => (raw += String(chunk)))
+          req.on("end", () => {
+            requests.push({
+              method: req.method ?? "",
+              path: req.url ?? "",
+              body: raw ? (JSON.parse(raw) as unknown) : null,
+            })
+            const reply =
+              req.method === "PUT"
+                ? putAnswer
+                : req.method === "GET"
+                  ? { status: 200, body: { messages: [], nextCursor: null } }
+                  : { status: 201, body: { id: randomUUID() } }
+            res.writeHead(reply.status, { "content-type": "application/json" })
+            res.end(JSON.stringify(reply.body))
+          })
+        })
+        await new Promise<void>((resolve) => server.listen(0, resolve))
+        const { port } = server.address() as AddressInfo
+        process.env.COMMUNICATIONS_URL = `http://127.0.0.1:${port}`
+        process.env.COMMUNICATIONS_API_KEY = "test-key"
+        process.env.BETTER_AUTH_SECRET = "integration-secret"
+        t = await import("@/lib/telegram.server")
+      })
+      afterAll(async () => {
+        process.env = saved
+        await new Promise((resolve) => server.close(resolve))
+      })
+      beforeEach(async () => {
+        requests.length = 0
+        await db.delete(schema.telegramBot)
+        await db
+          .insert(schema.telegramBot)
+          .values({ id: "bot1", username: "padel_bot" })
+      })
+
+      const sent = () =>
+        requests
+          .filter((r) => r.method === "POST")
+          .map(
+            (r) =>
+              r.body as {
+                to: string
+                text: string
+                buttons?: { payload: string }[]
+                requestContact?: string
+                idempotencyKey: string
+              }
+          )
+      const message = (id: string, fields: object) => ({
+        id,
+        senderId: "bot1",
+        channel: "telegram" as const,
+        contactId: "42",
+        kind: "text",
+        body: "",
+        buttonPayload: null,
+        ...fields,
+      })
+      const contacts = () =>
+        db
+          .select({
+            customerId: schema.telegramContact.customerId,
+            chatId: schema.telegramContact.chatId,
+            consent: schema.telegramContact.consent,
+          })
+          .from(schema.telegramContact)
+
+      it("links by the personal link, then records consent", async () => {
+        const ana = await insertCustomer("Ana Gómez", "11 1111 1111")
+        const info = await t.getCustomerTelegramRecord(ana)
+        expect(info).toMatchObject({ botUsername: "padel_bot", contact: null })
+        const token = new URL(info.link ?? "").searchParams.get("start")
+
+        await t.handleTelegramMessage(
+          message("m1", { body: `/start ${token}` })
+        )
+        // A redelivered event sends the same idempotency key.
+        await t.handleTelegramMessage(
+          message("m1", { body: `/start ${token}` })
+        )
+        expect(await contacts()).toEqual([
+          { customerId: ana, chatId: "42", consent: "unknown" },
+        ])
+        const [hello, again] = sent()
+        expect(hello.text).toContain("¡Hola, Ana!")
+        expect(hello.buttons?.map((b) => b.payload)).toEqual([
+          "consent:yes",
+          "consent:no",
+        ])
+        expect(again.idempotencyKey).toBe(hello.idempotencyKey)
+
+        await t.handleTelegramMessage(
+          message("m2", { kind: "button_reply", buttonPayload: "consent:yes" })
+        )
+        expect((await contacts())[0].consent).toBe("opted_in")
+        await t.handleTelegramMessage(message("m3", { body: "BAJA" }))
+        expect((await contacts())[0].consent).toBe("opted_out")
+        // An old "No, gracias" doesn't undo the BAJA.
+        await t.handleTelegramMessage(
+          message("m4", { kind: "button_reply", buttonPayload: "consent:no" })
+        )
+        expect((await t.getCustomerTelegramRecord(ana)).contact).toMatchObject({
+          consent: "opted_out",
+        })
+      })
+
+      it("links a family by a shared phone, and asks unknown chats", async () => {
+        const ana = await insertCustomer("Ana Gómez", "11 2222-3333")
+        const luis = await insertCustomer("Luis Gómez", "+54 9 11 2222 3333")
+        await insertCustomer("Otra", "11 9999-0000")
+
+        await t.handleTelegramMessage(message("m1", { body: "hola" }))
+        expect(sent()[0].requestContact).toBe("Compartir mi teléfono")
+
+        await t.handleTelegramMessage(
+          message("m2", { kind: "contact", body: "5491122223333" })
+        )
+        expect((await contacts()).map((c) => c.customerId).sort()).toEqual(
+          [ana, luis].sort()
+        )
+        expect(sent()[1].text).toContain("¡Hola, Ana y Luis!")
+
+        await t.handleTelegramMessage(
+          message("m3", {
+            contactId: "77",
+            kind: "contact",
+            body: "5491100000000",
+          })
+        )
+        expect(sent()[2].text).toContain("No encontramos ese teléfono")
+      })
+
+      it("asks for the phone when the link is forged or stale", async () => {
+        await t.handleTelegramMessage(
+          message("m1", {
+            body: "/start AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          })
+        )
+        expect(sent()[0]).toMatchObject({
+          requestContact: "Compartir mi teléfono",
+        })
+        expect(sent()[0].text).toContain("Ese link ya no sirve")
+        expect(await contacts()).toEqual([])
+      })
+
+      it("ignores another bot's messages", async () => {
+        await t.handleTelegramMessage(
+          message("m1", { senderId: "other", body: "/start" })
+        )
+        expect(sent()).toEqual([])
+      })
+
+      it("unlinks, by staff or when the customer blocks the bot", async () => {
+        const ana = await insertCustomer("Ana", "11 2222-3333")
+        const bea = await insertCustomer("Bea", "11 4444-5555")
+        await db.insert(schema.telegramContact).values([
+          { botId: "bot1", customerId: ana, chatId: "42" },
+          { botId: "bot1", customerId: bea, chatId: "43" },
+        ])
+        expect(
+          [...(await t.telegramContactsOf([ana, bea])).keys()].sort()
+        ).toEqual([ana, bea].sort())
+        expect(await t.customerChatIds(ana)).toEqual(["42"])
+
+        await t.unlinkCustomerTelegramRecord(ana)
+        await t.unlinkBlockedChat("43")
+        expect(await contacts()).toEqual([])
+      })
+
+      it("registers the bot through the service", async () => {
+        await db.delete(schema.telegramBot)
+        putAnswer = {
+          status: 201,
+          body: { id: "x", channel: "telegram", botUsername: "club_bot" },
+        }
+        const { bot, created } = await t.putTelegramBotRecord({
+          botToken: "123:abc",
+          label: "Bot",
+        })
+        expect(created).toBe(true)
+        expect(bot).toMatchObject({ username: "club_bot", label: "Bot" })
+        expect(requests.at(-1)).toMatchObject({
+          method: "PUT",
+          path: `/tenants/${DEFAULT_ORGANIZATION_ID}/senders/${bot.id}`,
+          body: { channel: "telegram", botToken: "123:abc" },
+        })
+
+        putAnswer = { status: 400, body: { message: "Unauthorized" } }
+        await expect(
+          t.putTelegramBotRecord({ botToken: "bad", label: "" })
+        ).rejects.toMatchObject({ status: 400 })
+        expect(await t.getTelegramBot()).toMatchObject({ username: "club_bot" })
       })
     })
 

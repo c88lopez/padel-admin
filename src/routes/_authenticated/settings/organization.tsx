@@ -130,13 +130,18 @@ function OrganizationSettingsPage() {
               onCheckedChange={(enabled) => void toggleCommunications(enabled)}
             />
             <Label htmlFor="organizationCommunications">
-              Usar comunicaciones por WhatsApp
+              Usar comunicaciones por WhatsApp y Telegram
             </Label>
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
             {communications.sharedSender
               ? `Número compartido por los clubes: ${communications.sharedSender.displayPhone}.`
               : "La organización todavía no tiene un número compartido. Los números los configura el equipo de la plataforma."}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {communications.telegramBot
+              ? `Bot de Telegram: @${communications.telegramBot}. Los clientes que lo vinculan reciben los mensajes por Telegram.`
+              : "La organización todavía no tiene un bot de Telegram. Lo configura el equipo de la plataforma."}
           </p>
           <div className="mt-4 flex flex-col gap-2">
             <Label htmlFor="phoneCountry">País de los teléfonos</Label>

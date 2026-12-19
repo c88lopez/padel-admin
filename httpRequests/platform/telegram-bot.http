@@ -1,0 +1,45 @@
+# Requests for the hidden platform API's Telegram bot (app owners only), one
+# per organization. Environments, hosts and the key are set up like
+# activities.http. The token comes from @BotFather (/newbot). Set it in
+# http-client.private.env.json, never in the shared env file:
+#   {"k8s": {"platformApiKey": "…", "telegramBotToken": "…"}}
+#
+# The bot is registered in the communications service too, which checks the
+# token with Telegram and starts polling it (503 when the service is down).
+
+### The organization's bot (404 without one)
+GET {{host}}/api/platform/organizations/{{organizationId}}/telegram-bot
+Authorization: Bearer {{platformApiKey}}
+
+> {%
+    client.test("returns 200 or 404", () => {
+        client.assert([200, 404].includes(response.status), "status " + response.status);
+    });
+%}
+
+### Register the bot (or give it a new token)
+PUT {{host}}/api/platform/organizations/{{organizationId}}/telegram-bot
+Authorization: Bearer {{platformApiKey}}
+Content-Type: application/json
+
+{
+  "botToken": "{{telegramBotToken}}",
+  "label": "Bot de la organización"
+}
+
+> {%
+    client.test("registers the bot", () => {
+        client.assert([200, 201].includes(response.status), "status " + response.status);
+        client.assert(typeof response.body.username === "string", "no username");
+    });
+%}
+
+### Remove the bot and its customers' links (409 once it has messages)
+DELETE {{host}}/api/platform/organizations/{{organizationId}}/telegram-bot
+Authorization: Bearer {{platformApiKey}}
+
+> {%
+    client.test("returns 204", () => {
+        client.assert(response.status === 204, "status " + response.status);
+    });
+%}

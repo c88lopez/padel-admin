@@ -28,6 +28,7 @@ describe("messageKindLabel", () => {
   it("names what padel-admin sent", () => {
     expect(messageKindLabel("out", "broadcast")).toBe("Envío")
     expect(messageKindLabel("out", "reminder")).toBe("Recordatorio")
+    expect(messageKindLabel("out", "telegram_bot")).toBe("Bot de Telegram")
   })
 
   it("calls everything the customer wrote a reply", () => {

@@ -51,6 +51,7 @@ import { Route as ApiUsersIndexRouteImport } from './routes/api/users/index'
 import { Route as ApiUsersIdRouteImport } from './routes/api/users/$id'
 import { Route as ApiPlatformOrganizationsIndexRouteImport } from './routes/api/platform/organizations/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdIndexRouteImport } from './routes/api/platform/organizations/$organizationId/index'
+import { Route as ApiPlatformOrganizationsOrganizationIdTelegramBotRouteImport } from './routes/api/platform/organizations/$organizationId/telegram-bot'
 import { Route as ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport } from './routes/api/platform/organizations/$organizationId/clubs/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdWhatsappSendersIndexRouteImport } from './routes/api/platform/organizations/$organizationId/whatsapp-senders/index'
 import { Route as ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRouteImport } from './routes/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
@@ -291,6 +292,12 @@ const ApiPlatformOrganizationsOrganizationIdIndexRoute =
     path: '/api/platform/organizations/$organizationId/',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPlatformOrganizationsOrganizationIdTelegramBotRoute =
+  ApiPlatformOrganizationsOrganizationIdTelegramBotRouteImport.update({
+    id: '/api/platform/organizations/$organizationId/telegram-bot',
+    path: '/api/platform/organizations/$organizationId/telegram-bot',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPlatformOrganizationsOrganizationIdClubsIndexRoute =
   ApiPlatformOrganizationsOrganizationIdClubsIndexRouteImport.update({
     id: '/api/platform/organizations/$organizationId/clubs/',
@@ -375,6 +382,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/api/users/': typeof ApiUsersIndexRoute
   '/api/platform/organizations/': typeof ApiPlatformOrganizationsIndexRoute
+  '/api/platform/organizations/$organizationId/telegram-bot': typeof ApiPlatformOrganizationsOrganizationIdTelegramBotRoute
   '/api/platform/organizations/$organizationId/': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
   '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   '/api/platform/organizations/$organizationId/clubs/': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
@@ -421,6 +429,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/api/users': typeof ApiUsersIndexRoute
   '/api/platform/organizations': typeof ApiPlatformOrganizationsIndexRoute
+  '/api/platform/organizations/$organizationId/telegram-bot': typeof ApiPlatformOrganizationsOrganizationIdTelegramBotRoute
   '/api/platform/organizations/$organizationId': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
   '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   '/api/platform/organizations/$organizationId/clubs': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
@@ -472,6 +481,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/api/users/': typeof ApiUsersIndexRoute
   '/api/platform/organizations/': typeof ApiPlatformOrganizationsIndexRoute
+  '/api/platform/organizations/$organizationId/telegram-bot': typeof ApiPlatformOrganizationsOrganizationIdTelegramBotRoute
   '/api/platform/organizations/$organizationId/': typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
   '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId': typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   '/api/platform/organizations/$organizationId/clubs/': typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
@@ -523,6 +533,7 @@ export interface FileRouteTypes {
     | '/settings/'
     | '/api/users/'
     | '/api/platform/organizations/'
+    | '/api/platform/organizations/$organizationId/telegram-bot'
     | '/api/platform/organizations/$organizationId/'
     | '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
     | '/api/platform/organizations/$organizationId/clubs/'
@@ -569,6 +580,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/api/users'
     | '/api/platform/organizations'
+    | '/api/platform/organizations/$organizationId/telegram-bot'
     | '/api/platform/organizations/$organizationId'
     | '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
     | '/api/platform/organizations/$organizationId/clubs'
@@ -619,6 +631,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/'
     | '/api/users/'
     | '/api/platform/organizations/'
+    | '/api/platform/organizations/$organizationId/telegram-bot'
     | '/api/platform/organizations/$organizationId/'
     | '/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId'
     | '/api/platform/organizations/$organizationId/clubs/'
@@ -642,6 +655,7 @@ export interface RootRouteChildren {
   ApiUsersIdRoute: typeof ApiUsersIdRoute
   ApiUsersIndexRoute: typeof ApiUsersIndexRoute
   ApiPlatformOrganizationsIndexRoute: typeof ApiPlatformOrganizationsIndexRoute
+  ApiPlatformOrganizationsOrganizationIdTelegramBotRoute: typeof ApiPlatformOrganizationsOrganizationIdTelegramBotRoute
   ApiPlatformOrganizationsOrganizationIdIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdIndexRoute
   ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute: typeof ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute
   ApiPlatformOrganizationsOrganizationIdClubsIndexRoute: typeof ApiPlatformOrganizationsOrganizationIdClubsIndexRoute
@@ -947,6 +961,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/platform/organizations/$organizationId/telegram-bot': {
+      id: '/api/platform/organizations/$organizationId/telegram-bot'
+      path: '/api/platform/organizations/$organizationId/telegram-bot'
+      fullPath: '/api/platform/organizations/$organizationId/telegram-bot'
+      preLoaderRoute: typeof ApiPlatformOrganizationsOrganizationIdTelegramBotRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/platform/organizations/$organizationId/clubs/': {
       id: '/api/platform/organizations/$organizationId/clubs/'
       path: '/api/platform/organizations/$organizationId/clubs'
@@ -1113,6 +1134,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUsersIdRoute: ApiUsersIdRoute,
   ApiUsersIndexRoute: ApiUsersIndexRoute,
   ApiPlatformOrganizationsIndexRoute: ApiPlatformOrganizationsIndexRoute,
+  ApiPlatformOrganizationsOrganizationIdTelegramBotRoute:
+    ApiPlatformOrganizationsOrganizationIdTelegramBotRoute,
   ApiPlatformOrganizationsOrganizationIdIndexRoute:
     ApiPlatformOrganizationsOrganizationIdIndexRoute,
   ApiPlatformOrganizationsOrganizationIdWhatsappSendersPhoneNumberIdRoute:

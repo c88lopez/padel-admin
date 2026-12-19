@@ -25,11 +25,14 @@ interface Message {
   id: string
   tenantId: string
   senderId: string
+  channel: "whatsapp" | "telegram"
   direction: "out"
-  contactPhone: string
+  contactId: string
   contactName: null
-  kind: "template"
+  kind: "template" | "text"
   body: string
+  buttons: unknown[]
+  requestContact: string | null
   status: string
   error: null
   metadata: Record<string, unknown>
@@ -102,8 +105,23 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (sender) {
     const key = `${tenantId}/${sender[1]}`
     if (method === "PUT") {
+      const body = await readJson(req)
+      // A token starting "bad" is one Telegram refuses.
+      if (
+        body.channel === "telegram" &&
+        String(body.botToken).startsWith("bad")
+      )
+        return send(res, 400, {
+          message: "Telegram refused the token: Unauthorized",
+        })
       const created = !senders.has(key)
-      senders.set(key, { id: sender[1], ...(await readJson(req)) })
+      const { botToken: _token, ...kept } = body
+      senders.set(key, {
+        id: sender[1],
+        channel: "whatsapp",
+        ...kept,
+        botUsername: body.channel === "telegram" ? "e2e_padel_bot" : null,
+      })
       return send(res, created ? 201 : 200, senders.get(key))
     }
     if (method === "DELETE") {
@@ -146,51 +164,119 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     }
   }
 
+  const channelOf = (senderId: string) =>
+    senders.get(`${tenantId}/${senderId}`)?.channel === "telegram"
+      ? ("telegram" as const)
+      : ("whatsapp" as const)
+  const keep = (
+    message: Omit<
+      Message,
+      | "id"
+      | "tenantId"
+      | "direction"
+      | "contactName"
+      | "status"
+      | "error"
+      | "createdAt"
+    >
+  ): Message => {
+    const existing = messages.find(
+      (m) =>
+        m.tenantId === tenantId && m.idempotencyKey === message.idempotencyKey
+    )
+    if (existing) return existing
+    const stored: Message = {
+      ...message,
+      id: randomUUID(),
+      tenantId,
+      direction: "out",
+      contactName: null,
+      status: message.channel === "telegram" ? "sent" : "delivered",
+      error: null,
+      createdAt: new Date().toISOString(),
+    }
+    messages.push(stored)
+    return stored
+  }
+
+  if (rest === "messages" && method === "POST") {
+    const body = await readJson(req)
+    const senderId = String(body.senderId)
+    return send(
+      res,
+      201,
+      keep({
+        senderId,
+        channel: channelOf(senderId),
+        contactId: String(body.to),
+        kind: "text",
+        body: String(body.text),
+        buttons: (body.buttons as unknown[] | undefined) ?? [],
+        requestContact: (body.requestContact as string | undefined) ?? null,
+        metadata: body.metadata as Record<string, unknown>,
+        idempotencyKey: String(body.idempotencyKey),
+      })
+    )
+  }
+
   if (rest === "messages/batch" && method === "POST") {
     const body = await readJson(req)
-    const found = templates.get(String(body.templateId))
-    if (!found || found.status !== "approved")
-      return send(res, 409, { message: "the template isn't approved" })
+    const senderId = String(body.senderId)
     const recipients = body.recipients as {
       to: string
-      variables: string[]
+      variables?: string[]
+      text?: string
       metadata: Record<string, unknown>
       idempotencyKey: string
     }[]
-    const sent = recipients.map((r) => {
-      const existing = messages.find(
-        (m) => m.tenantId === tenantId && m.idempotencyKey === r.idempotencyKey
+    // Telegram: each recipient's text, no template.
+    if (!body.templateId) {
+      const sent = recipients.map((r) =>
+        keep({
+          senderId,
+          channel: channelOf(senderId),
+          contactId: r.to,
+          kind: "text",
+          body: String(r.text),
+          buttons: [],
+          requestContact: null,
+          metadata: r.metadata,
+          idempotencyKey: r.idempotencyKey,
+        })
       )
-      if (existing) return existing
-      const message: Message = {
-        id: randomUUID(),
-        tenantId,
-        senderId: String(body.senderId),
-        direction: "out",
-        contactPhone: r.to,
-        contactName: null,
+      return send(res, 200, { messages: sent })
+    }
+    const found = templates.get(String(body.templateId))
+    if (!found || found.status !== "approved")
+      return send(res, 409, { message: "the template isn't approved" })
+    const sent = recipients.map((r) =>
+      keep({
+        senderId,
+        channel: "whatsapp",
+        contactId: r.to,
         kind: "template",
-        body: render(found.body, r.variables),
-        status: "delivered",
-        error: null,
+        body: render(found.body, r.variables ?? []),
+        buttons: [],
+        requestContact: null,
         metadata: r.metadata,
         idempotencyKey: r.idempotencyKey,
-        createdAt: new Date().toISOString(),
-      }
-      messages.push(message)
-      return message
-    })
+      })
+    )
     return send(res, 200, { messages: sent })
   }
 
   if (rest === "messages" && method === "GET") {
-    const phone = url.searchParams.get("contactPhone")
+    const contacts = url.searchParams.getAll("contact")
     const filters = [...url.searchParams].filter(([k]) =>
       k.startsWith("metadata.")
     )
     const found = messages
       .filter((m) => m.tenantId === tenantId)
-      .filter((m) => !phone || m.contactPhone === phone)
+      .filter(
+        (m) =>
+          contacts.length === 0 ||
+          contacts.includes(`${m.channel}:${m.contactId}`)
+      )
       .filter((m) =>
         filters.every(([k, v]) => m.metadata[k.slice("metadata.".length)] === v)
       )

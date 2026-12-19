@@ -3,9 +3,9 @@ import { logger } from "@/lib/logger.server"
 import type { TemplateCategory } from "@/lib/message-templates"
 
 // The client for the communications service (the workspace's
-// `communications/` repo), which owns the WhatsApp connection: padel-admin
-// never talks to Meta. Tenants are organizations (their id), senders are
-// whatsapp_sender rows (theirs). COMMUNICATIONS_URL is the Service's address
+// `communications/` repo), which owns the WhatsApp and Telegram connections:
+// padel-admin never talks to Meta or Telegram. Tenants are organizations
+// (their id), senders are whatsapp_sender and telegram_bot rows (theirs). COMMUNICATIONS_URL is the Service's address
 // in the cluster, and a local `make run` of the service in development.
 
 const TIMEOUT_MS = 10_000
@@ -58,13 +58,17 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue }
 
+export type Channel = "whatsapp" | "telegram"
+
 export interface ServiceMessage {
   id: string
   senderId: string
+  channel: Channel
   direction: "in" | "out"
-  contactPhone: string
+  // A phone's digits on WhatsApp, a chat id on Telegram.
+  contactId: string
   contactName: string | null
-  kind: "text" | "template" | "button_reply" | "unsupported"
+  kind: "text" | "template" | "button_reply" | "contact" | "unsupported"
   body: string
   status: ServiceMessageStatus
   error: string | null
@@ -72,11 +76,43 @@ export interface ServiceMessage {
   createdAt: string
 }
 
-export interface SenderInput {
-  phoneNumberId: string
-  wabaId: string
-  displayPhone: string
+export type SenderInput =
+  | {
+      channel?: "whatsapp"
+      phoneNumberId: string
+      wabaId: string
+      displayPhone: string
+      label: string
+    }
+  | { channel: "telegram"; botToken: string; label: string }
+
+export interface ServiceSender {
+  id: string
+  channel: Channel
+  botUsername: string | null
+}
+
+export interface TelegramButton {
   label: string
+  payload: string
+}
+
+/** One message; on Telegram, text with buttons or a phone request. */
+export interface MessageInput {
+  senderId: string
+  to: string
+  text: string
+  buttons?: TelegramButton[]
+  requestContact?: string
+  metadata: Record<string, string>
+  idempotencyKey: string
+}
+
+export interface TelegramBatchRecipient {
+  to: string
+  text: string
+  metadata: Record<string, string>
+  idempotencyKey: string
 }
 
 export interface TemplateSubmission {
@@ -156,7 +192,7 @@ export function putSender(
   tenantId: string,
   senderId: string,
   input: SenderInput
-): Promise<unknown> {
+): Promise<ServiceSender> {
   return call(
     "PUT",
     `${tenant(tenantId)}/senders/${encodeURIComponent(senderId)}`,
@@ -222,23 +258,43 @@ export function sendBatch(
   return call("POST", `${tenant(tenantId)}/messages/batch`, input)
 }
 
+/** A Telegram broadcast: each recipient's text, rendered here. */
+export function sendTelegramBatch(
+  tenantId: string,
+  input: { senderId: string; recipients: TelegramBatchRecipient[] }
+): Promise<{ messages: ServiceMessage[] }> {
+  return call("POST", `${tenant(tenantId)}/messages/batch`, input)
+}
+
+/** One message; a key already used returns that message, sent once. */
+export function sendMessage(
+  tenantId: string,
+  input: MessageInput
+): Promise<ServiceMessage> {
+  return call("POST", `${tenant(tenantId)}/messages`, input)
+}
+
 export interface MessagePage {
   messages: ServiceMessage[]
   nextCursor: string | null
 }
 
-/** The log, newest first, filtered by phone and by metadata values. */
+/**
+ * The log, newest first, filtered by contacts (one person on every channel)
+ * and by metadata values.
+ */
 export function listMessages(
   tenantId: string,
   filter: {
-    contactPhone?: string
+    contacts?: { channel: Channel; contactId: string }[]
     metadata?: Record<string, string>
     cursor?: string
     limit?: number
   }
 ): Promise<MessagePage> {
   const query = new URLSearchParams()
-  if (filter.contactPhone) query.set("contactPhone", filter.contactPhone)
+  for (const c of filter.contacts ?? [])
+    query.append("contact", `${c.channel}:${c.contactId}`)
   for (const [key, value] of Object.entries(filter.metadata ?? {}))
     query.set(`metadata.${key}`, value)
   if (filter.cursor) query.set("cursor", filter.cursor)
