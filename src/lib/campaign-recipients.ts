@@ -67,7 +67,8 @@ export interface RecipientPlan {
   skipped: { customerId: string; name: string; reason: SkipReason }[]
 }
 
-function consentReason(
+/** Why a phone or chat with this consent can't get a template, if it can't. */
+export function consentReason(
   consent: WhatsappConsent,
   category: TemplateCategory
 ): SkipReason | null {

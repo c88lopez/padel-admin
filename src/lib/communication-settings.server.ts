@@ -81,6 +81,19 @@ export async function getClubCommunicationsRecord(
   return rows.at(0) ?? DEFAULT_CLUB_COMMUNICATIONS
 }
 
+/** A club's settings, refusing to send when its communications are off. */
+export async function requireClubCommunicationsOn(
+  clubId: string
+): Promise<ClubCommunications> {
+  const settings = await getClubCommunicationsRecord(clubId)
+  if (!settings.enabled)
+    throw new AppError(
+      "errors.communications.clubDisabled",
+      "Las comunicaciones del club están desactivadas: actívalas en Ajustes."
+    )
+  return settings
+}
+
 // Writes only the patched fields, so two settings saved at once from the same
 // page don't undo each other.
 export async function updateClubCommunicationsRecord(

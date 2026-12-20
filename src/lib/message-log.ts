@@ -21,6 +21,7 @@ export const MESSAGE_PURPOSES = [
   "assistant",
   "staff",
   "telegram_bot",
+  "keyword",
 ] as const
 export type MessagePurpose = (typeof MESSAGE_PURPOSES)[number]
 
@@ -39,6 +40,7 @@ const PURPOSE_LABELS: Record<MessagePurpose, string> = {
   assistant: "Asistente",
   staff: "Staff",
   telegram_bot: "Bot de Telegram",
+  keyword: "Baja / alta",
 }
 
 export const CHANNEL_LABELS = {

@@ -5,7 +5,6 @@ import {
   getAppSettingsRecord,
   updateAppSettingsRecord,
 } from "@/lib/app-settings.server"
-import { REMINDER_OFFSETS } from "@/lib/app-settings"
 import { STAFF_ROLES } from "@/lib/users"
 
 const generalSchema = z.object({
@@ -17,18 +16,11 @@ const generalSchema = z.object({
 })
 
 const notificationsSchema = z.object({
-  channels: z.object({ email: z.boolean(), whatsapp: z.boolean() }),
+  channels: z.object({ email: z.boolean() }),
   events: z.object({
     confirmations: z.boolean(),
-    reminders: z.boolean(),
     cancellations: z.boolean(),
   }),
-  reminderOffsets: z.array(
-    z
-      .number()
-      .int()
-      .refine((h) => REMINDER_OFFSETS.some((o) => o.hours === h))
-  ),
   inApp: z.object({
     bookings: z.boolean(),
     payments: z.boolean(),

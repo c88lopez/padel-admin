@@ -5,6 +5,7 @@ import {
   useLoaderData,
 } from "@tanstack/react-router"
 import {
+  IconMessages,
   IconSend,
   IconSettings,
   IconTemplate,
@@ -14,8 +15,8 @@ import { ensurePermission } from "@/lib/route-guards"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 
-// WhatsApp communications for Owners and Admins: broadcasts, templates,
-// customer groups and the settings. The organization turns the module on in Settings →
+// WhatsApp and Telegram communications for Owners and Admins: the inbox,
+// broadcasts, templates, customer groups and the settings. The organization turns the module on in Settings →
 // Organización; until then the section only says so.
 export const Route = createFileRoute("/_authenticated/communications")({
   beforeLoad: ({ context }) =>
@@ -24,6 +25,11 @@ export const Route = createFileRoute("/_authenticated/communications")({
 })
 
 const tabs = [
+  {
+    to: "/communications/conversations",
+    label: "Conversaciones",
+    icon: IconMessages,
+  },
   { to: "/communications/campaigns", label: "Envíos", icon: IconSend },
   { to: "/communications/templates", label: "Plantillas", icon: IconTemplate },
   { to: "/communications/groups", label: "Grupos", icon: IconUsersGroup },
@@ -40,7 +46,7 @@ function CommunicationsLayout() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Comunicaciones"
-        description="Mensajes de WhatsApp a tus clientes: envíos, plantillas, grupos y la configuración del asistente y los recordatorios."
+        description="Mensajes de WhatsApp y Telegram con tus clientes: conversaciones, envíos, plantillas, grupos y la configuración del asistente y los recordatorios."
       />
       {enabled ? (
         <>

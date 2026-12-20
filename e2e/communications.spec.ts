@@ -35,6 +35,8 @@ test("an admin turns communications on and finds the section", async ({
   await page.goto("/")
   await waitForHydration(page)
   await page.getByRole("link", { name: "Comunicaciones" }).click()
+  await page.waitForURL(/\/communications\/conversations$/)
+  await page.getByRole("link", { name: "Plantillas" }).click()
   await page.waitForURL(/\/communications\/templates$/)
   // The reservation templates exist from the start.
   await expect(

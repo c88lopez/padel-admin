@@ -42,6 +42,10 @@ import type { RecurrenceRule } from "@/lib/recurrence"
 import type { ClassSeriesEdit } from "@/lib/class-series-edit.server"
 import type { Actor } from "@/lib/users"
 import type * as TelegramServer from "@/lib/telegram.server"
+import type * as ConversationsServer from "@/lib/conversations.server"
+import type * as ConversationInbound from "@/lib/conversation-inbound.server"
+import type * as ConversationReplies from "@/lib/conversation-replies.server"
+import type * as WhatsappInbound from "@/lib/whatsapp-inbound.server"
 
 // Integration tests that exercise the real schema/migrations against a live
 // Postgres. They only run when DATABASE_URL_TEST points at a throwaway database
@@ -484,7 +488,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     it("round-trips the notifications jsonb", async () => {
       const notifications = {
         ...DEFAULT_APP_SETTINGS.notifications,
-        reminderOffsets: [48, 2],
+        channels: { email: false },
         inApp: { ...DEFAULT_APP_SETTINGS.notifications.inApp, lowStock: false },
       }
       await server.updateAppSettingsRecord(CLUB_ID, { notifications })
@@ -947,6 +951,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "club_member",
       "coach",
       "coach_activity",
+      "conversation",
       "customer",
       "customer_activity_profile",
       "customer_group",
@@ -5159,6 +5164,355 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           withoutReminder: 3,
         })
         expect(estimate.total).toBeCloseTo(2 * 0.026)
+      })
+    })
+
+    describe("conversations (conversation*.server, whatsapp-inbound.server)", () => {
+      // A stand-in for the communications service: records what it gets.
+      const requests: { method: string; body: unknown }[] = []
+      let server: Server
+      const saved = { ...process.env }
+      let c: typeof ConversationsServer
+      let inbound: typeof ConversationInbound
+      let replies: typeof ConversationReplies
+      let w: typeof WhatsappInbound
+      const PHONE = "5491122223333"
+
+      beforeAll(async () => {
+        server = createServer((req, res) => {
+          let raw = ""
+          req.on("data", (chunk: Buffer) => (raw += String(chunk)))
+          req.on("end", () => {
+            requests.push({
+              method: req.method ?? "",
+              body: raw ? (JSON.parse(raw) as unknown) : null,
+            })
+            res.writeHead(req.method === "GET" ? 200 : 201, {
+              "content-type": "application/json",
+            })
+            res.end(
+              JSON.stringify(
+                req.method === "GET"
+                  ? { messages: [], nextCursor: null }
+                  : { id: randomUUID(), messages: [] }
+              )
+            )
+          })
+        })
+        await new Promise<void>((resolve) => server.listen(0, resolve))
+        const { port } = server.address() as AddressInfo
+        process.env.COMMUNICATIONS_URL = `http://127.0.0.1:${port}`
+        process.env.COMMUNICATIONS_API_KEY = "test-key"
+        c = await import("@/lib/conversations.server")
+        inbound = await import("@/lib/conversation-inbound.server")
+        replies = await import("@/lib/conversation-replies.server")
+        w = await import("@/lib/whatsapp-inbound.server")
+      })
+      afterAll(async () => {
+        process.env = saved
+        await new Promise((resolve) => server.close(resolve))
+      })
+      beforeEach(async () => {
+        requests.length = 0
+        await db.delete(schema.conversation)
+        await db.delete(schema.whatsappSender)
+        await db.delete(schema.telegramBot)
+        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          enabled: true,
+        })
+        await m.settings.updateClubCommunicationsRecord(CLUB_B_ID, {
+          enabled: true,
+        })
+      })
+
+      const sender = (id: string, clubId: string | null) =>
+        db.insert(schema.whatsappSender).values({
+          id,
+          clubId,
+          phoneNumberId: `pn-${id}`,
+          wabaId: "waba",
+          displayPhone: "+54 11 0000-0000",
+        })
+      const whatsapp = (
+        id: string,
+        fields: Partial<Parameters<typeof w.handleWhatsappMessage>[0]> = {}
+      ) =>
+        w.handleWhatsappMessage({
+          id,
+          channel: "whatsapp",
+          senderId: "own",
+          contactId: PHONE,
+          contactName: "Ana WhatsApp",
+          kind: "text",
+          body: "¿Tienen pista mañana?",
+          receivedAt: new Date(),
+          replyToClubId: null,
+          ...fields,
+        })
+      const listed = async (clubId: string) =>
+        (await c.listConversationRecords(clubId)).map((x) => ({
+          clubId: x.clubId,
+          customerId: x.customerId,
+          needsAttention: x.needsAttention,
+        }))
+      const posted = () =>
+        requests
+          .filter((r) => r.method === "POST")
+          .map(
+            (r) =>
+              r.body as {
+                text?: string
+                metadata: Record<string, string>
+                idempotencyKey?: string
+              }
+          )
+
+      it("files a message on a club's own number, with its customer, flagged once", async () => {
+        await sender("own", CLUB_ID)
+        const ana = await insertCustomer("Ana Gómez", "11 2222-3333")
+        const at = new Date("2026-12-18T10:00:00Z")
+        await whatsapp("m1", { receivedAt: at })
+
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        expect(item).toMatchObject({
+          clubId: CLUB_ID,
+          customerId: ana,
+          customerName: "Ana Gómez",
+          contactName: "Ana WhatsApp",
+          needsAttention: true,
+          lastMessageText: "¿Tienen pista mañana?",
+          lastMessageDirection: "in",
+        })
+        expect(await listed(CLUB_B_ID)).toEqual([])
+
+        // Handled, then the same event again: it isn't flagged again.
+        await c.markConversationHandled(CLUB_ID, item.id)
+        await whatsapp("m1", { receivedAt: at })
+        expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
+      })
+
+      it("finds the club on a shared number: who wrote last, where they book, or every club", async () => {
+        await sender("shared", null)
+        await whatsapp("m1", { senderId: "shared", contactId: "5491100000001" })
+        expect(await listed(CLUB_ID)).toEqual([
+          { clubId: null, customerId: null, needsAttention: true },
+        ])
+        expect(await listed(CLUB_B_ID)).toHaveLength(1)
+
+        const { noteOutboundClub } =
+          await import("@/lib/conversation-club.server")
+        await noteOutboundClub(
+          "whatsapp",
+          "shared",
+          ["5491100000002"],
+          CLUB_B_ID
+        )
+        await whatsapp("m2", { senderId: "shared", contactId: "5491100000002" })
+        expect(
+          (await listed(CLUB_B_ID)).filter((x) => x.clubId === CLUB_B_ID)
+        ).toHaveLength(1)
+        expect(
+          (await listed(CLUB_ID)).filter((x) => x.clubId === CLUB_B_ID)
+        ).toEqual([])
+
+        const ana = await insertCustomer("Ana", "11 2222-3333")
+        const { todayInZone } = await import("@/lib/tz")
+        await db.insert(reservation).values({
+          customerName: "Ana",
+          customerId: ana,
+          bookedBy: "Front Desk",
+          startTime: "18:00",
+          durationMinutes: 60,
+          paymentStatus: "unpaid",
+          spaceId: COURT1_ID,
+          clubId: CLUB_ID,
+          date: todayInZone(DEFAULT_RESERVATION_SETTINGS.timezone),
+        })
+        await whatsapp("m3", { senderId: "shared" })
+        expect(
+          (await listed(CLUB_ID)).filter((x) => x.customerId === ana)
+        ).toEqual([{ clubId: CLUB_ID, customerId: ana, needsAttention: true }])
+      })
+
+      it("opts a phone out with BAJA and answers it, without flagging", async () => {
+        await sender("own", CLUB_ID)
+        await insertCustomer("Ana", "11 2222-3333")
+        await whatsapp("m1", { body: "  Baja!! " })
+
+        const contacts = await db
+          .select({
+            phoneKey: schema.whatsappContact.phoneKey,
+            consent: schema.whatsappContact.consent,
+          })
+          .from(schema.whatsappContact)
+        expect(contacts.map((x) => x.consent)).toEqual([
+          "opted_out",
+          "opted_out",
+        ])
+        expect(contacts.map((x) => x.phoneKey).sort()).toEqual(
+          ["1122223333", PHONE].sort()
+        )
+        expect(posted()[0]).toMatchObject({
+          idempotencyKey: "whatsapp-reply:m1",
+          metadata: { purpose: "keyword" },
+        })
+        expect(posted()[0].text).toContain("ALTA")
+        expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
+      })
+
+      it("sends staff replies in the window, and refuses them after 24 hours", async () => {
+        await sender("own", CLUB_ID)
+        const { userId } = await insertStaff()
+        await whatsapp("m1")
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        const key = randomUUID()
+        await replies.sendConversationReply(CLUB_ID, userId, item.id, {
+          text: "Sí, a las 19",
+          key,
+        })
+        expect(posted()[0]).toMatchObject({
+          text: "Sí, a las 19",
+          idempotencyKey: `staff:${key}`,
+          metadata: { purpose: "staff", clubId: CLUB_ID },
+        })
+        expect((await c.listConversationRecords(CLUB_ID))[0]).toMatchObject({
+          needsAttention: false,
+          takenOver: true,
+          lastMessageDirection: "out",
+          lastMessageText: "Sí, a las 19",
+        })
+
+        await db
+          .update(schema.conversation)
+          .set({ lastInboundAt: new Date(Date.now() - 25 * 3600 * 1000) })
+        await expect(
+          replies.sendConversationReply(CLUB_ID, userId, item.id, {
+            text: "¿Seguís ahí?",
+            key: randomUUID(),
+          })
+        ).rejects.toMatchObject({ code: "errors.conversation.windowClosed" })
+        await expect(
+          replies.sendConversationReply(CLUB_B_ID, userId, item.id, {
+            text: "Otro club",
+            key: randomUUID(),
+          })
+        ).rejects.toMatchObject({ code: "errors.conversation.notFound" })
+      })
+
+      it("sends templates only as the phone's consent allows, under any of its keys", async () => {
+        await db.delete(schema.whatsappContact)
+        await db.delete(schema.messageTemplate)
+        await sender("own", CLUB_ID)
+        const { userId } = await insertStaff()
+        await insertCustomer("Ana", "11 2222-3333")
+        const template = (category: "marketing" | "utility") =>
+          db
+            .insert(schema.messageTemplate)
+            .values({
+              name: `t-${category}`,
+              purpose: "broadcast",
+              category,
+              body: "Hola {cliente}, ¿te sirve otro horario?",
+              status: "approved",
+              serviceTemplateId: `svc-${category}`,
+            })
+            .returning({ id: schema.messageTemplate.id })
+            .then((rows) => rows[0].id)
+        const marketing = await template("marketing")
+        const utility = await template("utility")
+        await whatsapp("m1")
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        const send = (templateId: string) =>
+          replies.sendConversationTemplate(CLUB_ID, userId, item.id, {
+            templateId,
+            key: randomUUID(),
+          })
+
+        expect((await c.getConversationRecord(CLUB_ID, item.id)).consent).toBe(
+          "unknown"
+        )
+        await expect(send(marketing)).rejects.toMatchObject({
+          code: "errors.conversation.noConsent",
+        })
+        await send(utility)
+        expect(
+          (await c.listConversationRecords(CLUB_ID))[0].lastMessageText
+        ).toBe("Hola Ana, ¿te sirve otro horario?")
+
+        // Staff opt the customer out from the drawer: the digits as typed,
+        // without the country code the conversation's number has.
+        await m.contacts.setWhatsappConsent(
+          "1122223333",
+          "opted_out",
+          "staff",
+          userId
+        )
+        expect((await c.getConversationRecord(CLUB_ID, item.id)).consent).toBe(
+          "opted_out"
+        )
+        await expect(send(utility)).rejects.toMatchObject({
+          code: "errors.conversation.optedOut",
+        })
+
+        // The customer's ALTA afterwards is the latest decision.
+        await whatsapp("m2", { body: "ALTA" })
+        await send(marketing)
+      })
+
+      it("keeps a club with communications off out of the inbox", async () => {
+        await sender("shared", null)
+        const { userId } = await insertStaff()
+        await whatsapp("m1", { senderId: "shared" })
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          enabled: false,
+        })
+        expect(await listed(CLUB_ID)).toEqual([])
+        expect(await listed(CLUB_B_ID)).toHaveLength(1)
+
+        // Its own conversations stay readable, but it can't write.
+        await db
+          .update(schema.conversation)
+          .set({ clubId: CLUB_ID })
+          .where(eq(schema.conversation.id, item.id))
+        await expect(
+          replies.sendConversationReply(CLUB_ID, userId, item.id, {
+            text: "Hola",
+            key: randomUUID(),
+          })
+        ).rejects.toMatchObject({ code: "errors.communications.clubDisabled" })
+      })
+
+      it("links a Telegram chat to the customer picked", async () => {
+        await db
+          .insert(schema.telegramBot)
+          .values({ id: "bot1", username: "padel_bot" })
+        await inbound.recordInboundMessage(
+          {
+            id: "t1",
+            channel: "telegram",
+            senderId: "bot1",
+            contactId: "42",
+            contactName: "Ana TG",
+            body: "hola",
+            receivedAt: new Date(),
+            replyToClubId: null,
+          },
+          { customerIds: [], needsAttention: true }
+        )
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        expect(item.window.open).toBe(true)
+        const ana = await insertCustomer("Ana", "11 2222-3333")
+        await c.linkConversationCustomer(CLUB_ID, item.id, ana)
+        expect(
+          await db
+            .select({
+              customerId: schema.telegramContact.customerId,
+              chatId: schema.telegramContact.chatId,
+            })
+            .from(schema.telegramContact)
+        ).toEqual([{ customerId: ana, chatId: "42" }])
+        expect((await listed(CLUB_ID))[0].customerId).toBe(ana)
       })
     })
   })

@@ -24,9 +24,10 @@ export interface GeneralSettings {
 }
 
 export interface NotificationSettings {
-  channels: { email: boolean; whatsapp: boolean }
-  events: { confirmations: boolean; reminders: boolean; cancellations: boolean }
-  reminderOffsets: number[]
+  // Customer messages on WhatsApp and Telegram, reminders included, are set
+  // in Comunicaciones → Ajustes (club_communications).
+  channels: { email: boolean }
+  events: { confirmations: boolean; cancellations: boolean }
   inApp: {
     bookings: boolean
     payments: boolean
@@ -64,13 +65,6 @@ export const TIMEZONES: string[] = [
   "America/Sao_Paulo",
 ]
 
-export const REMINDER_OFFSETS: { hours: number; label: string }[] = [
-  { hours: 1, label: "1 hour" },
-  { hours: 2, label: "2 hours" },
-  { hours: 24, label: "1 day" },
-  { hours: 48, label: "2 days" },
-]
-
 // --- Defaults ---
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -82,9 +76,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     weekStart: "monday",
   },
   notifications: {
-    channels: { email: true, whatsapp: false },
-    events: { confirmations: true, reminders: true, cancellations: true },
-    reminderOffsets: [24, 1],
+    channels: { email: true },
+    events: { confirmations: true, cancellations: true },
     inApp: { bookings: true, payments: true, lowStock: true, system: true },
   },
   security: {
