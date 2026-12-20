@@ -5,8 +5,8 @@ import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { logger } from "@/lib/logger.server"
 import { TEMPLATE_CATEGORIES } from "@/lib/message-templates"
 import { CHANNELS } from "@/lib/conversations"
-import { recordInboundMessage } from "@/lib/conversations.server"
-import type { InboundMessage } from "@/lib/conversations.server"
+import { recordInboundMessage } from "@/lib/conversation-inbound.server"
+import type { InboundMessage } from "@/lib/conversation-inbound.server"
 import {
   handleTelegramMessage,
   receivedTelegramMessage,

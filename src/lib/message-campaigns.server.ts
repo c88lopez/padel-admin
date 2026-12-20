@@ -28,7 +28,7 @@ import type {
 } from "@/lib/campaign-recipients"
 import { getClubRecord } from "@/lib/clubs.server"
 import {
-  getClubCommunicationsRecord,
+  requireClubCommunicationsOn,
   getOrganizationCommunicationsRecord,
 } from "@/lib/communication-settings.server"
 import { whatsappNumber } from "@/lib/whatsapp-numbers"
@@ -193,12 +193,7 @@ async function planCampaign(
   if (template.purpose !== "broadcast")
     throw fail("notBroadcast", "Esa plantilla no es para envíos.")
 
-  const settings = await getClubCommunicationsRecord(clubId)
-  if (!settings.enabled)
-    throw fail(
-      "clubDisabled",
-      "Las comunicaciones del club están desactivadas: actívalas en Ajustes."
-    )
+  const settings = await requireClubCommunicationsOn(clubId)
   const sender = resolveSender(
     settings.senderMode,
     await getClubSenders(clubId)

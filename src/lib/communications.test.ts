@@ -4,6 +4,7 @@ import {
   resolveSender,
   DEFAULT_CLUB_COMMUNICATIONS,
   DEFAULT_ORGANIZATION_COMMUNICATIONS,
+  latestConsent,
   receivesMarketing,
   receivesServiceMessages,
 } from "@/lib/communications"
@@ -42,6 +43,29 @@ describe("consent", () => {
     expect(receivesServiceMessages("opted_in")).toBe(true)
     expect(receivesServiceMessages("unknown")).toBe(true)
     expect(receivesServiceMessages("opted_out")).toBe(false)
+  })
+})
+
+describe("latestConsent", () => {
+  const at = (iso: string) => new Date(iso)
+
+  it("is unknown with no answer", () => {
+    expect(latestConsent([])).toBe("unknown")
+  })
+
+  it("takes the latest decision across the phone's keys", () => {
+    expect(
+      latestConsent([
+        { consent: "opted_out", consentChangedAt: at("2026-12-01T10:00:00Z") },
+        { consent: "opted_in", consentChangedAt: at("2026-12-02T10:00:00Z") },
+      ])
+    ).toBe("opted_in")
+    expect(
+      latestConsent([
+        { consent: "opted_in", consentChangedAt: at("2026-12-03T10:00:00Z") },
+        { consent: "opted_out", consentChangedAt: at("2026-12-04T10:00:00Z") },
+      ])
+    ).toBe("opted_out")
   })
 })
 

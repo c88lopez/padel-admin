@@ -44,6 +44,7 @@ import { listCustomers } from "@/lib/customers.functions"
 import type { CustomerListRecord } from "@/lib/customers.functions"
 import { errorMessage } from "@/lib/errors"
 import { CHANNEL_LABELS, STATUS_LABELS } from "@/lib/message-log"
+import { consentReason } from "@/lib/campaign-recipients"
 import { isSendable } from "@/lib/message-templates"
 import { listMessageTemplates } from "@/lib/message-templates.functions"
 import type { MessageTemplateRecord } from "@/lib/message-templates.functions"
@@ -204,7 +205,9 @@ function ConversationPane({
     }
   }
 
-  if (error)
+  // Once loaded, a failed refresh only shows a notice: unmounting the pane
+  // would lose a reply being typed or a dialog left open.
+  if (error && !detail)
     return (
       <p className="rounded-2xl border p-6 text-sm text-destructive">{error}</p>
     )
@@ -220,6 +223,11 @@ function ConversationPane({
       aria-label={`Conversación con ${displayName(detail)}`}
       className="flex min-h-[32rem] flex-col gap-3 rounded-2xl border bg-card p-4"
     >
+      {error && (
+        <p role="status" className="text-sm text-destructive">
+          {error} Se reintenta sola.
+        </p>
+      )}
       <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
         <div>
           <h2 className="font-medium">{displayName(detail)}</h2>
@@ -532,6 +540,11 @@ function Composer({
     }
   }
 
+  // Only what the phone's consent allows: promotions need a yes.
+  const allowed = templates.filter(
+    (t) => !detail.consent || !consentReason(detail.consent, t.category)
+  )
+
   if (!detail.window.open)
     return (
       <div className="flex flex-col gap-2 border-t pt-3 text-sm">
@@ -539,9 +552,15 @@ function Composer({
           Pasaron 24 horas desde su último mensaje: por WhatsApp solo se le
           puede escribir con una plantilla aprobada.
         </p>
-        {templates.length === 0 ? (
+        {detail.consent === "opted_out" ? (
           <p className="text-muted-foreground">
-            No hay plantillas de envío aprobadas.
+            Se dio de baja de los mensajes: no se le pueden enviar plantillas.
+          </p>
+        ) : allowed.length === 0 ? (
+          <p className="text-muted-foreground">
+            {templates.length === 0
+              ? "No hay plantillas de envío aprobadas."
+              : "No aceptó promociones, y no hay plantillas de servicio aprobadas."}
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -550,7 +569,7 @@ function Composer({
                 <SelectValue placeholder="Elegí la plantilla" />
               </SelectTrigger>
               <SelectContent>
-                {templates.map((t) => (
+                {allowed.map((t) => (
                   <SelectItem key={t.id} value={t.id}>
                     {t.name}
                   </SelectItem>

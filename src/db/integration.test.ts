@@ -43,6 +43,8 @@ import type { ClassSeriesEdit } from "@/lib/class-series-edit.server"
 import type { Actor } from "@/lib/users"
 import type * as TelegramServer from "@/lib/telegram.server"
 import type * as ConversationsServer from "@/lib/conversations.server"
+import type * as ConversationInbound from "@/lib/conversation-inbound.server"
+import type * as ConversationReplies from "@/lib/conversation-replies.server"
 import type * as WhatsappInbound from "@/lib/whatsapp-inbound.server"
 
 // Integration tests that exercise the real schema/migrations against a live
@@ -5165,12 +5167,14 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       })
     })
 
-    describe("conversations (conversations.server, whatsapp-inbound.server)", () => {
+    describe("conversations (conversation*.server, whatsapp-inbound.server)", () => {
       // A stand-in for the communications service: records what it gets.
       const requests: { method: string; body: unknown }[] = []
       let server: Server
       const saved = { ...process.env }
       let c: typeof ConversationsServer
+      let inbound: typeof ConversationInbound
+      let replies: typeof ConversationReplies
       let w: typeof WhatsappInbound
       const PHONE = "5491122223333"
 
@@ -5200,6 +5204,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         process.env.COMMUNICATIONS_URL = `http://127.0.0.1:${port}`
         process.env.COMMUNICATIONS_API_KEY = "test-key"
         c = await import("@/lib/conversations.server")
+        inbound = await import("@/lib/conversation-inbound.server")
+        replies = await import("@/lib/conversation-replies.server")
         w = await import("@/lib/whatsapp-inbound.server")
       })
       afterAll(async () => {
@@ -5360,7 +5366,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         await whatsapp("m1")
         const [item] = await c.listConversationRecords(CLUB_ID)
         const key = randomUUID()
-        await c.sendConversationReply(CLUB_ID, userId, item.id, {
+        await replies.sendConversationReply(CLUB_ID, userId, item.id, {
           text: "Sí, a las 19",
           key,
         })
@@ -5380,24 +5386,108 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           .update(schema.conversation)
           .set({ lastInboundAt: new Date(Date.now() - 25 * 3600 * 1000) })
         await expect(
-          c.sendConversationReply(CLUB_ID, userId, item.id, {
+          replies.sendConversationReply(CLUB_ID, userId, item.id, {
             text: "¿Seguís ahí?",
             key: randomUUID(),
           })
         ).rejects.toMatchObject({ code: "errors.conversation.windowClosed" })
         await expect(
-          c.sendConversationReply(CLUB_B_ID, userId, item.id, {
+          replies.sendConversationReply(CLUB_B_ID, userId, item.id, {
             text: "Otro club",
             key: randomUUID(),
           })
         ).rejects.toMatchObject({ code: "errors.conversation.notFound" })
       })
 
+      it("sends templates only as the phone's consent allows, under any of its keys", async () => {
+        await db.delete(schema.whatsappContact)
+        await db.delete(schema.messageTemplate)
+        await sender("own", CLUB_ID)
+        const { userId } = await insertStaff()
+        await insertCustomer("Ana", "11 2222-3333")
+        const template = (category: "marketing" | "utility") =>
+          db
+            .insert(schema.messageTemplate)
+            .values({
+              name: `t-${category}`,
+              purpose: "broadcast",
+              category,
+              body: "Hola {cliente}, ¿te sirve otro horario?",
+              status: "approved",
+              serviceTemplateId: `svc-${category}`,
+            })
+            .returning({ id: schema.messageTemplate.id })
+            .then((rows) => rows[0].id)
+        const marketing = await template("marketing")
+        const utility = await template("utility")
+        await whatsapp("m1")
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        const send = (templateId: string) =>
+          replies.sendConversationTemplate(CLUB_ID, userId, item.id, {
+            templateId,
+            key: randomUUID(),
+          })
+
+        expect((await c.getConversationRecord(CLUB_ID, item.id)).consent).toBe(
+          "unknown"
+        )
+        await expect(send(marketing)).rejects.toMatchObject({
+          code: "errors.conversation.noConsent",
+        })
+        await send(utility)
+        expect(
+          (await c.listConversationRecords(CLUB_ID))[0].lastMessageText
+        ).toBe("Hola Ana, ¿te sirve otro horario?")
+
+        // Staff opt the customer out from the drawer: the digits as typed,
+        // without the country code the conversation's number has.
+        await m.contacts.setWhatsappConsent(
+          "1122223333",
+          "opted_out",
+          "staff",
+          userId
+        )
+        expect((await c.getConversationRecord(CLUB_ID, item.id)).consent).toBe(
+          "opted_out"
+        )
+        await expect(send(utility)).rejects.toMatchObject({
+          code: "errors.conversation.optedOut",
+        })
+
+        // The customer's ALTA afterwards is the latest decision.
+        await whatsapp("m2", { body: "ALTA" })
+        await send(marketing)
+      })
+
+      it("keeps a club with communications off out of the inbox", async () => {
+        await sender("shared", null)
+        const { userId } = await insertStaff()
+        await whatsapp("m1", { senderId: "shared" })
+        const [item] = await c.listConversationRecords(CLUB_ID)
+        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          enabled: false,
+        })
+        expect(await listed(CLUB_ID)).toEqual([])
+        expect(await listed(CLUB_B_ID)).toHaveLength(1)
+
+        // Its own conversations stay readable, but it can't write.
+        await db
+          .update(schema.conversation)
+          .set({ clubId: CLUB_ID })
+          .where(eq(schema.conversation.id, item.id))
+        await expect(
+          replies.sendConversationReply(CLUB_ID, userId, item.id, {
+            text: "Hola",
+            key: randomUUID(),
+          })
+        ).rejects.toMatchObject({ code: "errors.communications.clubDisabled" })
+      })
+
       it("links a Telegram chat to the customer picked", async () => {
         await db
           .insert(schema.telegramBot)
           .values({ id: "bot1", username: "padel_bot" })
-        await c.recordInboundMessage(
+        await inbound.recordInboundMessage(
           {
             id: "t1",
             channel: "telegram",

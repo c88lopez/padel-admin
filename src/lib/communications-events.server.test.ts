@@ -7,7 +7,7 @@ import {
   verifyEventSignature,
 } from "@/lib/communications-events.server"
 import { applyTemplateStatus } from "@/lib/message-templates.server"
-import { recordInboundMessage } from "@/lib/conversations.server"
+import { recordInboundMessage } from "@/lib/conversation-inbound.server"
 import { handleTelegramMessage, unlinkBlockedChat } from "@/lib/telegram.server"
 import { handleWhatsappMessage } from "@/lib/whatsapp-inbound.server"
 
@@ -18,7 +18,7 @@ vi.mock("@/lib/message-templates.server", () => ({
 vi.mock("@/lib/logger.server", () => ({
   logger: { info: vi.fn(), warn: vi.fn() },
 }))
-vi.mock("@/lib/conversations.server", () => ({
+vi.mock("@/lib/conversation-inbound.server", () => ({
   recordInboundMessage: vi.fn(() => Promise.resolve()),
 }))
 vi.mock("@/lib/whatsapp-inbound.server", () => ({

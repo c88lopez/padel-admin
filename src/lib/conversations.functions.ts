@@ -8,10 +8,12 @@ import {
   linkConversationCustomer,
   listConversationRecords,
   markConversationHandled,
-  sendConversationReply,
-  sendConversationTemplate,
   setConversationTakenOver,
 } from "@/lib/conversations.server"
+import {
+  sendConversationReply,
+  sendConversationTemplate,
+} from "@/lib/conversation-replies.server"
 
 export type {
   ConversationDetail,

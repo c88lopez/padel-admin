@@ -118,6 +118,23 @@ export function receivesMarketing(consent: WhatsappConsent): boolean {
   return consent === "opted_in"
 }
 
+/**
+ * A phone's consent when it's kept under several keys (the international
+ * digits a reply comes from, and the digits typed on each customer): the
+ * latest decision stands; no row at all is "unknown".
+ */
+export function latestConsent(
+  rows: { consent: WhatsappConsent; consentChangedAt: Date }[]
+): WhatsappConsent {
+  return rows.reduce<{ consent: WhatsappConsent; at: number }>(
+    (latest, row) =>
+      row.consentChangedAt.getTime() > latest.at
+        ? { consent: row.consent, at: row.consentChangedAt.getTime() }
+        : latest,
+    { consent: "unknown", at: -Infinity }
+  ).consent
+}
+
 /** Service messages (reminders) go to every phone that didn't opt out. */
 export function receivesServiceMessages(consent: WhatsappConsent): boolean {
   return consent !== "opted_out"
