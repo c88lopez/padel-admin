@@ -5,6 +5,8 @@ const STOCK_CATEGORY_LABELS: Partial<Record<string, string>> = {
   Drinks: "Bebidas",
   Equipment: "Equipamiento",
   Accessories: "Accesorios",
+  // Sales of products without a category (stats.ts).
+  Other: "Otros",
 }
 
 export function stockCategoryLabel(category: string): string {
@@ -107,4 +109,36 @@ export function findStockShortages(
     }
   }
   return shortages
+}
+
+/**
+ * The stock levels with the given lines' quantities put back, for checking an
+ * edited sale against what its earlier version had taken.
+ */
+export function withReturnedStock<T extends StockLevel>(
+  levels: T[],
+  returned: SaleLine[]
+): T[] {
+  const back = aggregateQuantities(returned)
+  return levels.map((level) => ({
+    ...level,
+    stock: level.stock + (back.get(level.id) ?? 0),
+  }))
+}
+
+/**
+ * How much each club product's stock changes when a sale's lines go from
+ * `before` to `after`: positive puts stock back. Products whose total doesn't
+ * change are left out.
+ */
+export function stockChanges(
+  before: SaleLine[],
+  after: SaleLine[]
+): Map<string, number> {
+  const changes = new Map(aggregateQuantities(before))
+  for (const [id, qty] of aggregateQuantities(after)) {
+    changes.set(id, (changes.get(id) ?? 0) - qty)
+  }
+  for (const [id, change] of changes) if (change === 0) changes.delete(id)
+  return changes
 }

@@ -10,7 +10,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
-import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { DEFAULT_APP_SETTINGS, SALE_EDIT_WINDOWS } from "@/lib/app-settings"
 import type { TimeFormat, WeekStart } from "@/lib/app-settings"
 import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 import { getClubContext, renameActiveClub } from "@/lib/clubs.functions"
@@ -56,6 +63,11 @@ function GeneralSettingsPage() {
     flush,
     replace,
   } = useAppSettingsSection("general")
+  const {
+    value: sales,
+    commit: commitSales,
+    replace: replaceSales,
+  } = useAppSettingsSection("sales")
   const timeFormats = useMemo(() => buildTimeFormats(), [])
   const weekStarts = useMemo(() => buildWeekStarts(), [])
   const { accent, change: changeAccent } = useClubAccent()
@@ -84,6 +96,7 @@ function GeneralSettingsPage() {
 
   function reset() {
     replace(DEFAULT_APP_SETTINGS.general)
+    replaceSales(DEFAULT_APP_SETTINGS.sales)
     if (accent !== DEFAULT_UI_SETTINGS.accent) {
       void changeAccent(DEFAULT_UI_SETTINGS.accent)
     }
@@ -97,7 +110,7 @@ function GeneralSettingsPage() {
       <PageHeader
         section
         title="General"
-        description="El perfil de tu club, su color y las preferencias regionales."
+        description="El perfil de tu club, su color, las preferencias regionales y las ventas."
         action={
           <Button variant="outline" size="sm" onClick={reset}>
             Restablecer valores predeterminados
@@ -205,6 +218,30 @@ function GeneralSettingsPage() {
                 ))}
               </div>
             </div>
+          </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Ventas"
+          description="Cuánto tiempo después de registrar una venta se puede corregir su fecha y sus artículos."
+        >
+          <div className="flex flex-col gap-2 sm:max-w-xs">
+            <Label htmlFor="saleEditWindow">Plazo para editar ventas</Label>
+            <Select
+              value={String(sales.editWindowHours)}
+              onValueChange={(v) => commitSales({ editWindowHours: Number(v) })}
+            >
+              <SelectTrigger id="saleEditWindow">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SALE_EDIT_WINDOWS.map((w) => (
+                  <SelectItem key={w.hours} value={String(w.hours)}>
+                    {w.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </SettingsSection>
       </SettingsSectionList>

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { and, count, eq, inArray } from "drizzle-orm"
 import { addDays, endOfMonth, format, startOfWeek, subMonths } from "date-fns"
+import { es } from "date-fns/locale"
 import { db } from "@/db"
 import {
   space,
@@ -32,7 +33,10 @@ function currentWeek(now: Date): DayBucket[] {
   const start = startOfWeek(now, { weekStartsOn: 1 })
   return Array.from({ length: 7 }, (_, i) => {
     const d = addDays(start, i)
-    return { date: format(d, "yyyy-MM-dd"), label: format(d, "EEE") }
+    return {
+      date: format(d, "yyyy-MM-dd"),
+      label: format(d, "EEE", { locale: es }),
+    }
   })
 }
 
@@ -78,7 +82,7 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
 
     const months = Array.from({ length: 7 }, (_, i) => {
       const d = subMonths(now, 6 - i)
-      return { end: endOfMonth(d), label: format(d, "MMM") }
+      return { end: endOfMonth(d), label: format(d, "MMM", { locale: es }) }
     })
     // The organization's customers in an activity this club runs.
     const templateKeys = (await listActivityRecords(clubId))

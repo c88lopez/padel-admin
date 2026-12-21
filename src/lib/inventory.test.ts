@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   aggregateQuantities,
+  stockChanges,
+  withReturnedStock,
   effectivePrice,
   findStockShortages,
   stockCategoryLabel,
@@ -78,6 +80,10 @@ describe("stockCategoryLabel", () => {
     expect(stockCategoryLabel("Equipment")).toBe("Equipamiento")
   })
 
+  it("labels the stats' bucket for sales without a category", () => {
+    expect(stockCategoryLabel("Other")).toBe("Otros")
+  })
+
   it("shows unknown categories as stored", () => {
     expect(stockCategoryLabel("Snacks")).toBe("Snacks")
   })
@@ -98,5 +104,64 @@ describe("effectivePrice", () => {
 
   it("keeps a club price of zero instead of falling back", () => {
     expect(effectivePrice(0, 2.5)).toBe(0)
+  })
+})
+
+describe("withReturnedStock", () => {
+  it("adds back what the earlier lines took, per product", () => {
+    const stock = [
+      { id: "a", name: "Water", stock: 2 },
+      { id: "b", name: "Grip", stock: 0 },
+    ]
+    expect(
+      withReturnedStock(stock, [
+        { clubProductId: "a", quantity: 1 },
+        { clubProductId: "a", quantity: 2 },
+      ])
+    ).toEqual([
+      { id: "a", name: "Water", stock: 5 },
+      { id: "b", name: "Grip", stock: 0 },
+    ])
+  })
+})
+
+describe("stockChanges", () => {
+  it("takes stock for a new sale", () => {
+    expect(stockChanges([], [{ clubProductId: "a", quantity: 3 }])).toEqual(
+      new Map([["a", -3]])
+    )
+  })
+
+  it("puts back what an edit removes and takes what it adds", () => {
+    expect(
+      stockChanges(
+        [
+          { clubProductId: "a", quantity: 3 },
+          { clubProductId: "b", quantity: 1 },
+        ],
+        [
+          { clubProductId: "a", quantity: 1 },
+          { clubProductId: "c", quantity: 2 },
+        ]
+      )
+    ).toEqual(
+      new Map([
+        ["a", 2],
+        ["b", 1],
+        ["c", -2],
+      ])
+    )
+  })
+
+  it("leaves out products whose total doesn't change", () => {
+    expect(
+      stockChanges(
+        [{ clubProductId: "a", quantity: 2 }],
+        [
+          { clubProductId: "a", quantity: 1 },
+          { clubProductId: "a", quantity: 1 },
+        ]
+      )
+    ).toEqual(new Map())
   })
 })

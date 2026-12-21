@@ -7,6 +7,10 @@ import {
   openRowMenu,
 } from "./helpers"
 
+// An amount as the app shows it: "$1.234,50".
+const money = (amount: number) =>
+  `$${amount.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
 // Adds a new catalog product to the club through the drawer and returns its
 // unique name. `price` is the product's default price; `clubPrice` the club's
 // own. `stock` and `threshold` let callers create low-stock items.
@@ -135,7 +139,7 @@ test("sells at the club's price, and a later price change keeps the sale", async
   const name = await createItem(page, { price: 4, clubPrice: 6 })
 
   let row = await findRow(page, name)
-  await expect(row).toContainText("$6.00")
+  await expect(row).toContainText("$6,00")
   await expect(row).not.toContainText("por defecto")
 
   await sell(page, name, 1)
@@ -143,7 +147,7 @@ test("sells at the club's price, and a later price change keeps the sale", async
   await waitForHydration(page)
   await page.getByPlaceholder("Buscar ventas...").fill(name)
   const sale = page.getByRole("row", { name: /1 artículo/ })
-  await expect(sale).toContainText("$6.00")
+  await expect(sale).toContainText("$6,00")
 
   // Back to the default price.
   row = await findRow(page, name)
@@ -154,14 +158,14 @@ test("sells at the club's price, and a later price change keeps the sale", async
   await dialog.getByRole("button", { name: "Guardar cambios" }).click()
   await expect(page.getByText("Producto actualizado")).toBeVisible()
   row = await findRow(page, name)
-  await expect(row).toContainText("$4.00")
+  await expect(row).toContainText("$4,00")
   await expect(row).toContainText("por defecto")
 
   await page.goto("/inventory/sales-log")
   await waitForHydration(page)
   await page.getByPlaceholder("Buscar ventas...").fill(name)
   await expect(page.getByRole("row", { name: /1 artículo/ })).toContainText(
-    "$6.00"
+    "$6,00"
   )
 })
 
@@ -187,6 +191,36 @@ test("records a sale in the sales log", async ({ page }) => {
   // Stock should have decremented from 25 to 23.
   const row = await findRow(page, name)
   await expect(row.getByText(/^23 unidades$/)).toBeVisible()
+})
+
+test("edits a recent sale, moving the stock by the difference", async ({
+  page,
+}) => {
+  await page.goto("/inventory")
+  await waitForHydration(page)
+  const name = await createItem(page, { price: 9.5, stock: 25 })
+  await sell(page, name, 2)
+
+  await page.goto("/inventory/sales-log")
+  await waitForHydration(page)
+  await page.getByPlaceholder("Buscar ventas...").fill(name)
+  const sale = page.getByRole("row", { name: /1 artículo/ })
+  // The seeded Owner e2e signs in as.
+  await expect(sale).toContainText("Club Admin")
+  await sale.getByRole("button", { name: "Editar venta" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByText("Editar venta")).toBeVisible()
+  await dialog.getByLabel("Cant.").fill("5")
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click()
+  await expect(page.getByText("Venta actualizada")).toBeVisible()
+  await expect(dialog).toBeHidden()
+  await expect(sale).toContainText("$47,50")
+
+  // 25 - 2, then 3 more for the edit.
+  await page.goto("/inventory")
+  await waitForHydration(page)
+  const row = await findRow(page, name)
+  await expect(row.getByText(/^20 unidades$/)).toBeVisible()
 })
 
 test("records a multi-item sale and shows correct data when expanded", async ({
@@ -232,15 +266,15 @@ test("records a multi-item sale and shows correct data when expanded", async ({
   const total = lines.reduce((sum, l) => sum + l.price * l.qty, 0)
   const summaryRow = page.getByRole("row", { name: /6 artículos/ })
   await expect(summaryRow).toBeVisible()
-  await expect(summaryRow).toContainText(`$${total.toFixed(2)}`)
+  await expect(summaryRow).toContainText(money(total))
 
   // Expand and verify every line's product, quantity, unit price and subtotal.
   // Matching the full row name (exact) asserts all four cells at once and avoids
   // also matching the wrapper row, whose name concatenates the whole sub-table.
   await summaryRow.click()
   for (const line of lines) {
-    const unitPrice = `$${line.price.toFixed(2)}`
-    const subtotal = `$${(line.price * line.qty).toFixed(2)}`
+    const unitPrice = money(line.price)
+    const subtotal = money(line.price * line.qty)
     const expected = `${line.name} ${line.qty} ${unitPrice} ${subtotal}`
     await expect(
       page.getByRole("row", { name: expected, exact: true })

@@ -1,7 +1,10 @@
-import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm"
+import { and, count, eq, gte, isNull, lt, ne, or } from "drizzle-orm"
 import { db } from "@/db"
 import { customer, reservation, whatsappContact } from "@/db/schema"
 import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
+import { addDays } from "@/lib/recurrence"
+import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
+import { todayInZone } from "@/lib/tz"
 import { whatsappNumber } from "@/lib/whatsapp-numbers"
 import { estimateCost } from "@/lib/whatsapp-pricing"
 import type { CostEstimate } from "@/lib/whatsapp-pricing"
@@ -25,10 +28,14 @@ export interface ReminderCostEstimate extends CostEstimate {
 export async function estimateReminderCost(
   clubId: string
 ): Promise<ReminderCostEstimate> {
+  // The club's today, not the database's: they differ around midnight.
+  const today = todayInZone(
+    (await getReservationSettingsRecord(clubId)).timezone
+  )
   const inPeriod = and(
     eq(reservation.clubId, clubId),
-    sql`${reservation.date} >= current_date - ${REMINDER_ESTIMATE_DAYS}::int`,
-    sql`${reservation.date} < current_date`
+    gte(reservation.date, addDays(today, -REMINDER_ESTIMATE_DAYS)),
+    lt(reservation.date, today)
   )
   const [{ bookings }] = await db
     .select({ bookings: count() })

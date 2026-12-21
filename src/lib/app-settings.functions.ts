@@ -5,6 +5,7 @@ import {
   getAppSettingsRecord,
   updateAppSettingsRecord,
 } from "@/lib/app-settings.server"
+import { SALE_EDIT_WINDOWS } from "@/lib/app-settings"
 import { STAFF_ROLES } from "@/lib/users"
 
 const generalSchema = z.object({
@@ -40,10 +41,17 @@ const securitySchema = z.object({
   sessionTimeoutMinutes: z.number().int().min(5).max(1440),
 })
 
+const salesSchema = z.object({
+  editWindowHours: z
+    .number()
+    .refine((h) => SALE_EDIT_WINDOWS.some((w) => w.hours === h)),
+})
+
 const updateInput = z.object({
   general: generalSchema.optional(),
   notifications: notificationsSchema.optional(),
   security: securitySchema.optional(),
+  sales: salesSchema.optional(),
 })
 
 // Readable by any signed-in user: the timeline formats times with it, the

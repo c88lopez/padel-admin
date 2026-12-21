@@ -1,4 +1,3 @@
-import { useMemo } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import {
   Area,
@@ -26,8 +25,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { formatCurrency, getCurrencySymbol } from "@/lib/app-settings"
+import { formatCurrency } from "@/lib/app-settings"
 import { getSalesStats } from "@/lib/stats.functions"
+import { stockCategoryLabel } from "@/lib/inventory"
 
 export const Route = createFileRoute("/_authenticated/inventory/dashboard")({
   loader: async () => ({ stats: await getSalesStats() }),
@@ -42,45 +42,44 @@ const CHART_COLORS = [
   "var(--chart-5)",
 ]
 
-function buildRevenueChartConfig(symbol: string): ChartConfig {
-  return {
-    revenue: {
-      label: `Ingresos (${symbol})`,
-      color: "var(--chart-1)",
-    },
-  }
+const revenueChartConfig = {
+  revenue: { label: "Ingresos", color: "var(--chart-1)" },
+} satisfies ChartConfig
+
+const topProductsConfig = {
+  sales: { label: "Ingresos", color: "var(--chart-2)" },
+} satisfies ChartConfig
+
+// The tooltip's own value is in the browser's number format.
+function MoneyTooltipRow({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="flex w-full items-center justify-between gap-4 leading-none">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono font-medium text-foreground tabular-nums">
+        {formatCurrency(Number(value))}
+      </span>
+    </div>
+  )
 }
 
-function buildTopProductsConfig(symbol: string): ChartConfig {
-  return {
-    sales: {
-      label: `Ingresos (${symbol})`,
-      color: "var(--chart-2)",
-    },
-  }
-}
+const axisAmount = (v: number) => formatCurrency(v, 0)
+
+const revenueTooltip = (
+  <ChartTooltipContent
+    formatter={(value) => <MoneyTooltipRow label="Ingresos" value={value} />}
+  />
+)
 
 function InventoryDashboard() {
   const { stats } = Route.useLoaderData()
-  const symbol = getCurrencySymbol()
-
-  const revenueChartConfig = useMemo(
-    () => buildRevenueChartConfig(symbol),
-    [symbol]
-  )
-
-  const topProductsConfig = useMemo(
-    () => buildTopProductsConfig(symbol),
-    [symbol]
-  )
-
   const revenueByCategory = stats.revenueByCategory.map((c, i) => ({
     ...c,
+    label: stockCategoryLabel(c.category),
     fill: CHART_COLORS[i % CHART_COLORS.length],
   }))
 
   const categoryChartConfig = Object.fromEntries(
-    revenueByCategory.map((c) => [c.category, { label: c.category }])
+    revenueByCategory.map((c) => [c.category, { label: c.label }])
   ) satisfies ChartConfig
 
   return (
@@ -107,8 +106,7 @@ function InventoryDashboard() {
             </div>
             <div>
               <p className="text-4xl font-bold">
-                {symbol}
-                {stats.totalRevenue.toFixed(0)}
+                {formatCurrency(stats.totalRevenue, 0)}
               </p>
               <p className="text-sm text-muted-foreground">esta semana</p>
             </div>
@@ -198,9 +196,9 @@ function InventoryDashboard() {
               <YAxis
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(v) => `${symbol}${v}`}
+                tickFormatter={axisAmount}
               />
-              <ChartTooltip content={<ChartTooltipContent />} />
+              <ChartTooltip content={revenueTooltip} />
               <Area
                 dataKey="revenue"
                 stroke="var(--chart-1)"
@@ -245,7 +243,19 @@ function InventoryDashboard() {
                         <Cell key={entry.category} fill={entry.fill} />
                       ))}
                     </Pie>
-                    <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                    <ChartTooltip
+                      content={
+                        <ChartTooltipContent
+                          hideLabel
+                          formatter={(value, _name, item) => (
+                            <MoneyTooltipRow
+                              label={(item.payload as { label: string }).label}
+                              value={value}
+                            />
+                          )}
+                        />
+                      }
+                    />
                   </PieChart>
                 </ChartContainer>
                 <div className="flex flex-wrap justify-center gap-4 text-sm">
@@ -258,7 +268,7 @@ function InventoryDashboard() {
                         className="size-2.5 rounded-full"
                         style={{ background: c.fill }}
                       />
-                      {c.category} · {formatCurrency(c.revenue)}
+                      {c.label} · {formatCurrency(c.revenue)}
                     </span>
                   ))}
                 </div>
@@ -293,7 +303,7 @@ function InventoryDashboard() {
                     type="number"
                     tickLine={false}
                     axisLine={false}
-                    tickFormatter={(v) => `${symbol}${v}`}
+                    tickFormatter={axisAmount}
                   />
                   <YAxis
                     type="category"
@@ -303,7 +313,7 @@ function InventoryDashboard() {
                     width={130}
                     tick={{ fontSize: 12 }}
                   />
-                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <ChartTooltip content={revenueTooltip} />
                   <Bar
                     dataKey="sales"
                     fill="var(--chart-2)"

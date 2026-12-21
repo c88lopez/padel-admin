@@ -10,6 +10,7 @@ import type {
   AppSettings,
   GeneralSettings,
   NotificationSettings,
+  SalesSettings,
   SecuritySettings,
   TimeFormat,
   WeekStart,
@@ -39,6 +40,7 @@ function toSettings(row: ClubSettings): AppSettings {
       passwordExpiryDays: row.passwordExpiryDays,
       sessionTimeoutMinutes: row.sessionTimeoutMinutes,
     },
+    sales: { editWindowHours: row.saleEditWindowHours },
   }
 }
 
@@ -58,6 +60,7 @@ export interface AppSettingsPatch {
   general?: GeneralSettings
   notifications?: NotificationSettings
   security?: SecuritySettings
+  sales?: SalesSettings
 }
 
 function toColumns(settings: AppSettingsPatch) {
@@ -65,6 +68,9 @@ function toColumns(settings: AppSettingsPatch) {
     ...settings.general,
     ...(settings.notifications && { notifications: settings.notifications }),
     ...settings.security,
+    ...(settings.sales && {
+      saleEditWindowHours: settings.sales.editWindowHours,
+    }),
   }
 }
 
@@ -83,6 +89,7 @@ export async function updateAppSettingsRecord(
       ...first.general,
       notifications: first.notifications,
       ...first.security,
+      saleEditWindowHours: first.sales.editWindowHours,
     })
     .onConflictDoUpdate({
       target: clubSettings.clubId,
