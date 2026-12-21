@@ -9,6 +9,7 @@ import {
   validateBookingWindow,
   validateCancellation,
   weekdayKey,
+  weekdayLabel,
 } from "./reservation-settings"
 
 // Use UTC so wall-clock math is deterministic. Defaults: Mon–Sat 08:00–23:00,
@@ -304,5 +305,12 @@ describe("bookingRuleError", () => {
       userMessage:
         "Esta reserva ya no se puede cancelar (dentro de 24h del inicio).",
     })
+  })
+})
+
+describe("weekdayLabel", () => {
+  it("names a date's weekday in Spanish", () => {
+    expect(weekdayLabel("2026-12-23")).toBe("Miércoles")
+    expect(weekdayLabel("2026-12-27")).toBe("Domingo")
   })
 })

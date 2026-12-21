@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { findOverlap, slotsOverlap, timeToMin } from "@/lib/reservation-overlap"
+import {
+  findOverlap,
+  minToTime,
+  slotsOverlap,
+  timeToMin,
+} from "@/lib/reservation-overlap"
 
 describe("timeToMin", () => {
   it("converts HH:MM to minutes since midnight", () => {
@@ -66,5 +71,17 @@ describe("findOverlap", () => {
       existing
     )
     expect(hit).toBeUndefined()
+  })
+})
+
+describe("minToTime", () => {
+  it("formats minutes since midnight, padded", () => {
+    expect(minToTime(0)).toBe("00:00")
+    expect(minToTime(9 * 60 + 5)).toBe("09:05")
+    expect(minToTime(23 * 60 + 30)).toBe("23:30")
+  })
+
+  it("wraps past midnight", () => {
+    expect(minToTime(24 * 60 + 30)).toBe("00:30")
   })
 })

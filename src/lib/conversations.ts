@@ -96,3 +96,22 @@ export function messagePreview(body: string): string {
     ? `${line.slice(0, PREVIEW_LENGTH - 1)}…`
     : line
 }
+
+/**
+ * What a message sent into a conversation carries, for the customer log: who
+ * sent it and why, the club and customer, and the chat on Telegram.
+ */
+export function conversationMetadata(
+  row: { channel: Channel; contactId: string; customerId: string | null },
+  purpose: "staff" | "assistant",
+  clubId: string | null
+): Record<string, string> {
+  return {
+    purpose,
+    ...(clubId ? { clubId } : {}),
+    ...(row.customerId ? { customerId: row.customerId } : {}),
+    ...(row.channel === "telegram"
+      ? { channel: "telegram", chatId: row.contactId }
+      : {}),
+  }
+}

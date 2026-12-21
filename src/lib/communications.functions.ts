@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
+import { botUsageToday } from "@/lib/bot-usage.server"
 import { z } from "zod"
 import { requireClubId, requirePermission } from "@/lib/auth.server"
 import {
@@ -72,6 +73,7 @@ export const getCommunicationsSettings = createServerFn({
     club: await getClubCommunicationsRecord(clubId),
     senders: await getClubSenders(clubId),
     reminderCost: await estimateReminderCost(clubId),
+    botUsage: await botUsageToday(clubId),
   }
 })
 

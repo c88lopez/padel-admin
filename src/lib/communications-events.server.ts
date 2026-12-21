@@ -5,6 +5,8 @@ import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { logger } from "@/lib/logger.server"
 import { TEMPLATE_CATEGORIES } from "@/lib/message-templates"
 import { CHANNELS } from "@/lib/conversations"
+import { startAssistant } from "@/lib/ai/customer-assistant.server"
+import { assistantAnswers } from "@/lib/assistant"
 import { recordInboundMessage } from "@/lib/conversation-inbound.server"
 import type { InboundMessage } from "@/lib/conversation-inbound.server"
 import {
@@ -168,8 +170,13 @@ export async function handleServiceEvent(event: ServiceEvent): Promise<void> {
     const telegram = receivedTelegramMessage.safeParse(event.data.message)
     if (!telegram.success) return
     const customerIds = await handleTelegramMessage(telegram.data)
-    if (customerIds)
-      await recordInboundMessage(message, { customerIds, needsAttention: true })
+    if (!customerIds) return
+    const filed = await recordInboundMessage(message, {
+      customerIds,
+      needsAttention: true,
+    })
+    if (filed?.isNew && assistantAnswers(message))
+      startAssistant(filed.conversationId, message)
     return
   }
   if (event.type === "message.status") {

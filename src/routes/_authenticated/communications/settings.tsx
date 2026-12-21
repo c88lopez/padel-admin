@@ -83,7 +83,8 @@ function clamp(text: string, { min, max }: { min: number; max: number }) {
 
 function CommunicationsSettingsPage() {
   const router = useRouter()
-  const { organization, club, senders, reminderCost } = Route.useLoaderData()
+  const { organization, club, senders, reminderCost, botUsage } =
+    Route.useLoaderData()
   const sender = resolveSender(club.senderMode, senders)
   const [clubFaq, setClubFaq] = useSavedText(club.faq)
   const [orgFaq, setOrgFaq] = useSavedText(organization.faq)
@@ -216,7 +217,9 @@ function CommunicationsSettingsPage() {
               />
               <p className="text-sm text-muted-foreground">
                 Al llegar al límite, el asistente deja las conversaciones para
-                el club hasta el día siguiente.
+                el club hasta el día siguiente. Hoy respondió{" "}
+                {botUsage.replies === 1 ? "1 vez" : `${botUsage.replies} veces`}{" "}
+                de {botUsage.limit}.
               </p>
             </div>
           </div>

@@ -1,0 +1,356 @@
+import { gateway, generateText, isStepCount } from "ai"
+import type { LanguageModel } from "ai"
+import { and, eq, isNull, ne, or } from "drizzle-orm"
+import { db } from "@/db"
+import { conversation } from "@/db/schema"
+import type { Conversation } from "@/db/schema"
+import { withClubScope, withOrganizationScope } from "@/db/tenant"
+import {
+  BOT_MAX_OUTPUT_TOKENS,
+  BOT_MAX_STEPS,
+  BOT_TIMEOUT_MS,
+  BOT_CONTEXT_MESSAGES,
+  HANDOFF_REPLY,
+  assistantInstructions,
+  modelThread,
+} from "@/lib/assistant"
+import {
+  buildChooseClubTools,
+  buildCustomerTools,
+} from "@/lib/ai/customer-tools.server"
+import {
+  addBotTokens,
+  claimClubReply,
+  claimConversationReply,
+} from "@/lib/bot-usage.server"
+import {
+  getClubCommunicationsRecord,
+  getOrganizationCommunicationsRecord,
+} from "@/lib/communication-settings.server"
+import * as service from "@/lib/communications-service.server"
+import { senderClubs } from "@/lib/conversation-inbound.server"
+import { conversationMetadata, messagePreview } from "@/lib/conversations"
+import { candidateCustomers } from "@/lib/conversations.server"
+import { requireOrganizationCustomer } from "@/lib/customers.server"
+import { getClubRecord } from "@/lib/clubs.server"
+import { logger } from "@/lib/logger.server"
+import { loadBroadcastClub } from "@/lib/message-campaigns.server"
+import { recordBotReply } from "@/lib/metrics.server"
+import { organizationScope } from "@/lib/organization-scope.server"
+import { getOrganizationRecord } from "@/lib/organizations.server"
+import { weekdayLabel } from "@/lib/reservation-settings"
+import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
+import { nowInZone } from "@/lib/tz"
+
+// The customer assistant (step 5b of communications.plan.md): answers an
+// inbound message in its conversation, from the club's details, its FAQ and
+// read-only tools, or hands it to staff. The message is flagged for staff when
+// it arrives; only a sent answer clears that, so a failure anywhere leaves it
+// in front of them. Doesn't create or change bookings.
+
+// `||` so an empty value falls back. The customer assistant can run on its own
+// model (AI_ASSISTANT_MODEL), else the staff assistant's.
+const MODEL =
+  process.env.AI_ASSISTANT_MODEL || process.env.AI_MODEL || "openai/gpt-5-nano"
+
+export type AssistantOutcome =
+  // Not this message's turn: taken over, a newer one came, or already taken.
+  | "skipped"
+  // The assistant is off for the club (or there's no model configured).
+  | "off"
+  | "limited"
+  | "answered"
+  | "handedOff"
+  | "failed"
+  // A newer message or staff came while it thought: the answer isn't sent.
+  | "dropped"
+
+interface InboundRef {
+  id: string
+  receivedAt: Date
+}
+
+/**
+ * Takes the message for the assistant: only the conversation's latest inbound
+ * one, not taken over, and once (a redelivered event or another replica finds
+ * it taken).
+ */
+async function claim(
+  conversationId: string,
+  message: InboundRef
+): Promise<Conversation | null> {
+  const rows = await db
+    .update(conversation)
+    .set({ botMessageId: message.id })
+    .where(
+      and(
+        eq(conversation.id, conversationId),
+        isNull(conversation.takenOverAt),
+        eq(conversation.lastInboundAt, message.receivedAt),
+        or(
+          isNull(conversation.botMessageId),
+          ne(conversation.botMessageId, message.id)
+        )
+      )
+    )
+    .returning()
+  return rows.at(0) ?? null
+}
+
+/** Still the latest message, and still the assistant's to answer. */
+async function stillCurrent(
+  conversationId: string,
+  message: InboundRef
+): Promise<boolean> {
+  const row = (
+    await db
+      .select({
+        takenOverAt: conversation.takenOverAt,
+        lastInboundAt: conversation.lastInboundAt,
+      })
+      .from(conversation)
+      .where(eq(conversation.id, conversationId))
+  ).at(0)
+  return (
+    !!row &&
+    !row.takenOverAt &&
+    row.lastInboundAt?.getTime() === message.receivedAt.getTime()
+  )
+}
+
+async function customersOf(
+  row: Conversation
+): Promise<{ id: string; fullName: string }[]> {
+  if (row.customerId) {
+    const found = await requireOrganizationCustomer(row.customerId)
+    return [{ id: found.id, fullName: found.fullName }]
+  }
+  return candidateCustomers(row)
+}
+
+function todayText(timezone: string, now: Date) {
+  const { date, time } = nowInZone(timezone, now)
+  const weekday = weekdayLabel(date).toLowerCase()
+  const [y, m, d] = date.split("-")
+  return { today: `${weekday} ${d}/${m}/${y} (${date})`, now: time }
+}
+
+// The clubs a shared number's customer may mean, when its club isn't known.
+async function choosableClubs(row: Conversation) {
+  const clubs = await senderClubs(row.channel, row.senderId)
+  if (!clubs) return []
+  const candidates = await Promise.all(
+    clubs.candidates.map((id) =>
+      withClubScope(id, async () => ({
+        id,
+        botEnabled: (await getClubCommunicationsRecord(id)).botEnabled,
+        name: (await getClubRecord(id))?.name ?? "",
+        address: (await loadBroadcastClub(id)).address,
+        timezone: (await getReservationSettingsRecord(id)).timezone,
+      }))
+    )
+  )
+  return candidates.some((c) => c.botEnabled) ? candidates : []
+}
+
+interface Plan {
+  clubId: string | null
+  system: string
+  tools: ReturnType<typeof buildCustomerTools | typeof buildChooseClubTools>
+}
+
+async function planReply(
+  row: Conversation,
+  now: Date,
+  onHandOff: (reason: string) => void
+): Promise<Plan | "off" | "limited"> {
+  const organization =
+    (await getOrganizationRecord(organizationScope()))?.name ?? ""
+  const { faq: organizationFaq } = await getOrganizationCommunicationsRecord()
+  const customers = await customersOf(row)
+  const base = {
+    organization,
+    organizationFaq,
+    channel: row.channel,
+    customers: customers.map((c) => c.fullName),
+  }
+
+  if (!row.clubId) {
+    const clubs = await choosableClubs(row)
+    if (clubs.length < 2) return "off"
+    if (!(await claimConversationReply(row.id, now))) return "limited"
+    return {
+      clubId: null,
+      system: assistantInstructions({
+        ...base,
+        ...todayText(clubs[0].timezone, now),
+        clubs,
+      }),
+      tools: buildChooseClubTools({
+        clubs,
+        onHandOff,
+        onChooseClub: async (clubId) => {
+          await db
+            .update(conversation)
+            .set({ clubId, updatedAt: new Date() })
+            .where(
+              and(eq(conversation.id, row.id), isNull(conversation.clubId))
+            )
+        },
+      }),
+    }
+  }
+
+  const clubId = row.clubId
+  const settings = await getClubCommunicationsRecord(clubId)
+  if (!settings.enabled || !settings.botEnabled) return "off"
+  if (!(await claimConversationReply(row.id, now))) return "limited"
+  if (!(await claimClubReply(clubId, settings.botDailyLimit, now)))
+    return "limited"
+  const [profile, reservationSettings] = await Promise.all([
+    loadBroadcastClub(clubId),
+    getReservationSettingsRecord(clubId),
+  ])
+  return {
+    clubId,
+    system: assistantInstructions({
+      ...base,
+      ...todayText(reservationSettings.timezone, now),
+      club: { ...profile, hours: reservationSettings.hours, faq: settings.faq },
+    }),
+    tools: buildCustomerTools({
+      clubId,
+      customerIds: customers.map((c) => c.id),
+      now,
+      onHandOff,
+    }),
+  }
+}
+
+/**
+ * Answers one inbound message, if it's the assistant's to answer. Returns
+ * what came of it; never throws for the model's or the service's failures
+ * (the conversation stays flagged for staff).
+ */
+export async function answerConversation(
+  conversationId: string,
+  message: InboundRef,
+  options: { model?: LanguageModel; now?: Date } = {}
+): Promise<AssistantOutcome> {
+  const now = options.now ?? new Date()
+  if (!options.model && !process.env.AI_GATEWAY_API_KEY) return "off"
+  if (!(await getOrganizationCommunicationsRecord()).enabled) return "off"
+  const row = await claim(conversationId, message)
+  if (!row) return "skipped"
+
+  // Set by the tools while the model runs.
+  const state = { handOff: null as string | null, tokens: 0 }
+  const run = async (): Promise<AssistantOutcome> => {
+    // Before any limit is counted: nothing to answer costs nothing.
+    const page = await service.listConversationMessages(
+      organizationScope(),
+      row.senderId,
+      row.contactId,
+      { limit: BOT_CONTEXT_MESSAGES }
+    )
+    const messages = modelThread([...page.messages].reverse())
+    if (messages.length === 0) return "skipped"
+    const plan = await planReply(row, now, (reason) => {
+      state.handOff = reason
+    })
+    if (plan === "off" || plan === "limited") return plan
+
+    let text: string
+    try {
+      const result = await generateText({
+        model: options.model ?? gateway(MODEL),
+        system: plan.system,
+        messages,
+        tools: plan.tools,
+        stopWhen: isStepCount(BOT_MAX_STEPS),
+        maxOutputTokens: BOT_MAX_OUTPUT_TOKENS,
+        timeout: BOT_TIMEOUT_MS,
+      })
+      text = result.text.trim()
+      state.tokens = result.totalUsage.totalTokens ?? 0
+    } catch (err) {
+      logger.warn({ err, conversationId }, "customer assistant failed")
+      return "failed"
+    } finally {
+      if (plan.clubId) await addBotTokens(plan.clubId, state.tokens, now)
+    }
+    const reply = text || (state.handOff ? HANDOFF_REPLY : "")
+    if (!reply) return "failed"
+    if (!(await stillCurrent(conversationId, message))) return "dropped"
+
+    const clubId = plan.clubId ?? (await currentClubId(conversationId))
+    try {
+      await service.sendMessage(organizationScope(), {
+        senderId: row.senderId,
+        to: row.contactId,
+        text: reply,
+        metadata: conversationMetadata(row, "assistant", clubId),
+        idempotencyKey: `assistant:${message.id}`,
+      })
+    } catch (err) {
+      logger.warn({ err, conversationId }, "customer assistant reply refused")
+      return "failed"
+    }
+    const sentAt = new Date()
+    await db
+      .update(conversation)
+      .set({
+        needsAttention: state.handOff !== null,
+        lastMessageAt: sentAt,
+        lastMessageText: messagePreview(reply),
+        lastMessageDirection: "out",
+        updatedAt: sentAt,
+      })
+      .where(
+        and(
+          eq(conversation.id, conversationId),
+          eq(conversation.lastInboundAt, message.receivedAt)
+        )
+      )
+    logger.info(
+      { conversationId, tokens: state.tokens, handOff: state.handOff },
+      "customer assistant answered"
+    )
+    return state.handOff ? "handedOff" : "answered"
+  }
+
+  const outcome = row.clubId
+    ? await withClubScope(row.clubId, run)
+    : await run()
+  recordBotReply({
+    club: row.clubId ?? "unknown",
+    outcome,
+    tokens: state.tokens,
+  })
+  return outcome
+}
+
+async function currentClubId(conversationId: string): Promise<string | null> {
+  const rows = await db
+    .select({ clubId: conversation.clubId })
+    .from(conversation)
+    .where(eq(conversation.id, conversationId))
+  return rows.at(0)?.clubId ?? null
+}
+
+/**
+ * Runs the assistant on a message after the event is answered: the service
+ * waits 10 seconds for it, less than a model may take. A crash loses only the
+ * answer: the conversation is already flagged for staff.
+ */
+export function startAssistant(
+  conversationId: string,
+  message: InboundRef
+): void {
+  const organizationId = organizationScope()
+  void withOrganizationScope(organizationId, () =>
+    answerConversation(conversationId, message)
+  ).catch((err: unknown) =>
+    logger.error({ err, conversationId }, "customer assistant crashed")
+  )
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  conversationMetadata,
   messagePreview,
   optKeywordReply,
   replyWindow,
@@ -112,5 +113,27 @@ describe("messagePreview", () => {
     const preview = messagePreview("a".repeat(300))
     expect(preview).toHaveLength(140)
     expect(preview.endsWith("…")).toBe(true)
+  })
+})
+
+describe("conversationMetadata", () => {
+  it("names the purpose, club and customer", () => {
+    expect(
+      conversationMetadata(
+        { channel: "whatsapp", contactId: "549111", customerId: "c1" },
+        "assistant",
+        "club1"
+      )
+    ).toEqual({ purpose: "assistant", clubId: "club1", customerId: "c1" })
+  })
+
+  it("adds the chat on Telegram, and leaves out what isn't known", () => {
+    expect(
+      conversationMetadata(
+        { channel: "telegram", contactId: "42", customerId: null },
+        "staff",
+        null
+      )
+    ).toEqual({ purpose: "staff", channel: "telegram", chatId: "42" })
   })
 })

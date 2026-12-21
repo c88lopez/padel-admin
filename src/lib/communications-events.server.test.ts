@@ -10,6 +10,7 @@ import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { recordInboundMessage } from "@/lib/conversation-inbound.server"
 import { handleTelegramMessage, unlinkBlockedChat } from "@/lib/telegram.server"
 import { handleWhatsappMessage } from "@/lib/whatsapp-inbound.server"
+import { startAssistant } from "@/lib/ai/customer-assistant.server"
 
 // Hoisted above the imports by vitest.
 vi.mock("@/lib/message-templates.server", () => ({
@@ -19,7 +20,12 @@ vi.mock("@/lib/logger.server", () => ({
   logger: { info: vi.fn(), warn: vi.fn() },
 }))
 vi.mock("@/lib/conversation-inbound.server", () => ({
-  recordInboundMessage: vi.fn(() => Promise.resolve()),
+  recordInboundMessage: vi.fn(() =>
+    Promise.resolve({ conversationId: "conv1", isNew: true })
+  ),
+}))
+vi.mock("@/lib/ai/customer-assistant.server", () => ({
+  startAssistant: vi.fn(),
 }))
 vi.mock("@/lib/whatsapp-inbound.server", () => ({
   handleWhatsappMessage: vi.fn(() => Promise.resolve()),
@@ -232,7 +238,27 @@ describe("handleServiceEvent, Telegram", () => {
       expect.objectContaining({ id: "m2", replyToClubId: null }),
       { customerIds: ["cust1"], needsAttention: true }
     )
+    expect(startAssistant).toHaveBeenCalledWith(
+      "conv1",
+      expect.objectContaining({ id: "m2" })
+    )
     expect(handleWhatsappMessage).not.toHaveBeenCalled()
+  })
+
+  it("leaves a Telegram message without text to staff", async () => {
+    vi.mocked(startAssistant).mockClear()
+    vi.mocked(handleTelegramMessage).mockResolvedValueOnce(["cust1"])
+    await received({
+      id: "m3",
+      channel: "telegram",
+      kind: "unsupported",
+      body: "",
+    })
+    expect(recordInboundMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "m3" }),
+      { customerIds: ["cust1"], needsAttention: true }
+    )
+    expect(startAssistant).not.toHaveBeenCalled()
   })
 
   it("ignores a message it can't read", async () => {

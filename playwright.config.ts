@@ -100,6 +100,9 @@ export default defineConfig({
         COMMUNICATIONS_URL: FAKE_COMMUNICATIONS_URL,
         COMMUNICATIONS_API_KEY,
         COMMUNICATIONS_EVENTS_SECRET,
+        // Bun loads .env, and the server inherits it: keep the customer
+        // assistant off, so inbound messages never reach a real model.
+        AI_GATEWAY_API_KEY: "",
       },
     },
   ],

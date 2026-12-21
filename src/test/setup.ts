@@ -6,6 +6,10 @@ afterEach(() => {
   cleanup()
 })
 
+// Bun loads .env: no test reaches a real model (the customer assistant stays
+// off without a key; its tests pass a mock model).
+delete process.env.AI_GATEWAY_API_KEY
+
 // jsdom polyfills required by Radix UI primitives (dropdown menu, dialog, etc.)
 window.matchMedia = (query: string) => ({
   matches: false,

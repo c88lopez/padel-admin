@@ -1,4 +1,4 @@
-import { timeToMin } from "@/lib/reservation-overlap"
+import { minToTime, timeToMin } from "@/lib/reservation-overlap"
 
 export type ClassStatus = "Upcoming" | "Ongoing" | "Completed"
 
@@ -31,8 +31,5 @@ export function formatDuration(durationMinutes: number): string {
 
 /** Converts "HH:MM" + duration into an end-time "HH:MM" (same-day). */
 export function endTime(startTime: string, durationMinutes: number): string {
-  const total = timeToMin(startTime) + durationMinutes
-  const h = Math.floor(total / 60) % 24
-  const m = total % 60
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
+  return minToTime(timeToMin(startTime) + durationMinutes)
 }

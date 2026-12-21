@@ -79,6 +79,12 @@ export function weekdayKey(date: string): Weekday {
   return DAY_INDEX_TO_KEY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]
 }
 
+/** The Spanish weekday of a "YYYY-MM-DD" date: "Miércoles". */
+export function weekdayLabel(date: string): string {
+  const key = weekdayKey(date)
+  return WEEKDAYS.find((d) => d.key === key)?.label ?? ""
+}
+
 /** Hours for "today" in the viewer's locale (used by the timeline). */
 export function todayHours(settings: {
   hours: Record<Weekday, DayHours>

@@ -45,6 +45,7 @@ import type * as TelegramServer from "@/lib/telegram.server"
 import type * as ConversationsServer from "@/lib/conversations.server"
 import type * as ConversationInbound from "@/lib/conversation-inbound.server"
 import type * as ConversationReplies from "@/lib/conversation-replies.server"
+import type * as CustomerAssistant from "@/lib/ai/customer-assistant.server"
 import type * as WhatsappInbound from "@/lib/whatsapp-inbound.server"
 
 // Integration tests that exercise the real schema/migrations against a live
@@ -5177,6 +5178,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       let replies: typeof ConversationReplies
       let w: typeof WhatsappInbound
       const PHONE = "5491122223333"
+      // What the service answers for a conversation's messages, newest first.
+      let thread: { direction: "in" | "out"; body: string }[] = []
 
       beforeAll(async () => {
         server = createServer((req, res) => {
@@ -5193,7 +5196,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             res.end(
               JSON.stringify(
                 req.method === "GET"
-                  ? { messages: [], nextCursor: null }
+                  ? { messages: thread, nextCursor: null }
                   : { id: randomUUID(), messages: [] }
               )
             )
@@ -5214,6 +5217,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       })
       beforeEach(async () => {
         requests.length = 0
+        thread = []
         await db.delete(schema.conversation)
         await db.delete(schema.whatsappSender)
         await db.delete(schema.telegramBot)
@@ -5481,6 +5485,303 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             key: randomUUID(),
           })
         ).rejects.toMatchObject({ code: "errors.communications.clubDisabled" })
+      })
+
+      describe("the assistant (customer-assistant.server)", () => {
+        let a: typeof CustomerAssistant
+        const usage = {
+          inputTokens: {
+            total: 100,
+            noCache: 100,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+          outputTokens: { total: 20, text: 20, reasoning: 0 },
+        }
+        const says = (text: string) => ({
+          content: [{ type: "text" as const, text }],
+          finishReason: { unified: "stop" as const, raw: "stop" },
+          usage,
+          warnings: [],
+        })
+        const calls = (toolName: string, input: object) => ({
+          content: [
+            {
+              type: "tool-call" as const,
+              toolCallId: `call-${toolName}`,
+              toolName,
+              input: JSON.stringify(input),
+            },
+          ],
+          finishReason: { unified: "tool-calls" as const, raw: "tool_calls" },
+          usage,
+          warnings: [],
+        })
+        const model = async (
+          ...results: (ReturnType<typeof says> | ReturnType<typeof calls>)[]
+        ) => {
+          const { MockLanguageModelV4 } = await import("ai/test")
+          return new MockLanguageModelV4({ doGenerate: results })
+        }
+        // An inbound message filed, as the event handler leaves it.
+        const arrive = async (id: string, senderId = "own") => {
+          const receivedAt = new Date()
+          const filed = await inbound.recordInboundMessage(
+            {
+              id,
+              channel: "whatsapp",
+              senderId,
+              contactId: PHONE,
+              contactName: "Ana WhatsApp",
+              body: "¿Tienen pista mañana?",
+              receivedAt,
+              replyToClubId: null,
+            },
+            { customerIds: [], needsAttention: true }
+          )
+          thread = [{ direction: "in", body: "¿Tienen pista mañana?" }]
+          return { conversationId: filed!.conversationId, id, receivedAt }
+        }
+        beforeAll(async () => {
+          a = await import("@/lib/ai/customer-assistant.server")
+        })
+        beforeEach(async () => {
+          await db.delete(schema.botUsage)
+          await m.settings.updateOrganizationCommunicationsRecord({
+            enabled: true,
+          })
+          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+            botEnabled: true,
+            botDailyLimit: 500,
+          })
+        })
+
+        it("answers, clears the flag and counts the club's day", async () => {
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: await model(says("¡Hola! Sí, mañana hay lugar a las 19.")),
+            })
+          ).toBe("answered")
+          expect(posted()[0]).toMatchObject({
+            text: "¡Hola! Sí, mañana hay lugar a las 19.",
+            idempotencyKey: "assistant:m1",
+            metadata: { purpose: "assistant", clubId: CLUB_ID },
+          })
+          expect((await c.listConversationRecords(CLUB_ID))[0]).toMatchObject({
+            needsAttention: false,
+            takenOver: false,
+            lastMessageDirection: "out",
+          })
+          expect(
+            await db
+              .select({
+                replies: schema.botUsage.replies,
+                tokens: schema.botUsage.tokens,
+              })
+              .from(schema.botUsage)
+          ).toEqual([{ replies: 1, tokens: 120 }])
+
+          // The same message again (a redelivery, another replica): taken.
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: await model(says("Otra vez")),
+            })
+          ).toBe("skipped")
+          expect(posted()).toHaveLength(1)
+        })
+
+        it("hands off: the customer is told and the conversation stays flagged", async () => {
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: await model(
+                calls("handOff", { reason: "Quiere reservar" }),
+                says("")
+              ),
+            })
+          ).toBe("handedOff")
+          expect(posted()[0].text).toContain("equipo del club")
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("stays out when taken over, switched off, or a newer message came", async () => {
+          await sender("own", CLUB_ID)
+          const { userId } = await insertStaff()
+          const first = await arrive("m1")
+          const second = await arrive("m2")
+          expect(
+            await a.answerConversation(first.conversationId, first, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("skipped")
+
+          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+            botEnabled: false,
+          })
+          expect(
+            await a.answerConversation(second.conversationId, second, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("off")
+
+          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+            botEnabled: true,
+          })
+          const third = await arrive("m3")
+          await c.setConversationTakenOver(
+            CLUB_ID,
+            userId,
+            third.conversationId,
+            true
+          )
+          expect(
+            await a.answerConversation(third.conversationId, third, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("skipped")
+          expect(posted()).toEqual([])
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("counts nothing when there's no text of the customer's to answer", async () => {
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          // An audio after the assistant's last answer: no text to read.
+          thread = [
+            { direction: "in", body: "" },
+            { direction: "out", body: "¡Hola! ¿En qué te ayudo?" },
+            { direction: "in", body: "Hola" },
+          ]
+          const mock = await model(says("Hola"))
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: mock,
+            })
+          ).toBe("skipped")
+          expect(mock.doGenerateCalls).toHaveLength(0)
+          expect(await db.select().from(schema.botUsage)).toEqual([])
+          const [row] = await db
+            .select({ replies: schema.conversation.botRepliesInWindow })
+            .from(schema.conversation)
+          expect(row.replies).toBe(0)
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("stops at the conversation's hourly and the club's daily limit", async () => {
+          await sender("own", CLUB_ID)
+          const first = await arrive("m1")
+          await db.update(schema.conversation).set({
+            botRepliesInWindow: 10,
+            botWindowStartedAt: new Date(Date.now() - 10 * 60 * 1000),
+          })
+          expect(
+            await a.answerConversation(first.conversationId, first, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("limited")
+
+          await db
+            .update(schema.conversation)
+            .set({ botRepliesInWindow: 0, botWindowStartedAt: null })
+          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+            botDailyLimit: 1,
+          })
+          const second = await arrive("m2")
+          expect(
+            await a.answerConversation(second.conversationId, second, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("answered")
+          const third = await arrive("m3")
+          expect(
+            await a.answerConversation(third.conversationId, third, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("limited")
+          expect(posted()).toHaveLength(1)
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("asks which club on a shared number, and keeps the one chosen", async () => {
+          await sender("shared", null)
+          const msg = await arrive("m1", "shared")
+          expect((await listed(CLUB_ID))[0].clubId).toBeNull()
+          const [clubB] = await db
+            .select({ name: schema.club.name })
+            .from(schema.club)
+            .where(eq(schema.club.id, CLUB_B_ID))
+          const mock = await model(
+            calls("chooseClub", { club: clubB.name }),
+            says(`Listo, ${clubB.name}. ¿En qué te ayudo?`)
+          )
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: mock,
+            })
+          ).toBe("answered")
+          expect(JSON.stringify(mock.doGenerateCalls[0].prompt)).toContain(
+            "por cuál sede"
+          )
+          expect(posted()[0].metadata).toMatchObject({
+            purpose: "assistant",
+            clubId: CLUB_B_ID,
+          })
+          expect((await listed(CLUB_B_ID))[0].clubId).toBe(CLUB_B_ID)
+          expect(await listed(CLUB_ID)).toEqual([])
+        })
+
+        it("tells free times from bookings and classes, and the customer's bookings", async () => {
+          const { buildCustomerTools } =
+            await import("@/lib/ai/customer-tools.server")
+          const ana = await insertCustomer("Ana", "11 2222-3333")
+          await db.insert(reservation).values({
+            customerName: "Ana",
+            customerId: ana,
+            bookedBy: "Front Desk",
+            startTime: "18:00",
+            durationMinutes: 90,
+            paymentStatus: "unpaid",
+            spaceId: COURT1_ID,
+            clubId: CLUB_ID,
+            date: "2026-12-23",
+          })
+          const tools = buildCustomerTools({
+            clubId: CLUB_ID,
+            customerIds: [ana],
+            now: new Date("2026-12-21T12:00:00Z"),
+            onHandOff: () => {},
+          })
+          const options = { toolCallId: "t", messages: [], context: {} }
+          const free = (await tools.availability.execute(
+            { date: "2026-12-23" },
+            options
+          )) as {
+            activities: {
+              freeTimes: { time: string; spaces: number }[]
+            }[]
+          }
+          const times = free.activities[0].freeTimes
+          const at = (time: string) =>
+            times.find((t) => t.time === time)?.spaces ?? 0
+          expect(at("18:00")).toBe(at("10:00") - 1)
+          expect(
+            await tools.availability.execute({ date: "2026-12-01" }, options)
+          ).toEqual({ error: "Esa fecha ya pasó." })
+
+          expect(await tools.myBookings.execute({}, options)).toEqual({
+            bookings: [
+              expect.objectContaining({
+                date: "2026-12-23",
+                weekday: "Miércoles",
+                time: "18:00",
+                name: "Ana",
+              }),
+            ],
+          })
+        })
       })
 
       it("links a Telegram chat to the customer picked", async () => {

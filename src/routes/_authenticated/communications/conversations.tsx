@@ -43,7 +43,12 @@ import type {
 import { listCustomers } from "@/lib/customers.functions"
 import type { CustomerListRecord } from "@/lib/customers.functions"
 import { errorMessage } from "@/lib/errors"
-import { CHANNEL_LABELS, STATUS_LABELS } from "@/lib/message-log"
+import {
+  CHANNEL_LABELS,
+  STATUS_LABELS,
+  messageKindLabel,
+  metadataString,
+} from "@/lib/message-log"
 import { consentReason } from "@/lib/campaign-recipients"
 import { isSendable } from "@/lib/message-templates"
 import { listMessageTemplates } from "@/lib/message-templates.functions"
@@ -324,7 +329,8 @@ function ConversationPane({
               title={m.error ?? undefined}
             >
               {when(m.createdAt)}
-              {m.direction === "out" && ` · ${STATUS_LABELS[m.status]}`}
+              {m.direction === "out" &&
+                ` · ${messageKindLabel("out", metadataString(m.metadata, "purpose"))} · ${STATUS_LABELS[m.status]}`}
             </p>
           </li>
         ))}
