@@ -138,7 +138,12 @@ const handOffTool = (onHandOff: (reason: string) => void) =>
     description:
       "Pasa la conversación al equipo del club: cuando piden una persona, reservar, cancelar o cambiar algo, es un reclamo, o no sabés la respuesta.",
     inputSchema: z.object({
-      reason: z.string().max(200).describe("Por qué, en pocas palabras."),
+      reason: z
+        .string()
+        .max(200)
+        .describe(
+          "Para el club: qué quiere el cliente, con día, hora y duración si es una reserva."
+        ),
     }),
     execute: ({ reason }) => {
       onHandOff(reason)
@@ -169,7 +174,14 @@ export function buildCustomerTools(ctx: ClubToolContext) {
           .string()
           .optional()
           .describe("El nombre de la actividad, si el cliente la dijo."),
-        durationMinutes: z.number().int().positive().optional(),
+        durationMinutes: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            "Cuánto quiere jugar, si lo dijo: una hora es 60, hora y media 90."
+          ),
       }),
       execute: (input) => availability(ctx.clubId, input, ctx.now),
     }),

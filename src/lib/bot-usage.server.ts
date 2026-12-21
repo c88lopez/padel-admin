@@ -30,7 +30,9 @@ export async function claimConversationReply(
     .update(conversation)
     .set({
       botRepliesInWindow: sql`CASE WHEN ${expired} THEN 1 ELSE ${conversation.botRepliesInWindow} + 1 END`,
-      botWindowStartedAt: sql`CASE WHEN ${expired} THEN ${now}::timestamp ELSE ${conversation.botWindowStartedAt} END`,
+      // The column holds UTC wall time; pg would send the Date in the
+      // process's zone, which ::timestamp alone would keep as is.
+      botWindowStartedAt: sql`CASE WHEN ${expired} THEN (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') ELSE ${conversation.botWindowStartedAt} END`,
     })
     .where(
       and(

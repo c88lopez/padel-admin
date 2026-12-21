@@ -5559,11 +5559,18 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         it("answers, clears the flag and counts the club's day", async () => {
           await sender("own", CLUB_ID)
           const msg = await arrive("m1")
+          const mock = await model(
+            says("¡Hola! Sí, mañana hay lugar a las 19.")
+          )
           expect(
             await a.answerConversation(msg.conversationId, msg, {
-              model: await model(says("¡Hola! Sí, mañana hay lugar a las 19.")),
+              model: mock,
             })
           ).toBe("answered")
+          // Minimal reasoning, or a reasoning model spends the cap thinking.
+          expect(mock.doGenerateCalls[0].providerOptions).toEqual({
+            openai: { reasoningEffort: "minimal" },
+          })
           expect(posted()[0]).toMatchObject({
             text: "¡Hola! Sí, mañana hay lugar a las 19.",
             idempotencyKey: "assistant:m1",
@@ -5604,7 +5611,55 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             })
           ).toBe("handedOff")
           expect(posted()[0].text).toContain("equipo del club")
+          expect(posted()[0].metadata).toMatchObject({
+            purpose: "assistant",
+            handOffReason: "Quiere reservar",
+          })
           expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("hands off when the model fails, so the customer isn't left waiting", async () => {
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          const { MockLanguageModelV4 } = await import("ai/test")
+          const failing = new MockLanguageModelV4({
+            doGenerate: () => Promise.reject(new Error("gateway timeout")),
+          })
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: failing,
+            })
+          ).toBe("failed")
+          expect(posted()[0]).toMatchObject({
+            idempotencyKey: "assistant:m1",
+            metadata: { handOffReason: "No pudo responder" },
+          })
+          expect(posted()[0].text).toContain("equipo del club")
+          expect((await c.listConversationRecords(CLUB_ID))[0]).toMatchObject({
+            needsAttention: true,
+            lastMessageDirection: "out",
+          })
+        })
+
+        it("counts the hour right in any time zone", async () => {
+          const { claimConversationReply } =
+            await import("@/lib/bot-usage.server")
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          const zone = process.env.TZ
+          // pg sends a Date in the process's zone: the window's start must
+          // still be stored as UTC, or every window looks hours old.
+          process.env.TZ = "America/Argentina/Buenos_Aires"
+          try {
+            for (let i = 0; i < 10; i++)
+              expect(await claimConversationReply(msg.conversationId)).toBe(
+                true
+              )
+            expect(await claimConversationReply(msg.conversationId)).toBe(false)
+          } finally {
+            if (zone === undefined) delete process.env.TZ
+            else process.env.TZ = zone
+          }
         })
 
         it("stays out when taken over, switched off, or a newer message came", async () => {
