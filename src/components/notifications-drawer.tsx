@@ -1,15 +1,22 @@
 import { useMemo } from "react"
-import { IconAlertTriangle, IconBell } from "@tabler/icons-react"
+import { Link } from "@tanstack/react-router"
+import {
+  IconAlertTriangle,
+  IconBell,
+  IconMessageCircle,
+} from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
   DrawerContent,
   DrawerHeader,
   DrawerTitle,
+  DrawerClose,
   DrawerTrigger,
 } from "@/components/ui/drawer"
 import { cn } from "@/lib/utils"
 import { useAppSettings } from "@/lib/app-settings"
+import type { ConversationAttention } from "@/lib/conversations.functions"
 import type { ClubProductRow } from "@/lib/inventory"
 
 interface Notification {
@@ -22,10 +29,15 @@ interface Notification {
 
 export function NotificationsDrawer({
   products,
+  conversations,
 }: {
   products: ClubProductRow[]
+  conversations: ConversationAttention
 }) {
   const { notifications: prefs } = useAppSettings()
+  const attention = prefs.inApp.conversations
+    ? conversations
+    : { count: 0, latest: [] }
 
   // Low-stock notifications are derived live from each item's own threshold, and
   // only shown when the in-app "Low stock" preference is on.
@@ -43,7 +55,7 @@ export function NotificationsDrawer({
       }))
   }, [prefs.inApp.lowStock, products])
 
-  const count = notifications.length
+  const count = notifications.length + attention.count
 
   return (
     <Drawer direction="right">
@@ -75,6 +87,43 @@ export function NotificationsDrawer({
             </p>
           ) : (
             <ul className="space-y-2">
+              {attention.latest.map((c) => (
+                <li key={`conversation-${c.id}`}>
+                  <DrawerClose asChild>
+                    <Link
+                      to="/communications/conversations"
+                      search={{ id: c.id }}
+                      className="flex items-start gap-3 rounded-md border p-3 hover:bg-muted"
+                    >
+                      <span className="mt-0.5 text-primary">
+                        <IconMessageCircle className="size-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">
+                          {`Conversación para atender: ${c.name}`}
+                        </p>
+                        {c.lastMessageText && (
+                          <p className="line-clamp-2 text-sm text-muted-foreground">
+                            {c.lastMessageText}
+                          </p>
+                        )}
+                      </div>
+                    </Link>
+                  </DrawerClose>
+                </li>
+              ))}
+              {attention.count > attention.latest.length && (
+                <li>
+                  <DrawerClose asChild>
+                    <Link
+                      to="/communications/conversations"
+                      className="block rounded-md border p-3 text-sm text-muted-foreground hover:bg-muted"
+                    >
+                      {`Ver las ${attention.count} conversaciones para atender`}
+                    </Link>
+                  </DrawerClose>
+                </li>
+              )}
               {notifications.map((n) => (
                 <li
                   key={n.id}

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  contactLabel,
+  conversationName,
   conversationMetadata,
   messagePreview,
   optKeywordReply,
@@ -135,5 +137,30 @@ describe("conversationMetadata", () => {
         null
       )
     ).toEqual({ purpose: "staff", channel: "telegram", chatId: "42" })
+  })
+})
+
+describe("conversationName", () => {
+  const chat = {
+    channel: "whatsapp" as const,
+    contactId: "5491122223333",
+    contactName: "Ana WhatsApp",
+    customerName: null,
+  }
+
+  it("prefers the customer, then the contact's own name", () => {
+    expect(conversationName({ ...chat, customerName: "Ana Gómez" })).toBe(
+      "Ana Gómez"
+    )
+    expect(conversationName(chat)).toBe("Ana WhatsApp")
+  })
+
+  it("falls back to the number, or the chat on Telegram", () => {
+    expect(conversationName({ ...chat, contactName: "" })).toBe(
+      "+5491122223333"
+    )
+    expect(contactLabel({ channel: "telegram", contactId: "123456" })).toBe(
+      "Chat de Telegram"
+    )
   })
 })

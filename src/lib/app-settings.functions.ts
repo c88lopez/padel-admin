@@ -25,6 +25,7 @@ const notificationsSchema = z.object({
     bookings: z.boolean(),
     payments: z.boolean(),
     lowStock: z.boolean(),
+    conversations: z.boolean(),
     system: z.boolean(),
   }),
 })

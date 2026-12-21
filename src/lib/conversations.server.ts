@@ -6,7 +6,7 @@ import { getClubCommunicationsRecord } from "@/lib/communication-settings.server
 import { latestConsent, resolveSender } from "@/lib/communications"
 import type { WhatsappConsent } from "@/lib/communications"
 import * as service from "@/lib/communications-service.server"
-import { replyWindow } from "@/lib/conversations"
+import { conversationName, replyWindow } from "@/lib/conversations"
 import type { Channel, Direction, ReplyWindow } from "@/lib/conversations"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
 import { AppError } from "@/lib/errors"
@@ -132,6 +132,51 @@ export async function listConversationRecords(
     .limit(INBOX_SIZE)
   const now = new Date()
   return rows.map((row) => toListItem(row, now))
+}
+
+export interface AttentionItem {
+  id: string
+  name: string
+  lastMessageAt: Date | null
+  lastMessageText: string
+}
+
+export interface ConversationAttention {
+  count: number
+  // The most recent ones, for the notifications menu.
+  latest: AttentionItem[]
+}
+
+// The notifications menu lists this many; the count covers them all.
+const ATTENTION_LATEST = 5
+
+/** The conversations of a club's inbox that need staff: a hand-off, a flag. */
+export async function conversationAttentionRecord(
+  clubId: string
+): Promise<ConversationAttention> {
+  const where = and(
+    visibleIn(clubId, await clubSenderIds(clubId)),
+    eq(conversation.needsAttention, true)
+  )
+  const [rows, [total]] = await Promise.all([
+    selectList()
+      .where(where)
+      .orderBy(desc(conversation.lastMessageAt))
+      .limit(ATTENTION_LATEST),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(conversation)
+      .where(where),
+  ])
+  return {
+    count: total.count,
+    latest: rows.map((row) => ({
+      id: row.id,
+      name: conversationName(row),
+      lastMessageAt: row.lastMessageAt,
+      lastMessageText: row.lastMessageText,
+    })),
+  }
 }
 
 export async function requireClubConversation(

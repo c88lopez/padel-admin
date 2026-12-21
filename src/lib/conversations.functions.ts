@@ -1,9 +1,14 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
-import { requireClubId } from "@/lib/auth.server"
-import { requireCommunications } from "@/lib/communication-settings.server"
-import { REPLY_MAX_LENGTH } from "@/lib/conversations"
+import { currentClubId, requireClubId, requireSession } from "@/lib/auth.server"
 import {
+  getOrganizationCommunicationsRecord,
+  requireCommunications,
+} from "@/lib/communication-settings.server"
+import { REPLY_MAX_LENGTH } from "@/lib/conversations"
+import { can } from "@/lib/permissions"
+import {
+  conversationAttentionRecord,
   getConversationRecord,
   linkConversationCustomer,
   listConversationRecords,
@@ -16,6 +21,8 @@ import {
 } from "@/lib/conversation-replies.server"
 
 export type {
+  AttentionItem,
+  ConversationAttention,
   ConversationDetail,
   ConversationListItem,
 } from "@/lib/conversations.server"
@@ -36,6 +43,20 @@ async function inboxScope() {
 export const listConversations = createServerFn({ method: "GET" }).handler(
   async () => listConversationRecords((await inboxScope()).clubId)
 )
+
+const NO_ATTENTION = { count: 0, latest: [] }
+
+// For every staff page (the notifications menu and the sidebar), so it answers
+// "nothing" instead of refusing whoever can't open the inbox.
+export const getConversationAttention = createServerFn({
+  method: "GET",
+}).handler(async () => {
+  const session = await requireSession()
+  if (!can(session.user.role, "communications:manage")) return NO_ATTENTION
+  if (!(await getOrganizationCommunicationsRecord()).enabled)
+    return NO_ATTENTION
+  return conversationAttentionRecord(await currentClubId())
+})
 
 export const getConversation = createServerFn({ method: "GET" })
   .validator((data: unknown) =>

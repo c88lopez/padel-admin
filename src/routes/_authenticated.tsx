@@ -15,9 +15,12 @@ import { getSession } from "@/lib/auth.functions"
 import { getClubContext } from "@/lib/clubs.functions"
 import { listClubProducts } from "@/lib/inventory.functions"
 import { getAppSettings } from "@/lib/app-settings.functions"
+import { getConversationAttention } from "@/lib/conversations.functions"
+import { useConversationAttention } from "@/hooks/use-conversation-attention"
+import { useAppSettings } from "@/lib/app-settings"
 import { applyUiSettings } from "@/lib/ui-settings"
 import { useUiSettings } from "@/hooks/use-ui-settings"
-import { hasStaffAccess } from "@/lib/permissions"
+import { can, hasStaffAccess } from "@/lib/permissions"
 import { navAccess } from "@/lib/navigation"
 
 export const Route = createFileRoute("/_authenticated")({
@@ -33,17 +36,23 @@ export const Route = createFileRoute("/_authenticated")({
     products: await listClubProducts(),
     clubContext: await getClubContext(),
     appSettings: await getAppSettings(),
+    conversationAttention: await getConversationAttention(),
   }),
   component: AuthenticatedLayout,
 })
 
 function AuthenticatedLayout() {
   const { user } = Route.useRouteContext()
-  const { products, clubContext } = Route.useLoaderData()
+  const { products, clubContext, conversationAttention } = Route.useLoaderData()
   const access = useMemo(
     () => navAccess(user.role, clubContext.communicationsEnabled),
     [user.role, clubContext.communicationsEnabled]
   )
+
+  const { notifications } = useAppSettings()
+  const hasInbox =
+    clubContext.communicationsEnabled && can(user.role, "communications:manage")
+  const attention = useConversationAttention(conversationAttention, hasInbox)
 
   // The server renders the saved UI before first paint (see __root.tsx); this
   // keeps <html> in step on client-side changes: a club switch or a new
@@ -57,7 +66,14 @@ function AuthenticatedLayout() {
     <TooltipProvider>
       <AssistantProvider>
         <SidebarProvider>
-          <AppSidebar clubContext={clubContext} user={user} access={access} />
+          <AppSidebar
+            clubContext={clubContext}
+            user={user}
+            access={access}
+            attentionCount={
+              notifications.inApp.conversations ? attention.count : 0
+            }
+          />
           <main className="app-canvas flex h-svh min-w-0 flex-1 flex-col overflow-hidden">
             <header className="z-10 flex h-12 shrink-0 items-center gap-3 border-b bg-background px-4">
               <SidebarTrigger />
@@ -68,7 +84,10 @@ function AuthenticatedLayout() {
               />
               <div className="ml-auto flex items-center gap-3">
                 <AssistantTrigger />
-                <NotificationsDrawer products={products} />
+                <NotificationsDrawer
+                  products={products}
+                  conversations={attention}
+                />
               </div>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">

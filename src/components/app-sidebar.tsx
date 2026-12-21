@@ -33,6 +33,7 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
@@ -47,10 +48,12 @@ function NavGroup({
   label,
   items,
   activeItem,
+  badges,
 }: {
   label?: string
   items: SidebarNavItem[]
   activeItem: SidebarNavItem | undefined
+  badges: Readonly<Record<string, number>>
 }) {
   return (
     <SidebarGroup>
@@ -65,6 +68,9 @@ function NavGroup({
                   <span>{item.label}</span>
                 </Link>
               </SidebarMenuButton>
+              {(badges[item.to] ?? 0) > 0 && (
+                <SidebarMenuBadge>{badges[item.to]}</SidebarMenuBadge>
+              )}
             </SidebarMenuItem>
           ))}
         </SidebarMenu>
@@ -185,11 +191,14 @@ export function AppSidebar({
   clubContext,
   user,
   access,
+  attentionCount,
 }: {
   clubContext: ClubContext
   user: SidebarUser
   // Which permission- and module-gated entries to show.
   access: NavAccess
+  // Inbox conversations needing staff, counted on the Comunicaciones entry.
+  attentionCount: number
 }) {
   const router = useRouter()
   const groups = useMemo(
@@ -207,6 +216,10 @@ export function AppSidebar({
     select: (s: { activity?: unknown }) => s.activity,
   })
   const activeItem = activeSidebarItem(groups, pathname, activity)
+  const badges = useMemo(
+    () => ({ "/communications": attentionCount }),
+    [attentionCount]
+  )
 
   async function handleSignOut() {
     await authClient.signOut()
@@ -240,6 +253,7 @@ export function AppSidebar({
             label={label}
             items={items}
             activeItem={activeItem}
+            badges={badges}
           />
         ))}
       </SidebarContent>

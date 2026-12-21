@@ -2,7 +2,10 @@ import { eq } from "drizzle-orm"
 import { db } from "@/db"
 import { clubSettings } from "@/db/schema"
 import type { ClubSettings } from "@/db/schema"
-import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
+import {
+  DEFAULT_APP_SETTINGS,
+  withNotificationDefaults,
+} from "@/lib/app-settings"
 import type {
   AppSettings,
   GeneralSettings,
@@ -26,7 +29,7 @@ function toSettings(row: ClubSettings): AppSettings {
       timeFormat: row.timeFormat as TimeFormat,
       weekStart: row.weekStart as WeekStart,
     },
-    notifications: row.notifications,
+    notifications: withNotificationDefaults(row.notifications),
     security: {
       defaultRole: row.defaultRole as StaffRole,
       passwordMinLength: row.passwordMinLength,

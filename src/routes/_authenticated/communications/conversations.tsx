@@ -26,7 +26,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { useCustomerView } from "@/hooks/use-customer-view"
 import { listActivities } from "@/lib/activities.functions"
 import type { ActivitySummary } from "@/lib/activities/templates"
-import { REPLY_MAX_LENGTH } from "@/lib/conversations"
+import {
+  REPLY_MAX_LENGTH,
+  contactLabel,
+  conversationName,
+} from "@/lib/conversations"
 import {
   getConversation,
   linkConversation,
@@ -36,10 +40,7 @@ import {
   sendTemplateToConversation,
   setConversationTaken,
 } from "@/lib/conversations.functions"
-import type {
-  ConversationDetail,
-  ConversationListItem,
-} from "@/lib/conversations.functions"
+import type { ConversationDetail } from "@/lib/conversations.functions"
 import { listCustomers } from "@/lib/customers.functions"
 import type { CustomerListRecord } from "@/lib/customers.functions"
 import { errorMessage } from "@/lib/errors"
@@ -82,14 +83,6 @@ export const Route = createFileRoute(
 // How often the open page looks for new messages.
 const REFRESH_MS = 15_000
 
-function displayName(c: ConversationListItem): string {
-  return c.customerName ?? (c.contactName || contactLabel(c))
-}
-
-function contactLabel(c: Pick<ConversationListItem, "channel" | "contactId">) {
-  return c.channel === "whatsapp" ? `+${c.contactId}` : "Chat de Telegram"
-}
-
 function when(date: Date | string | null): string {
   if (!date) return ""
   const d = typeof date === "string" ? parseISO(date) : date
@@ -130,7 +123,9 @@ function ConversationsPage() {
             )}
           >
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium">{displayName(c)}</span>
+              <span className="truncate font-medium">
+                {conversationName(c)}
+              </span>
               <span className="shrink-0 text-xs text-muted-foreground">
                 {when(c.lastMessageAt)}
               </span>
@@ -225,7 +220,7 @@ function ConversationPane({
 
   return (
     <section
-      aria-label={`Conversación con ${displayName(detail)}`}
+      aria-label={`Conversación con ${conversationName(detail)}`}
       className="flex min-h-[32rem] flex-col gap-3 rounded-2xl border bg-card p-4"
     >
       {error && (
@@ -235,7 +230,7 @@ function ConversationPane({
       )}
       <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-3">
         <div>
-          <h2 className="font-medium">{displayName(detail)}</h2>
+          <h2 className="font-medium">{conversationName(detail)}</h2>
           <p className="text-sm text-muted-foreground">
             {CHANNEL_LABELS[detail.channel]} · {contactLabel(detail)}
             {detail.customerId && detail.contactName
