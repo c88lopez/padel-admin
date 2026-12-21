@@ -32,6 +32,8 @@ export interface NotificationSettings {
     bookings: boolean
     payments: boolean
     lowStock: boolean
+    // Inbox conversations that need staff (an assistant hand-off, a flag).
+    conversations: boolean
     system: boolean
   }
 }
@@ -78,7 +80,13 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   notifications: {
     channels: { email: true },
     events: { confirmations: true, cancellations: true },
-    inApp: { bookings: true, payments: true, lowStock: true, system: true },
+    inApp: {
+      bookings: true,
+      payments: true,
+      lowStock: true,
+      conversations: true,
+      system: true,
+    },
   },
   security: {
     defaultRole: "Front Desk",
@@ -89,6 +97,21 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     passwordExpiryDays: 90,
     sessionTimeoutMinutes: 30,
   },
+}
+
+/**
+ * A club's saved notifications, with the defaults for the toggles added
+ * after it last saved (the column is JSON, so old rows lack them).
+ */
+export function withNotificationDefaults(saved: {
+  [K in keyof NotificationSettings]?: Partial<NotificationSettings[K]>
+}): NotificationSettings {
+  const defaults = DEFAULT_APP_SETTINGS.notifications
+  return {
+    channels: { ...defaults.channels, ...saved.channels },
+    events: { ...defaults.events, ...saved.events },
+    inApp: { ...defaults.inApp, ...saved.inApp },
+  }
 }
 
 /** The active club's settings, loaded by the authenticated layout. */

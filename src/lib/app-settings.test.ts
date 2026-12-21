@@ -9,6 +9,7 @@ import {
   generateTempPassword,
   getCurrencySymbol,
   passwordPolicyError,
+  withNotificationDefaults,
 } from "./app-settings"
 import type { SecuritySettings } from "./app-settings"
 
@@ -137,5 +138,32 @@ describe("generateTempPassword", () => {
 
   it("is different every time", () => {
     expect(generateTempPassword(POLICY)).not.toBe(generateTempPassword(POLICY))
+  })
+})
+
+describe("withNotificationDefaults", () => {
+  it("adds toggles a club saved before they existed, keeping its choices", () => {
+    const { conversations: _, ...older } =
+      DEFAULT_APP_SETTINGS.notifications.inApp
+    const saved = {
+      ...DEFAULT_APP_SETTINGS.notifications,
+      inApp: { ...older, lowStock: false },
+    }
+    expect(withNotificationDefaults(saved).inApp).toEqual({
+      ...DEFAULT_APP_SETTINGS.notifications.inApp,
+      lowStock: false,
+      conversations: true,
+    })
+  })
+
+  it("keeps a saved choice for the new toggle", () => {
+    const saved = {
+      ...DEFAULT_APP_SETTINGS.notifications,
+      inApp: {
+        ...DEFAULT_APP_SETTINGS.notifications.inApp,
+        conversations: false,
+      },
+    }
+    expect(withNotificationDefaults(saved)).toEqual(saved)
   })
 })

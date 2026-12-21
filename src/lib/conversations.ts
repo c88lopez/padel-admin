@@ -115,3 +115,17 @@ export function conversationMetadata(
       : {}),
   }
 }
+
+/** How the inbox and the notifications name a conversation's contact. */
+export function conversationName(c: {
+  channel: Channel
+  contactId: string
+  contactName: string
+  customerName: string | null
+}): string {
+  return c.customerName ?? (c.contactName || contactLabel(c))
+}
+
+export function contactLabel(c: { channel: Channel; contactId: string }) {
+  return c.channel === "whatsapp" ? `+${c.contactId}` : "Chat de Telegram"
+}

@@ -5295,6 +5295,39 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
       })
 
+      it("counts the club's conversations needing attention, the latest first", async () => {
+        await sender("own", CLUB_ID)
+        await insertCustomer("Ana Gómez", "11 2222-3333")
+        await whatsapp("m1", {
+          contactId: "5491100000001",
+          contactName: "Primero",
+          receivedAt: new Date("2026-12-18T10:00:00Z"),
+        })
+        await whatsapp("m2", { receivedAt: new Date("2026-12-18T11:00:00Z") })
+        await whatsapp("m3", {
+          contactId: "5491100000002",
+          contactName: "Atendido",
+        })
+        const handled = (await c.listConversationRecords(CLUB_ID)).find(
+          (x) => x.contactName === "Atendido"
+        )
+        await c.markConversationHandled(CLUB_ID, handled!.id)
+
+        const attention = await c.conversationAttentionRecord(CLUB_ID)
+        expect(attention.count).toBe(2)
+        expect(attention.latest.map((x) => x.name)).toEqual([
+          "Ana Gómez",
+          "Primero",
+        ])
+        expect(attention.latest[0]).toMatchObject({
+          lastMessageText: "¿Tienen pista mañana?",
+        })
+        expect(await c.conversationAttentionRecord(CLUB_B_ID)).toEqual({
+          count: 0,
+          latest: [],
+        })
+      })
+
       it("finds the club on a shared number: who wrote last, where they book, or every club", async () => {
         await sender("shared", null)
         await whatsapp("m1", { senderId: "shared", contactId: "5491100000001" })

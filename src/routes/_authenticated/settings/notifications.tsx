@@ -150,6 +150,16 @@ function NotificationsSettingsPage() {
               }
             />
             <ToggleRow
+              title="Conversaciones que necesitan atención"
+              description="Cuando el asistente pasa una conversación al club o un mensaje queda para el equipo."
+              checked={notifications.inApp.conversations}
+              onChange={(checked) =>
+                update({
+                  inApp: { ...notifications.inApp, conversations: checked },
+                })
+              }
+            />
+            <ToggleRow
               title="Sistema"
               description="Actualizaciones del producto y avisos de mantenimiento."
               checked={notifications.inApp.system}
