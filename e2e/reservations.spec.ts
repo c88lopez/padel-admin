@@ -75,7 +75,7 @@ test("rejects a booking on a closed day", async ({ page }) => {
   const sundayKey = await page.evaluate(() => {
     const d = new Date()
     d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7))
-    return d.toLocaleDateString()
+    return d.toLocaleDateString("es")
   })
   await pickCalendarDay(page, dialog, sundayKey)
   await dialog.getByLabel("Hora de inicio").fill("10:00")

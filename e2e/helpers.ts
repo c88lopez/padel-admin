@@ -178,7 +178,7 @@ export function uniquePhone(): string {
   return `+54 9 ${digits}`
 }
 
-// Computes the locale date string (matching the calendar's data-day attribute) a
+// Computes the Spanish date string (matching the calendar's data-day attribute) a
 // number of days ahead, optionally skipping Sundays (closed by default).
 export function dateKeyAhead(
   page: Page,
@@ -190,7 +190,7 @@ export function dateKeyAhead(
       const d = new Date()
       d.setDate(d.getDate() + opts.daysAhead)
       if (opts.skipSunday) while (d.getDay() === 0) d.setDate(d.getDate() + 1)
-      return d.toLocaleDateString()
+      return d.toLocaleDateString("es")
     },
     { daysAhead, skipSunday }
   )
@@ -216,7 +216,7 @@ export async function pickCalendarDay(
 
   const target = page.locator(`[data-day="${key}"]`)
   for (let i = 0; i < 18 && (await target.count()) === 0; i++) {
-    await page.getByRole("button", { name: /next/i }).click()
+    await page.getByRole("button", { name: /siguiente/i }).click()
   }
   await target.first().click()
   // The calendar doesn't auto-close on select; dismiss it so its overlay doesn't

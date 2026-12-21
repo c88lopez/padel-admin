@@ -232,7 +232,7 @@ describe("NewClassDrawer repeat", () => {
     await u.click(screen.getByRole("button", { name: "Fecha" }))
     await u.click(
       document.querySelector<HTMLElement>(
-        '[data-day="3/2/2026"]'
+        '[data-day="2/3/2026"]'
       ) as HTMLElement
     )
     await u.type(screen.getByLabelText("Hora de inicio"), "10:00")
@@ -499,7 +499,7 @@ describe("NewClassDrawer editing a series' class", () => {
     await u.click(screen.getByRole("button", { name: "Fecha" }))
     await u.click(
       document.querySelector<HTMLElement>(
-        '[data-day="3/10/2026"]'
+        '[data-day="10/3/2026"]'
       ) as HTMLElement
     )
     expect(screen.getByRole("combobox", { name: "Repetir" })).toHaveTextContent(

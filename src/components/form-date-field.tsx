@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { format } from "date-fns"
+import { es } from "react-day-picker/locale"
 import { IconCalendar } from "@tabler/icons-react"
 import type { Control, FieldPath, FieldValues } from "react-hook-form"
 import { Button } from "@/components/ui/button"
@@ -77,13 +78,14 @@ function DatePopover({ value, onChange, disabledDates }: DatePopoverProps) {
             )}
           >
             <IconCalendar className="mr-2 size-4" />
-            {value ? format(value, "PPP") : "Elige una fecha"}
+            {value ? format(value, "PPP", { locale: es }) : "Elige una fecha"}
           </Button>
         </FormControl>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          locale={es}
           selected={value}
           onSelect={(date) => {
             onChange(date)
