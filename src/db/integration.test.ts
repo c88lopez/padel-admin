@@ -415,7 +415,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       })
       const names = async () => [
         (await listReservationRecords(CLUB_ID)).map((r) => r.bookedBy),
-        (await listSaleRecords(CLUB_ID)).map((s) => s.soldBy),
+        (await listSaleRecords(CLUB_ID, 24)).map((s) => s.soldBy),
       ]
 
       await db
@@ -496,6 +496,15 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       expect(
         (await server.getAppSettingsRecord(CLUB_ID)).notifications
       ).toEqual(notifications)
+    })
+
+    it("saves the sale edit window", async () => {
+      await server.updateAppSettingsRecord(CLUB_ID, {
+        sales: { editWindowHours: 72 },
+      })
+      const saved = await server.getAppSettingsRecord(CLUB_ID)
+      expect(saved.sales).toEqual({ editWindowHours: 72 })
+      expect(saved.general).toEqual(DEFAULT_APP_SETTINGS.general)
     })
 
     it("keeps each club's settings apart", async () => {
@@ -645,6 +654,150 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         .from(clubProduct)
         .where(eq(clubProduct.id, racket.id))
       expect(kept.stock).toBe(2)
+    })
+
+    describe("editing a sale", () => {
+      const lineOf = async (saleId: string) =>
+        db
+          .select()
+          .from(saleItem)
+          .where(eq(saleItem.saleId, saleId))
+          .orderBy(saleItem.name)
+      const stockOf = async (id: string) =>
+        (await db.select().from(clubProduct).where(eq(clubProduct.id, id)))[0]
+          .stock
+
+      it("replaces the date and lines, keeps sold prices and moves stock by the difference", async () => {
+        const { createSaleRecord, updateSaleRecord } =
+          await import("@/lib/sales.server")
+        const { updateClubProductRecord } =
+          await import("@/lib/products.server")
+        const drink = await addNew(CLUB_ID, "Drink", { price: 2 })
+        const balls = await addNew(CLUB_ID, "Balls", { price: 6 })
+        const created = await createSaleRecord(CLUB_ID, await insertStaff(), {
+          date: "2026-02-01",
+          items: [{ clubProductId: drink.id, quantity: 3 }],
+        })
+        await updateClubProductRecord(CLUB_ID, drink.id, {
+          price: 5,
+          stock: 7,
+          lowStockThreshold: 2,
+        })
+
+        await updateSaleRecord(CLUB_ID, created.id, 24, {
+          date: "2026-02-02",
+          items: [
+            { clubProductId: drink.id, quantity: 1 },
+            { clubProductId: balls.id, quantity: 2 },
+          ],
+        })
+
+        const [edited] = await db
+          .select()
+          .from(sale)
+          .where(eq(sale.id, created.id))
+        expect(edited.date).toBe("2026-02-02")
+        expect(await lineOf(created.id)).toMatchObject([
+          { name: "Balls", quantity: 2, unitPrice: 6 },
+          // Sold at 2 before the club's price went to 5.
+          { name: "Drink", quantity: 1, unitPrice: 2 },
+        ])
+        expect(await stockOf(drink.id)).toBe(9)
+        expect(await stockOf(balls.id)).toBe(8)
+      })
+
+      it("counts the sale's own quantities as stock", async () => {
+        const { createSaleRecord, updateSaleRecord } =
+          await import("@/lib/sales.server")
+        const racket = await addNew(CLUB_ID, "Racket", { price: 90, stock: 3 })
+        const created = await createSaleRecord(CLUB_ID, await insertStaff(), {
+          date: "2026-02-01",
+          items: [{ clubProductId: racket.id, quantity: 2 }],
+        })
+
+        await updateSaleRecord(CLUB_ID, created.id, 24, {
+          date: "2026-02-01",
+          items: [{ clubProductId: racket.id, quantity: 3 }],
+        })
+        expect(await stockOf(racket.id)).toBe(0)
+
+        await expect(
+          updateSaleRecord(CLUB_ID, created.id, 24, {
+            date: "2026-02-01",
+            items: [{ clubProductId: racket.id, quantity: 4 }],
+          })
+        ).rejects.toThrow("errors.sale.insufficientStock")
+        expect(await stockOf(racket.id)).toBe(0)
+        expect((await lineOf(created.id))[0].quantity).toBe(3)
+      })
+
+      it("refuses once the window is over, or when the club allows no edits", async () => {
+        const { createSaleRecord, listSaleRecords, updateSaleRecord } =
+          await import("@/lib/sales.server")
+        const drink = await addNew(CLUB_ID, "Drink", { price: 2 })
+        const created = await createSaleRecord(CLUB_ID, await insertStaff(), {
+          date: "2026-02-01",
+          items: [{ clubProductId: drink.id, quantity: 1 }],
+        })
+        const edit = (hours: number) =>
+          updateSaleRecord(CLUB_ID, created.id, hours, {
+            date: "2026-02-01",
+            items: [{ clubProductId: drink.id, quantity: 2 }],
+          })
+
+        expect((await listSaleRecords(CLUB_ID, 24))[0].editableUntil).not.toBe(
+          null
+        )
+        expect((await listSaleRecords(CLUB_ID, 0))[0].editableUntil).toBe(null)
+        await expect(edit(0)).rejects.toThrow("errors.sale.editWindowClosed")
+
+        await db
+          .update(sale)
+          .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+          .where(eq(sale.id, created.id))
+        expect((await listSaleRecords(CLUB_ID, 24))[0].editableUntil).toBe(null)
+        await expect(edit(24)).rejects.toThrow("errors.sale.editWindowClosed")
+        expect(await stockOf(drink.id)).toBe(9)
+      })
+
+      it("doesn't edit another club's sale", async () => {
+        const { createSaleRecord, updateSaleRecord } =
+          await import("@/lib/sales.server")
+        const theirs = await addNew(CLUB_B_ID, "Towel", { price: 9 })
+        const created = await createSaleRecord(CLUB_B_ID, await insertStaff(), {
+          date: "2026-02-01",
+          items: [{ clubProductId: theirs.id, quantity: 1 }],
+        })
+        await expect(
+          updateSaleRecord(CLUB_ID, created.id, 24, {
+            date: "2026-02-01",
+            items: [{ clubProductId: theirs.id, quantity: 1 }],
+          })
+        ).rejects.toThrow("errors.sale.notFound")
+      })
+
+      it("doesn't edit a sale whose product the club removed", async () => {
+        const { createSaleRecord, listSaleRecords, updateSaleRecord } =
+          await import("@/lib/sales.server")
+        const socks = await addNew(CLUB_ID, "Socks", { price: 5 })
+        const grip = await addNew(CLUB_ID, "Grip", { price: 4 })
+        const created = await createSaleRecord(CLUB_ID, await insertStaff(), {
+          date: "2026-02-01",
+          items: [
+            { clubProductId: socks.id, quantity: 1 },
+            { clubProductId: grip.id, quantity: 1 },
+          ],
+        })
+        await db.delete(clubProduct).where(eq(clubProduct.id, socks.id))
+
+        expect((await listSaleRecords(CLUB_ID, 24))[0].editableUntil).toBe(null)
+        await expect(
+          updateSaleRecord(CLUB_ID, created.id, 24, {
+            date: "2026-02-01",
+            items: [{ clubProductId: grip.id, quantity: 1 }],
+          })
+        ).rejects.toThrow("errors.sale.productRemoved")
+      })
     })
 
     it("doesn't sell another club's product", async () => {

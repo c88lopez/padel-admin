@@ -14,9 +14,10 @@ import {
 import type { SecuritySettings } from "./app-settings"
 
 describe("formatCurrency", () => {
-  it("formats amounts with a $ symbol and two decimals", () => {
-    expect(formatCurrency(1234.5)).toBe("$1,234.50")
-    expect(formatCurrency(0)).toBe("$0.00")
+  it("formats amounts in Spanish with a $ symbol and two decimals", () => {
+    expect(formatCurrency(1234.5)).toBe("$1.234,50")
+    expect(formatCurrency(0)).toBe("$0,00")
+    expect(formatCurrency(1234.5, 0)).toBe("$1.235")
   })
 })
 

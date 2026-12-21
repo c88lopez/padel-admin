@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useForm, useFieldArray, useWatch } from "react-hook-form"
 import { zodFormResolver } from "@/lib/form"
 import { z } from "zod"
-import { format } from "date-fns"
+import { format, parseISO } from "date-fns"
 import { toast } from "sonner"
 import { IconPlus, IconTrash } from "@tabler/icons-react"
 import { Button } from "@/components/ui/button"
@@ -35,7 +35,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { formatCurrency } from "@/lib/app-settings"
-import { createSale } from "@/lib/sales.functions"
+import { createSale, updateSale } from "@/lib/sales.functions"
+import type { SaleRecord } from "@/lib/sales.functions"
 import { errorMessage } from "@/lib/errors"
 import type { ClubProductRow } from "@/lib/inventory"
 
@@ -57,20 +58,45 @@ type FormInput = Omit<FormValues, "date"> & { date?: Date }
 const EMPTY_LINE = { clubProductId: "", quantity: 1 }
 
 interface Props {
-  trigger: React.ReactNode
   products: ClubProductRow[]
+  // Absent to record a new sale.
+  sale?: SaleRecord
+  // Opens the drawer when uncontrolled (a new sale's button).
+  trigger?: React.ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
   onSaved?: () => void
 }
 
-export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
-  const [open, setOpen] = useState(false)
+function formValues(sale?: SaleRecord): FormInput {
+  if (!sale) return { date: new Date(), items: [{ ...EMPTY_LINE }] }
+  return {
+    date: parseISO(sale.date),
+    items: sale.items.map((i) => ({
+      clubProductId: i.clubProductId ?? "",
+      quantity: i.quantity,
+    })),
+  }
+}
+
+export function SaleDrawer({
+  products,
+  sale,
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+  onSaved,
+}: Props) {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = onOpenChange ?? setUncontrolledOpen
 
   const { status, progress, run, reset, schedule } = useSubmitLifecycle()
   const schema = useMemo(() => makeSchema(), [])
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
-    defaultValues: { date: new Date(), items: [{ ...EMPTY_LINE }] },
+    defaultValues: formValues(sale),
   })
 
   const { fields, append, remove } = useFieldArray({
@@ -78,9 +104,29 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
     name: "items",
   })
   const lines = useWatch({ control: form.control, name: "items" })
+  // What the sale already has: its products keep the price they were sold
+  // at, and its quantities are back in stock while it's being edited.
+  const sold = useMemo(() => {
+    const byId = new Map<string, { unitPrice: number; quantity: number }>()
+    for (const line of sale?.items ?? []) {
+      if (!line.clubProductId) continue
+      const prev = byId.get(line.clubProductId)
+      byId.set(line.clubProductId, {
+        unitPrice: line.unitPrice,
+        quantity: (prev?.quantity ?? 0) + line.quantity,
+      })
+    }
+    return byId
+  }, [sale])
   const priceById = useMemo(
-    () => new Map(products.map((p) => [p.id, p.effectivePrice])),
-    [products]
+    () =>
+      new Map(
+        products.map((p) => [
+          p.id,
+          sold.get(p.id)?.unitPrice ?? p.effectivePrice,
+        ])
+      ),
+    [products, sold]
   )
   const linePrice = (index: number) =>
     priceById.get(lines.at(index)?.clubProductId ?? "") ?? null
@@ -92,10 +138,10 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
 
   useEffect(() => {
     if (open) {
-      form.reset({ date: new Date(), items: [{ ...EMPTY_LINE }] })
+      form.reset(formValues(sale))
       reset()
     }
-  }, [open, form, reset])
+  }, [open, sale, form, reset])
 
   function onSubmit(values: FormInput) {
     const payload = {
@@ -106,10 +152,13 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
       })),
     }
     run({
-      action: () => createSale({ data: payload }),
+      action: () =>
+        sale
+          ? updateSale({ data: { id: sale.id, ...payload } })
+          : createSale({ data: payload }),
       onSuccess: () => {
         const count = values.items.length
-        toast.success("Venta registrada", {
+        toast.success(sale ? "Venta actualizada" : "Venta registrada", {
           description:
             count === 1
               ? `${count} artículo guardado y stock actualizado.`
@@ -131,10 +180,10 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
 
   return (
     <Drawer direction="right" open={open} onOpenChange={setOpen}>
-      <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+      {trigger && <DrawerTrigger asChild>{trigger}</DrawerTrigger>}
       <SideDrawerContent>
         <DrawerHeader>
-          <DrawerTitle>Nueva venta</DrawerTitle>
+          <DrawerTitle>{sale ? "Editar venta" : "Nueva venta"}</DrawerTitle>
         </DrawerHeader>
         <Form {...form}>
           <form
@@ -199,11 +248,11 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
                               <SelectItem
                                 key={product.id}
                                 value={product.id}
-                                disabled={product.effectivePrice == null}
+                                disabled={priceById.get(product.id) == null}
                               >
-                                {product.effectivePrice == null
+                                {priceById.get(product.id) == null
                                   ? `${product.name} (sin precio)`
-                                  : `${product.name} (${product.stock} en stock)`}
+                                  : `${product.name} (${product.stock + (sold.get(product.id)?.quantity ?? 0)} en stock)`}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -262,7 +311,7 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
               <DrawerSubmitButton
                 status={status}
                 progress={progress}
-                label="Registrar venta"
+                label={sale ? "Guardar cambios" : "Registrar venta"}
               />
               <DrawerClose asChild>
                 <Button variant="outline" disabled={status === "submitting"}>

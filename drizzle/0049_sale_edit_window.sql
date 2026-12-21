@@ -1,0 +1,1 @@
+ALTER TABLE "club_settings" ADD COLUMN "sale_edit_window_hours" integer DEFAULT 24 NOT NULL;

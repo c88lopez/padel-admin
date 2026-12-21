@@ -344,6 +344,13 @@
       "when": 1797829851166,
       "tag": "0048_assistant",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797888089701,
+      "tag": "0049_sale_edit_window",
+      "breakpoints": true
     }
   ]
 }

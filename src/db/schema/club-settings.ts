@@ -11,8 +11,8 @@ import { club } from "./club"
 import { clubIsolation } from "./club-isolation"
 import { utcNow } from "./timestamps"
 
-// Per-club app settings: the club's profile, notification preferences and
-// security policy (src/lib/app-settings.ts). One row per club (club_id is the
+// Per-club app settings: the club's profile, notification preferences,
+// security policy and how long sales stay editable (src/lib/app-settings.ts). One row per club (club_id is the
 // PK); a club without a row uses the defaults until its first save.
 export const clubSettings = pgTable(
   "club_settings",
@@ -43,6 +43,9 @@ export const clubSettings = pgTable(
     sessionTimeoutMinutes: integer("session_timeout_minutes")
       .notNull()
       .default(30),
+    saleEditWindowHours: integer("sale_edit_window_hours")
+      .notNull()
+      .default(24),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())

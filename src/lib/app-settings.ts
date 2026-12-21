@@ -1,5 +1,6 @@
 /**
- * Per-club application settings (club profile, notifications, security): the
+ * Per-club application settings (club profile, notifications, security,
+ * sales): the
  * shape, defaults and pure helpers. The values live in the `club_settings`
  * table (see app-settings.server.ts); the authenticated layout loads the
  * active club's settings and components read them with `useAppSettings()`.
@@ -49,10 +50,16 @@ export interface SecuritySettings {
   sessionTimeoutMinutes: number
 }
 
+export interface SalesSettings {
+  // How long after a sale is recorded it can still be edited; 0 = never.
+  editWindowHours: number
+}
+
 export interface AppSettings {
   general: GeneralSettings
   notifications: NotificationSettings
   security: SecuritySettings
+  sales: SalesSettings
 }
 
 // --- Option lists (for selects) ---
@@ -65,6 +72,17 @@ export const TIMEZONES: string[] = [
   "America/Los_Angeles",
   "America/Argentina/Buenos_Aires",
   "America/Sao_Paulo",
+]
+
+export const SALE_EDIT_WINDOWS: { hours: number; label: string }[] = [
+  { hours: 0, label: "No se pueden editar" },
+  { hours: 1, label: "1 hora" },
+  { hours: 6, label: "6 horas" },
+  { hours: 12, label: "12 horas" },
+  { hours: 24, label: "1 día" },
+  { hours: 48, label: "2 días" },
+  { hours: 72, label: "3 días" },
+  { hours: 168, label: "7 días" },
 ]
 
 // --- Defaults ---
@@ -97,6 +115,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     passwordExpiryDays: 90,
     sessionTimeoutMinutes: 30,
   },
+  sales: { editWindowHours: 24 },
 }
 
 /**
@@ -162,12 +181,12 @@ export function generateTempPassword(security: SecuritySettings): string {
 /** The single currency symbol used across the app for now. */
 export const CURRENCY_SYMBOL = "$"
 
-// Currency is fixed to USD-style "$" for now; clubs will get per-country
-// currency support later.
-export function formatCurrency(amount: number): string {
-  return `${CURRENCY_SYMBOL}${amount.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+// Spanish (Argentina) number format: "$1.234,50". The symbol is fixed to "$"
+// for now; clubs will get per-country currency support later.
+export function formatCurrency(amount: number, fractionDigits = 2): string {
+  return `${CURRENCY_SYMBOL}${amount.toLocaleString("es-AR", {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
   })}`
 }
 
