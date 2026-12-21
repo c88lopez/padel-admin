@@ -321,6 +321,11 @@ function ConversationPane({
             )}
           >
             <p className="whitespace-pre-wrap">{m.body}</p>
+            {metadataString(m.metadata, "handOffReason") && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Pasó al club: {metadataString(m.metadata, "handOffReason")}
+              </p>
+            )}
             <p
               className={cn(
                 "mt-1 text-xs text-muted-foreground",

@@ -7,6 +7,7 @@ import type { Conversation } from "@/db/schema"
 import { withClubScope, withOrganizationScope } from "@/db/tenant"
 import {
   BOT_MAX_OUTPUT_TOKENS,
+  BOT_PROVIDER_OPTIONS,
   BOT_MAX_STEPS,
   BOT_TIMEOUT_MS,
   BOT_CONTEXT_MESSAGES,
@@ -48,10 +49,11 @@ import { nowInZone } from "@/lib/tz"
 // it arrives; only a sent answer clears that, so a failure anywhere leaves it
 // in front of them. Doesn't create or change bookings.
 
-// `||` so an empty value falls back. The customer assistant can run on its own
-// model (AI_ASSISTANT_MODEL), else the staff assistant's.
-const MODEL =
-  process.env.AI_ASSISTANT_MODEL || process.env.AI_MODEL || "openai/gpt-5-nano"
+// `||` so an empty value falls back. Not the staff assistant's gpt-5-nano:
+// replaying a booking request, nano promised to pass it to the club without
+// calling handOff in 2 of 3 runs, so staff were never told; gpt-5-mini called
+// it every time.
+const MODEL = process.env.AI_ASSISTANT_MODEL || "openai/gpt-5-mini"
 
 export type AssistantOutcome =
   // Not this message's turn: taken over, a newer one came, or already taken.
@@ -260,7 +262,8 @@ export async function answerConversation(
     })
     if (plan === "off" || plan === "limited") return plan
 
-    let text: string
+    // The model's answer, or "" when it failed, timed out or said nothing.
+    let text = ""
     try {
       const result = await generateText({
         model: options.model ?? gateway(MODEL),
@@ -269,18 +272,29 @@ export async function answerConversation(
         tools: plan.tools,
         stopWhen: isStepCount(BOT_MAX_STEPS),
         maxOutputTokens: BOT_MAX_OUTPUT_TOKENS,
+        providerOptions: BOT_PROVIDER_OPTIONS,
         timeout: BOT_TIMEOUT_MS,
       })
       text = result.text.trim()
       state.tokens = result.totalUsage.totalTokens ?? 0
+      if (!text)
+        logger.warn(
+          {
+            conversationId,
+            finishReason: result.finishReason,
+            tokens: state.tokens,
+          },
+          "customer assistant gave no answer"
+        )
     } catch (err) {
       logger.warn({ err, conversationId }, "customer assistant failed")
-      return "failed"
     } finally {
       if (plan.clubId) await addBotTokens(plan.clubId, state.tokens, now)
     }
-    const reply = text || (state.handOff ? HANDOFF_REPLY : "")
-    if (!reply) return "failed"
+    // Without an answer it still hands off, so the customer isn't left
+    // waiting in silence: told staff will write, and left flagged for them.
+    const handedOff = state.handOff !== null || !text
+    const reply = text || HANDOFF_REPLY
     if (!(await stillCurrent(conversationId, message))) return "dropped"
 
     const clubId = plan.clubId ?? (await currentClubId(conversationId))
@@ -289,7 +303,12 @@ export async function answerConversation(
         senderId: row.senderId,
         to: row.contactId,
         text: reply,
-        metadata: conversationMetadata(row, "assistant", clubId),
+        metadata: {
+          ...conversationMetadata(row, "assistant", clubId),
+          ...(handedOff
+            ? { handOffReason: state.handOff ?? "No pudo responder" }
+            : {}),
+        },
         idempotencyKey: `assistant:${message.id}`,
       })
     } catch (err) {
@@ -300,7 +319,7 @@ export async function answerConversation(
     await db
       .update(conversation)
       .set({
-        needsAttention: state.handOff !== null,
+        needsAttention: handedOff,
         lastMessageAt: sentAt,
         lastMessageText: messagePreview(reply),
         lastMessageDirection: "out",
@@ -316,7 +335,8 @@ export async function answerConversation(
       { conversationId, tokens: state.tokens, handOff: state.handOff },
       "customer assistant answered"
     )
-    return state.handOff ? "handedOff" : "answered"
+    if (!text && state.handOff === null) return "failed"
+    return handedOff ? "handedOff" : "answered"
   }
 
   const outcome = row.clubId
