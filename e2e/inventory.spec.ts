@@ -1,9 +1,7 @@
 import { test, expect } from "@playwright/test"
 import type { Locator, Page } from "@playwright/test"
 import {
-  dateKeyAhead,
   openDrawer,
-  pickCalendarDay,
   selectOption,
   waitForHydration,
   openRowMenu,
@@ -47,12 +45,11 @@ async function createItem(
   return name
 }
 
-// Records a sale of one product, today.
+// Records a sale of one product, on the default date (today).
 async function sell(page: Page, name: string, quantity: number) {
   await page.goto("/inventory/sales-log")
   await waitForHydration(page)
   const dialog = await openDrawer(page, "Nueva venta")
-  await pickCalendarDay(page, dialog, await dateKeyAhead(page, 0, false))
   // The product option text is "{name} ({stock} en stock)": match by name.
   await dialog.getByLabel("Producto").click()
   await page.getByRole("option", { name: new RegExp(name) }).click()
@@ -210,7 +207,6 @@ test("records a multi-item sale and shows correct data when expanded", async ({
   await page.goto("/inventory/sales-log")
   await waitForHydration(page)
   const dialog = await openDrawer(page, "Nueva venta")
-  await pickCalendarDay(page, dialog, await dateKeyAhead(page, 0, false))
   // The drawer starts with one line; add the other five.
   for (let i = 1; i < lines.length; i++) {
     await dialog.getByRole("button", { name: "Agregar artículo" }).click()

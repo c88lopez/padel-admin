@@ -138,7 +138,7 @@ async function fillBooking(u: User) {
   await u.click(await screen.findByRole("option", { name: "Pista 1" }))
   await u.click(screen.getByRole("button", { name: "Fecha" }))
   await u.click(
-    document.querySelector<HTMLElement>('[data-day="3/2/2026"]') as HTMLElement
+    document.querySelector<HTMLElement>('[data-day="2/3/2026"]') as HTMLElement
   )
   await u.type(screen.getByLabelText("Hora de inicio"), "20:00")
   await u.click(screen.getByRole("combobox", { name: "Duración" }))

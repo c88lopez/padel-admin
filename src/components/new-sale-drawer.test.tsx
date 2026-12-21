@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { format } from "date-fns"
 import { NewSaleDrawer } from "./new-sale-drawer"
 import { createSale } from "@/lib/sales.functions"
 import type { ClubProductRow } from "@/lib/inventory"
@@ -58,7 +59,7 @@ describe("NewSaleDrawer", () => {
     vi.clearAllMocks()
   })
 
-  it("shows the server's price and the total, and sends no price", async () => {
+  it("shows the server's price and the total, and sends today by default and no price", async () => {
     const user = userEvent.setup()
     render(
       <NewSaleDrawer trigger={<button>Abrir</button>} products={products} />
@@ -76,16 +77,13 @@ describe("NewSaleDrawer", () => {
     expect(screen.getByTestId("line-0-price")).toHaveTextContent("$2.50")
     expect(screen.getByTestId("sale-total")).toHaveTextContent("$7.50")
 
-    await user.click(screen.getByRole("button", { name: "Fecha" }))
-    await user.click(
-      screen.getAllByRole("gridcell")[10].querySelector("button")!
-    )
     await user.click(screen.getByRole("button", { name: "Registrar venta" }))
 
     await waitFor(() => expect(createSale).toHaveBeenCalled())
     const payload = vi.mocked(createSale).mock.calls[0][0] as {
-      data: { items: unknown[] }
+      data: { date: string; items: unknown[] }
     }
+    expect(payload.data.date).toBe(format(new Date(), "yyyy-MM-dd"))
     expect(payload.data.items).toEqual([
       { clubProductId: "cp-drink", quantity: 3 },
     ])

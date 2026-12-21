@@ -70,7 +70,7 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
 
   const form = useForm<FormInput>({
     resolver: zodFormResolver<FormInput>(schema),
-    defaultValues: { items: [{ ...EMPTY_LINE }] },
+    defaultValues: { date: new Date(), items: [{ ...EMPTY_LINE }] },
   })
 
   const { fields, append, remove } = useFieldArray({
@@ -92,7 +92,7 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
 
   useEffect(() => {
     if (open) {
-      form.reset({ items: [{ ...EMPTY_LINE }] })
+      form.reset({ date: new Date(), items: [{ ...EMPTY_LINE }] })
       reset()
     }
   }, [open, form, reset])

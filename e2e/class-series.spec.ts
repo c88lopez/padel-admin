@@ -29,7 +29,7 @@ async function seriesDates(page: Page) {
       d.setDate(monday.getDate() + n)
       return d.toLocaleDateString("sv-SE")
     })
-    return { dateKey: monday.toLocaleDateString(), dates }
+    return { dateKey: monday.toLocaleDateString("es"), dates }
   }, offset)
 }
 
