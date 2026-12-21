@@ -9,6 +9,7 @@ import { DataTable } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { MessageTemplateDrawer } from "@/components/message-template-drawer"
 import { TemplateStatusBadge } from "@/components/template-status-badge"
+import { PageHeader } from "@/components/page-header"
 import { errorMessage } from "@/lib/errors"
 import {
   CATEGORY_LABELS,
@@ -141,24 +142,28 @@ function TemplatesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Los mensajes que se envían a tus clientes. Las comparten todos los
-          clubes, y WhatsApp revisa cada una antes de poder usarla: creala o
-          editala, y después Enviar a revisión desde su menú.
-        </p>
-        <div className="shrink-0">
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <IconPlus className="size-4" />
-            Nueva plantilla
-          </Button>
-          <MessageTemplateDrawer
-            open={createOpen}
-            onOpenChange={setCreateOpen}
-            onSaved={() => router.invalidate()}
-          />
-        </div>
-      </div>
+      <PageHeader
+        description={
+          <>
+            Los mensajes que se envían a tus clientes. Las comparten todos los
+            clubes, y WhatsApp revisa cada una antes de poder usarla: creala o
+            editala, y después Enviar a revisión desde su menú.
+          </>
+        }
+        action={
+          <>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <IconPlus className="size-4" />
+              Nueva plantilla
+            </Button>
+            <MessageTemplateDrawer
+              open={createOpen}
+              onOpenChange={setCreateOpen}
+              onSaved={() => router.invalidate()}
+            />
+          </>
+        }
+      />
 
       <DataTable
         columns={columns}

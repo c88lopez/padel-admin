@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { CatalogProductDrawer } from "@/components/catalog-product-drawer"
+import { PageHeader } from "@/components/page-header"
 import { formatCurrency } from "@/lib/app-settings"
 import { errorMessage } from "@/lib/errors"
 import { stockCategoryLabel } from "@/lib/inventory"
@@ -123,26 +124,29 @@ function CatalogSettingsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-lg font-medium">Catálogo</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <PageHeader
+        section
+        title="Catálogo"
+        description={
+          <>
             Los productos que comparten todos los clubes de la organización.
             Cada club fija su precio y su stock en Inventario → Stock.
-          </p>
-        </div>
-        <div className="shrink-0">
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <IconPlus className="size-4" />
-            {"Nuevo producto"}
-          </Button>
-          <CatalogProductDrawer
-            open={createOpen}
-            onOpenChange={setCreateOpen}
-            onSaved={() => router.invalidate()}
-          />
-        </div>
-      </div>
+          </>
+        }
+        action={
+          <>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <IconPlus className="size-4" />
+              {"Nuevo producto"}
+            </Button>
+            <CatalogProductDrawer
+              open={createOpen}
+              onOpenChange={setCreateOpen}
+              onSaved={() => router.invalidate()}
+            />
+          </>
+        }
+      />
 
       <DataTable
         columns={columns}

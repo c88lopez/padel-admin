@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/select"
 import { NewUserDrawer } from "@/components/new-user-drawer"
 import type { PersonChoice, UserRole } from "@/components/new-user-drawer"
+import { PageHeader } from "@/components/page-header"
 import { isPlayerRole, roleLabel, STAFF_ROLES } from "@/lib/users"
 import type { StaffRole } from "@/lib/users"
 import { reachesEveryClub } from "@/lib/permissions"
@@ -470,42 +471,41 @@ function UsersSettingsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-lg font-medium">Usuarios</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Invita compañeros, asigna roles y administra el acceso.
-          </p>
-        </div>
-        <div className="shrink-0">
-          <NewUserDrawer
-            canAssignClubs={clubs.length > 0}
-            clubs={clubs}
-            customers={customers}
-            coaches={coaches}
-            onSave={async (data) => {
-              await createUser({
-                data: {
-                  name: data.name,
-                  email: data.email,
-                  role: data.role,
-                  password: data.password ?? "",
-                  clubIds: data.clubIds,
-                  customerId: data.customerId,
-                  coachId: data.coachId,
-                },
-              })
-              router.invalidate()
-            }}
-            trigger={
-              <Button size="sm">
-                <IconPlus className="size-4" />
-                {"Nuevo usuario"}
-              </Button>
-            }
-          />
-        </div>
-      </div>
+      <PageHeader
+        section
+        title="Usuarios"
+        description="Invita compañeros, asigna roles y administra el acceso."
+        action={
+          <>
+            <NewUserDrawer
+              canAssignClubs={clubs.length > 0}
+              clubs={clubs}
+              customers={customers}
+              coaches={coaches}
+              onSave={async (data) => {
+                await createUser({
+                  data: {
+                    name: data.name,
+                    email: data.email,
+                    role: data.role,
+                    password: data.password ?? "",
+                    clubIds: data.clubIds,
+                    customerId: data.customerId,
+                    coachId: data.coachId,
+                  },
+                })
+                router.invalidate()
+              }}
+              trigger={
+                <Button size="sm">
+                  <IconPlus className="size-4" />
+                  {"Nuevo usuario"}
+                </Button>
+              }
+            />
+          </>
+        }
+      />
 
       <DataTable
         columns={columns}

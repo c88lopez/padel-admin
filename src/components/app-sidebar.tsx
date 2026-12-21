@@ -36,6 +36,7 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar"
 
 const settingsItem = {
@@ -49,11 +50,13 @@ function NavGroup({
   items,
   activeItem,
   badges,
+  onNavigate,
 }: {
   label?: string
   items: SidebarNavItem[]
   activeItem: SidebarNavItem | undefined
   badges: Readonly<Record<string, number>>
+  onNavigate: () => void
 }) {
   return (
     <SidebarGroup>
@@ -63,7 +66,7 @@ function NavGroup({
           {items.map((item) => (
             <SidebarMenuItem key={`${item.to}:${item.search?.activity ?? ""}`}>
               <SidebarMenuButton asChild isActive={item === activeItem}>
-                <Link to={item.to} search={item.search}>
+                <Link to={item.to} search={item.search} onClick={onNavigate}>
                   <item.icon />
                   <span>{item.label}</span>
                 </Link>
@@ -221,6 +224,13 @@ export function AppSidebar({
     [attentionCount]
   )
 
+  // On a narrow screen the menu covers the page, so a tap that picks a section
+  // also closes it.
+  const { isMobile, setOpenMobile } = useSidebar()
+  function closeMobileMenu() {
+    if (isMobile) setOpenMobile(false)
+  }
+
   async function handleSignOut() {
     await authClient.signOut()
     router.navigate({ to: "/login" })
@@ -254,6 +264,7 @@ export function AppSidebar({
             items={items}
             activeItem={activeItem}
             badges={badges}
+            onNavigate={closeMobileMenu}
           />
         ))}
       </SidebarContent>
@@ -267,7 +278,7 @@ export function AppSidebar({
                   asChild
                   isActive={pathname.startsWith(settingsItem.url)}
                 >
-                  <Link to={settingsItem.url}>
+                  <Link to={settingsItem.url} onClick={closeMobileMenu}>
                     <settingsItem.icon />
                     <span>{settingsItem.title}</span>
                   </Link>

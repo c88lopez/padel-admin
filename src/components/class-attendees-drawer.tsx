@@ -8,12 +8,12 @@ import { Label } from "@/components/ui/label"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Select,
   SelectContent,
@@ -184,7 +184,7 @@ export function ClassAttendeesDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={handleOpenChange}>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>
             {wholeSeriesFrom ? "Inscriptos de la serie" : "Inscriptos"}
@@ -278,7 +278,7 @@ export function ClassAttendeesDrawer({
             <Button variant="outline">Cerrar</Button>
           </DrawerClose>
         </DrawerFooter>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

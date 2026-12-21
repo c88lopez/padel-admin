@@ -20,6 +20,7 @@ import {
   ClubAccentSection,
   useClubAccent,
 } from "@/components/club-accent-section"
+import { PageHeader } from "@/components/page-header"
 
 export const Route = createFileRoute("/_authenticated/settings/general")({
   beforeLoad: ({ context }) =>
@@ -93,17 +94,16 @@ function GeneralSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-medium">General</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            El perfil de tu club, su color y las preferencias regionales.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={reset}>
-          Restablecer valores predeterminados
-        </Button>
-      </div>
+      <PageHeader
+        section
+        title="General"
+        description="El perfil de tu club, su color y las preferencias regionales."
+        action={
+          <Button variant="outline" size="sm" onClick={reset}>
+            Restablecer valores predeterminados
+          </Button>
+        }
+      />
 
       <SettingsSectionList>
         <SettingsSection

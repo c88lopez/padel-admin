@@ -9,11 +9,11 @@ import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import { Form } from "@/components/ui/form"
 import { zodFormResolver } from "@/lib/form"
 import { errorMessage } from "@/lib/errors"
@@ -113,7 +113,7 @@ export function EditProductDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>Editar producto</DrawerTitle>
         </DrawerHeader>
@@ -153,7 +153,7 @@ export function EditProductDrawer({
             </DrawerFooter>
           </form>
         </Form>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

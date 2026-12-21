@@ -9,12 +9,12 @@ import { FormSelectField } from "@/components/form-select-field"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Form,
   FormControl,
@@ -152,7 +152,7 @@ export function MessageTemplateDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>
             {template ? "Editar plantilla" : "Nueva plantilla"}
@@ -291,7 +291,7 @@ export function MessageTemplateDrawer({
             </DrawerFooter>
           </form>
         </Form>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

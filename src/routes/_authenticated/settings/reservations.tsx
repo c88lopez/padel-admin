@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { PageHeader } from "@/components/page-header"
 import { clampNumber, TIMEZONES } from "@/lib/app-settings"
 import {
   DEFAULT_RESERVATION_SETTINGS,
@@ -112,17 +113,16 @@ function ReservationSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-medium">Reservas</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Horario de apertura y reglas de reserva.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={reset}>
-          Restablecer valores predeterminados
-        </Button>
-      </div>
+      <PageHeader
+        section
+        title="Reservas"
+        description="Horario de apertura y reglas de reserva."
+        action={
+          <Button variant="outline" size="sm" onClick={reset}>
+            Restablecer valores predeterminados
+          </Button>
+        }
+      />
 
       <SettingsSectionList>
         <SettingsSection

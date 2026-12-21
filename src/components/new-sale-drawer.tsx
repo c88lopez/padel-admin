@@ -12,12 +12,12 @@ import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Form,
   FormControl,
@@ -132,7 +132,7 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
   return (
     <Drawer direction="right" open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>Nueva venta</DrawerTitle>
         </DrawerHeader>
@@ -272,7 +272,7 @@ export function NewSaleDrawer({ trigger, products, onSaved }: Props) {
             </DrawerFooter>
           </form>
         </Form>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

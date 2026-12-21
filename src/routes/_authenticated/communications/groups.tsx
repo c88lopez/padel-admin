@@ -13,6 +13,7 @@ import { DataTable } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { CustomerGroupDrawer } from "@/components/customer-group-drawer"
 import { CustomerGroupMembersDrawer } from "@/components/customer-group-members-drawer"
+import { PageHeader } from "@/components/page-header"
 import { errorMessage } from "@/lib/errors"
 import {
   deleteCustomerGroup,
@@ -126,23 +127,27 @@ function GroupsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Grupos de clientes para enviarles mensajes. Son de la organización:
-          los comparten todos los clubes.
-        </p>
-        <div className="shrink-0">
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            <IconPlus className="size-4" />
-            Nuevo grupo
-          </Button>
-          <CustomerGroupDrawer
-            open={createOpen}
-            onOpenChange={setCreateOpen}
-            onSaved={() => router.invalidate()}
-          />
-        </div>
-      </div>
+      <PageHeader
+        description={
+          <>
+            Grupos de clientes para enviarles mensajes. Son de la organización:
+            los comparten todos los clubes.
+          </>
+        }
+        action={
+          <>
+            <Button size="sm" onClick={() => setCreateOpen(true)}>
+              <IconPlus className="size-4" />
+              Nuevo grupo
+            </Button>
+            <CustomerGroupDrawer
+              open={createOpen}
+              onOpenChange={setCreateOpen}
+              onSaved={() => router.invalidate()}
+            />
+          </>
+        }
+      />
 
       <DataTable
         columns={columns}
