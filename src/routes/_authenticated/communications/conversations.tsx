@@ -151,7 +151,7 @@ function ConversationsPage() {
           onChanged={() => void router.invalidate()}
         />
       ) : (
-        <p className="hidden rounded-2xl border p-6 text-sm text-muted-foreground lg:block">
+        <p className="hidden items-center justify-center rounded-2xl border p-6 text-sm text-muted-foreground lg:flex">
           Elegí una conversación.
         </p>
       )}

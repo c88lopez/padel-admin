@@ -15,6 +15,7 @@ import {
 import { DataTable } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { CampaignDrawer } from "@/components/campaign-drawer"
+import { PageHeader } from "@/components/page-header"
 import { errorMessage } from "@/lib/errors"
 import { listCustomerGroups } from "@/lib/customer-groups.functions"
 import {
@@ -156,25 +157,29 @@ function CampaignsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-muted-foreground">
-          Mensajes a grupos y clientes desde el número de este club. Las
-          promociones solo llegan a quienes las aceptaron.
-        </p>
-        <div className="shrink-0">
-          <Button size="sm" onClick={() => setOpen(true)}>
-            <IconSend className="size-4" />
-            Nuevo envío
-          </Button>
-          <CampaignDrawer
-            open={open}
-            onOpenChange={setOpen}
-            templates={templates}
-            groups={groups}
-            onSent={() => void router.invalidate()}
-          />
-        </div>
-      </div>
+      <PageHeader
+        description={
+          <>
+            Mensajes a grupos y clientes desde el número de este club. Las
+            promociones solo llegan a quienes las aceptaron.
+          </>
+        }
+        action={
+          <>
+            <Button size="sm" onClick={() => setOpen(true)}>
+              <IconSend className="size-4" />
+              Nuevo envío
+            </Button>
+            <CampaignDrawer
+              open={open}
+              onOpenChange={setOpen}
+              templates={templates}
+              groups={groups}
+              onSent={() => void router.invalidate()}
+            />
+          </>
+        }
+      />
 
       <DataTable
         columns={columns}

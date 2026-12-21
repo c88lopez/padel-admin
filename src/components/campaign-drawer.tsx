@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -143,7 +143,7 @@ export function CampaignDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>Nuevo envío</DrawerTitle>
           <DrawerDescription>
@@ -259,7 +259,7 @@ export function CampaignDrawer({
             </Button>
           )}
         </DrawerFooter>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

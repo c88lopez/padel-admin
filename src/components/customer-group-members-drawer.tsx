@@ -5,11 +5,11 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -187,7 +187,7 @@ export function CustomerGroupMembersDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="data-[vaul-drawer-direction=right]:sm:max-w-lg">
+      <SideDrawerContent className="data-[vaul-drawer-direction=right]:sm:max-w-lg">
         <DrawerHeader>
           <DrawerTitle>Miembros de {group.name}</DrawerTitle>
           <DrawerDescription>
@@ -366,7 +366,7 @@ export function CustomerGroupMembersDrawer({
             )}
           </section>
         </div>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

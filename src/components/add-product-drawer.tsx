@@ -11,12 +11,12 @@ import { useSubmitLifecycle } from "@/hooks/use-submit-lifecycle"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import { Form } from "@/components/ui/form"
 import { zodFormResolver } from "@/lib/form"
 import { formatCurrency } from "@/lib/app-settings"
@@ -149,7 +149,7 @@ export function AddProductDrawer({
   return (
     <Drawer direction="right" open={open} onOpenChange={setOpen}>
       {trigger && <DrawerTrigger asChild>{trigger}</DrawerTrigger>}
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>Agregar producto</DrawerTitle>
         </DrawerHeader>
@@ -281,7 +281,7 @@ export function AddProductDrawer({
             )}
           </form>
         </Form>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

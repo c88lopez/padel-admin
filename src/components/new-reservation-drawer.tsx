@@ -30,12 +30,12 @@ import { durationLabel } from "@/lib/duration-label"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Form,
   FormControl,
@@ -345,7 +345,7 @@ export function NewReservationDrawer({
   return (
     <Drawer direction="right" open={open} onOpenChange={setOpen}>
       {trigger && <DrawerTrigger asChild>{trigger}</DrawerTrigger>}
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>
             {seriesScope === "all"
@@ -552,7 +552,7 @@ export function NewReservationDrawer({
             if (pending) save(pending, { confirmed: true })
           }}
         />
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

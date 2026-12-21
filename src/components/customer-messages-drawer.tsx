@@ -5,11 +5,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import { listCustomerMessages } from "@/lib/communications.functions"
 import type { CustomerMessage } from "@/lib/communications.functions"
 import { errorMessage } from "@/lib/errors"
@@ -69,7 +69,7 @@ export function CustomerMessagesDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>Comunicaciones de {customer.fullName}</DrawerTitle>
           <DrawerDescription>
@@ -109,7 +109,7 @@ export function CustomerMessagesDrawer({
             </Button>
           )}
         </div>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

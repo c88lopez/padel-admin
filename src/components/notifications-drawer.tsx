@@ -8,12 +8,12 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   Drawer,
-  DrawerContent,
   DrawerHeader,
   DrawerTitle,
   DrawerClose,
   DrawerTrigger,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import { cn } from "@/lib/utils"
 import { useAppSettings } from "@/lib/app-settings"
 import type { ConversationAttention } from "@/lib/conversations.functions"
@@ -71,7 +71,7 @@ export function NotificationsDrawer({
           </span>
         </Button>
       </DrawerTrigger>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader className="flex flex-row items-center justify-between">
           <DrawerTitle>Notificaciones</DrawerTitle>
           {count > 0 && (
@@ -152,7 +152,7 @@ export function NotificationsDrawer({
             </ul>
           )}
         </div>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

@@ -19,12 +19,12 @@ import { activityDisplayName } from "@/lib/activities/templates"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Form,
   FormControl,
@@ -241,7 +241,7 @@ export function NewCustomerDrawer({
   return (
     <Drawer direction="right" open={open} onOpenChange={setOpen}>
       {trigger && <DrawerTrigger asChild>{trigger}</DrawerTrigger>}
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>
             {isEditing ? view.text("titleEdit") : view.text("newButton")}
@@ -453,7 +453,7 @@ export function NewCustomerDrawer({
             </DrawerFooter>
           </form>
         </Form>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

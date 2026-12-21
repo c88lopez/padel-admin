@@ -8,6 +8,7 @@ import {
   SettingsSection,
   SettingsSectionList,
 } from "@/components/settings-section"
+import { PageHeader } from "@/components/page-header"
 import { cn } from "@/lib/utils"
 import { useUiSettings } from "@/hooks/use-ui-settings"
 import { errorMessage } from "@/lib/errors"
@@ -84,18 +85,21 @@ function UiSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-medium">Interfaz</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <PageHeader
+        section
+        title="Interfaz"
+        description={
+          <>
             Tu tema y tamaño de texto, solo para ti. El color lo elige cada club
             en General.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={resetDefaults}>
-          Restablecer valores predeterminados
-        </Button>
-      </div>
+          </>
+        }
+        action={
+          <Button variant="outline" size="sm" onClick={resetDefaults}>
+            Restablecer valores predeterminados
+          </Button>
+        }
+      />
 
       <SettingsSectionList>
         <SettingsSection

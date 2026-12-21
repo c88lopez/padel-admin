@@ -10,12 +10,12 @@ import { useRecurrence } from "@/hooks/use-recurrence"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
   DrawerTrigger,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Form,
   FormControl,
@@ -313,7 +313,7 @@ export function NewClassDrawer({
   return (
     <Drawer direction="right" open={open} onOpenChange={setOpen}>
       {trigger && <DrawerTrigger asChild>{trigger}</DrawerTrigger>}
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>
             {seriesScope === "all"
@@ -474,7 +474,7 @@ export function NewClassDrawer({
             if (pending) save(pending, { confirmed: true })
           }}
         />
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }

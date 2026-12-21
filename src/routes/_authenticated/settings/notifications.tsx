@@ -8,6 +8,7 @@ import {
   SettingsSectionList,
 } from "@/components/settings-section"
 import { Switch } from "@/components/ui/switch"
+import { PageHeader } from "@/components/page-header"
 import { DEFAULT_APP_SETTINGS } from "@/lib/app-settings"
 import { useAppSettingsSection } from "@/hooks/use-app-settings-section"
 
@@ -58,19 +59,22 @@ function NotificationsSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-medium">Notificaciones</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <PageHeader
+        section
+        title="Notificaciones"
+        description={
+          <>
             Elige cómo y cuándo se notifica a jugadores y personal. Los mensajes
             de WhatsApp y Telegram a clientes, recordatorios incluidos, se
             configuran en Comunicaciones → Ajustes.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={reset}>
-          Restablecer valores predeterminados
-        </Button>
-      </div>
+          </>
+        }
+        action={
+          <Button variant="outline" size="sm" onClick={reset}>
+            Restablecer valores predeterminados
+          </Button>
+        }
+      />
 
       <SettingsSectionList>
         <SettingsSection

@@ -7,12 +7,12 @@ import { DrawerSubmitButton } from "@/components/drawer-submit-button"
 import {
   Drawer,
   DrawerClose,
-  DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer"
+import { SideDrawerContent } from "@/components/side-drawer"
 import {
   Form,
   FormControl,
@@ -98,7 +98,7 @@ export function CustomerGroupDrawer({
 
   return (
     <Drawer direction="right" open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <SideDrawerContent>
         <DrawerHeader>
           <DrawerTitle>{group ? "Editar grupo" : "Nuevo grupo"}</DrawerTitle>
           <DrawerDescription>
@@ -150,7 +150,7 @@ export function CustomerGroupDrawer({
             </DrawerFooter>
           </form>
         </Form>
-      </DrawerContent>
+      </SideDrawerContent>
     </Drawer>
   )
 }
