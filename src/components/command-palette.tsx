@@ -112,7 +112,7 @@ export function CommandPalette({
         className="flex h-8 w-full max-w-sm items-center gap-2 rounded-md bg-muted/50 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted"
       >
         <IconSearch className="size-4" />
-        <span className="flex-1 text-left">Buscar cualquier cosa...</span>
+        <span className="flex-1 text-left">Buscar...</span>
         <kbd className="hidden items-center gap-0.5 rounded border bg-background px-1.5 font-mono text-[10px] text-muted-foreground sm:inline-flex">
           ⌘K
         </kbd>
