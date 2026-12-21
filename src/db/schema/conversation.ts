@@ -1,6 +1,7 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -51,6 +52,12 @@ export const conversation = pgTable(
     lastMessageText: text("last_message_text").notNull().default(""),
     lastMessageDirection: text("last_message_direction").$type<Direction>(),
     lastInboundAt: timestamp("last_inbound_at"),
+    // The inbound message the assistant last took, so a redelivered event or
+    // a second replica doesn't answer it again.
+    botMessageId: text("bot_message_id"),
+    // The assistant's replies in the current hour (its per-conversation cap).
+    botWindowStartedAt: timestamp("bot_window_started_at"),
+    botRepliesInWindow: integer("bot_replies_in_window").notNull().default(0),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())

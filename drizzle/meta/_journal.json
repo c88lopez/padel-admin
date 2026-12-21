@@ -337,6 +337,13 @@
       "when": 1797654574416,
       "tag": "0047_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797829851166,
+      "tag": "0048_assistant",
+      "breakpoints": true
     }
   ]
 }

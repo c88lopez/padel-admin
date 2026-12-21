@@ -47,6 +47,30 @@ export function recordHttpRequest(opts: {
   httpRequestDuration.observe(labels, opts.seconds)
 }
 
+const botRepliesTotal = new client.Counter({
+  name: "bot_replies_total",
+  help: "Messages the customer assistant took, by club and what came of them.",
+  labelNames: ["club", "outcome"],
+  registers: [register],
+})
+
+const botTokensTotal = new client.Counter({
+  name: "bot_tokens_total",
+  help: "Tokens the customer assistant used, by club.",
+  labelNames: ["club"],
+  registers: [register],
+})
+
+/** One message the assistant took: answered, handed off, limited, failed… */
+export function recordBotReply(opts: {
+  club: string
+  outcome: string
+  tokens: number
+}): void {
+  botRepliesTotal.inc({ club: opts.club, outcome: opts.outcome })
+  if (opts.tokens > 0) botTokensTotal.inc({ club: opts.club }, opts.tokens)
+}
+
 /** Prometheus exposition text for the /api/metrics endpoint. */
 export function getMetrics(): Promise<string> {
   return register.metrics()

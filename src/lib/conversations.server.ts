@@ -193,7 +193,7 @@ export async function phoneConsent(
   )
 }
 
-async function candidateCustomers(
+export async function candidateCustomers(
   row: Conversation
 ): Promise<{ id: string; fullName: string }[]> {
   if (row.channel === "telegram") {

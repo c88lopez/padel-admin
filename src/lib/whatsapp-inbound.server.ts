@@ -1,3 +1,5 @@
+import { startAssistant } from "@/lib/ai/customer-assistant.server"
+import { assistantAnswers } from "@/lib/assistant"
 import * as service from "@/lib/communications-service.server"
 import { optKeywordReply } from "@/lib/conversations"
 import { recordInboundMessage } from "@/lib/conversation-inbound.server"
@@ -13,7 +15,7 @@ import {
 /**
  * A customer's WhatsApp message (no auth): BAJA and ALTA change the phone's
  * consent and get a fixed answer; anything else goes to the inbox, flagged
- * for staff until the assistant answers there (step 5b). Runs again when the
+ * for staff until the assistant answers it. Runs again when the
  * service redelivers the event: consent is an upsert, the answer's key is
  * the message's, and the inbox counts a message once.
  */
@@ -46,8 +48,10 @@ export async function handleWhatsappMessage(
       idempotencyKey: `whatsapp-reply:${message.id}`,
     })
   }
-  await recordInboundMessage(message, {
+  const filed = await recordInboundMessage(message, {
     customerIds: customers.map((c) => c.id),
     needsAttention: !keyword,
   })
+  if (filed?.isNew && !keyword && assistantAnswers(message))
+    startAssistant(filed.conversationId, message)
 }

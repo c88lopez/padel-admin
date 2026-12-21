@@ -5,7 +5,11 @@ import type { Conversation } from "@/db/schema"
 import { broadcastValues, consentReason } from "@/lib/campaign-recipients"
 import { requireClubCommunicationsOn } from "@/lib/communication-settings.server"
 import * as service from "@/lib/communications-service.server"
-import { messagePreview, replyWindow } from "@/lib/conversations"
+import {
+  conversationMetadata,
+  messagePreview,
+  replyWindow,
+} from "@/lib/conversations"
 import {
   conversationError as fail,
   phoneConsent,
@@ -23,17 +27,6 @@ import { organizationScope } from "@/lib/organization-scope.server"
 // Staff writing to a conversation from the inbox: free text, or an approved
 // template once WhatsApp's 24-hour window is closed. Writing takes the
 // conversation over.
-
-function staffMetadata(row: Conversation, clubId: string) {
-  return {
-    purpose: "staff",
-    clubId,
-    ...(row.customerId ? { customerId: row.customerId } : {}),
-    ...(row.channel === "telegram"
-      ? { channel: "telegram", chatId: row.contactId }
-      : {}),
-  }
-}
 
 // What a staff message changes: the club writing becomes the conversation's,
 // it's taken over (the assistant stays out) and nobody needs to look at it.
@@ -82,7 +75,7 @@ export async function sendConversationReply(
       senderId: row.senderId,
       to: row.contactId,
       text: input.text,
-      metadata: staffMetadata(row, clubId),
+      metadata: conversationMetadata(row, "staff", clubId),
       idempotencyKey: `staff:${input.key}`,
     })
   } catch (error) {
@@ -147,7 +140,7 @@ export async function sendConversationTemplate(
         {
           to: row.contactId,
           variables: variables.map((v) => values[v] ?? ""),
-          metadata: staffMetadata(row, clubId),
+          metadata: conversationMetadata(row, "staff", clubId),
           idempotencyKey: `staff-template:${input.key}`,
         },
       ],

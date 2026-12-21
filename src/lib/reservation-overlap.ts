@@ -12,6 +12,13 @@ export function timeToMin(hhmm: string): number {
   return h * 60 + m
 }
 
+/** Minutes since midnight as "HH:MM", wrapping past midnight. */
+export function minToTime(minutes: number): string {
+  const h = Math.floor(minutes / 60) % 24
+  const m = minutes % 60
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
+}
+
 /** True when two time slots overlap (touching edges do not count). */
 export function slotsOverlap(a: TimeSlot, b: TimeSlot): boolean {
   const aStart = timeToMin(a.startTime)

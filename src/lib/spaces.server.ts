@@ -294,15 +294,16 @@ export interface SpaceConflict {
   who: string | null
 }
 
-// Reservations and classes on a space on the given dates.
+// Reservations and classes on the spaces on the given dates.
 async function spaceOccupants(
   clubId: string,
-  spaceId: string,
+  spaceIds: string[],
   dates: string[]
 ) {
   const reservations = await db
     .select({
       id: reservation.id,
+      spaceId: reservation.spaceId,
       date: reservation.date,
       startTime: reservation.startTime,
       durationMinutes: reservation.durationMinutes,
@@ -313,13 +314,14 @@ async function spaceOccupants(
     .where(
       and(
         eq(reservation.clubId, clubId),
-        eq(reservation.spaceId, spaceId),
+        inArray(reservation.spaceId, spaceIds),
         inArray(reservation.date, dates)
       )
     )
   const classes = await db
     .select({
       id: coachClass.id,
+      spaceId: coachClass.spaceId,
       date: coachClass.date,
       startTime: coachClass.startTime,
       durationMinutes: coachClass.durationMinutes,
@@ -331,7 +333,7 @@ async function spaceOccupants(
     .where(
       and(
         eq(coachClass.clubId, clubId),
-        eq(coachClass.spaceId, spaceId),
+        inArray(coachClass.spaceId, spaceIds),
         inArray(coachClass.date, dates)
       )
     )
@@ -348,9 +350,11 @@ export async function findSpaceConflict(
   slot: SpaceSlot,
   ignore: { reservationId?: string; classId?: string } = {}
 ): Promise<SpaceConflict | undefined> {
-  const { reservations, classes } = await spaceOccupants(clubId, slot.spaceId, [
-    slot.date,
-  ])
+  const { reservations, classes } = await spaceOccupants(
+    clubId,
+    [slot.spaceId],
+    [slot.date]
+  )
   const booked = findOverlap(slot, reservations, ignore.reservationId)
   if (booked) return { kind: "reservation", ...booked }
   const taught = findOverlap(slot, classes, ignore.classId)
@@ -371,7 +375,11 @@ export async function findSpaceConflicts(
   ignore: { seriesId?: string } = {}
 ): Promise<string[]> {
   if (dates.length === 0) return []
-  const { reservations, classes } = await spaceOccupants(clubId, spaceId, dates)
+  const { reservations, classes } = await spaceOccupants(
+    clubId,
+    [spaceId],
+    dates
+  )
   const occupants = [...reservations, ...classes].filter(
     (o) => !ignore.seriesId || o.seriesId !== ignore.seriesId
   )
@@ -381,6 +389,22 @@ export async function findSpaceConflicts(
       occupants.filter((o) => o.date === date)
     )
   )
+}
+
+/** What occupies each space on a date: its bookings' and classes' times. */
+export async function occupiedSlots(
+  clubId: string,
+  spaceIds: string[],
+  date: string
+): Promise<Map<string, TimeSlot[]>> {
+  const busy = new Map<string, TimeSlot[]>(spaceIds.map((id) => [id, []]))
+  if (spaceIds.length === 0) return busy
+  const { reservations, classes } = await spaceOccupants(clubId, spaceIds, [
+    date,
+  ])
+  for (const o of [...reservations, ...classes])
+    if (o.spaceId) busy.get(o.spaceId)?.push(o)
+  return busy
 }
 
 /** Throws when the space is taken at that time (see findSpaceConflict). */

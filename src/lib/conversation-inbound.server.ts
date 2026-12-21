@@ -43,7 +43,7 @@ interface SenderClubs {
 }
 
 /** The clubs a sender serves, or null when the sender isn't the organization's. */
-async function senderClubs(
+export async function senderClubs(
   channel: Channel,
   senderId: string
 ): Promise<SenderClubs | null> {
@@ -119,21 +119,22 @@ export interface InboundMessage {
  * Files an inbound message in its conversation: creates it the first time,
  * works out its club and customer, and updates what the inbox shows. A
  * redelivered event finds the message already counted and changes nothing
- * that staff may have changed since (it doesn't flag it again).
+ * that staff may have changed since (it doesn't flag it again): `isNew` is
+ * false. Null when the sender isn't the organization's.
  */
 export async function recordInboundMessage(
   message: InboundMessage,
   options: { customerIds: readonly string[]; needsAttention: boolean }
-): Promise<void> {
+): Promise<{ conversationId: string; isNew: boolean } | null> {
   const clubs = await senderClubs(message.channel, message.senderId)
-  if (!clubs) return
+  if (!clubs) return null
   const booked = await bookingClubIds(options.customerIds, clubs.candidates)
   const key = {
     organizationId: organizationScope(),
     senderId: message.senderId,
     contactId: message.contactId,
   }
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     await tx
       .insert(conversation)
       .values({ ...key, channel: message.channel })
@@ -189,5 +190,6 @@ export async function recordInboundMessage(
         updatedAt: new Date(),
       })
       .where(eq(conversation.id, existing.id))
+    return { conversationId: existing.id, isNew }
   })
 }
