@@ -287,13 +287,18 @@ export async function getConversationRecord(
       row.channel === "whatsapp" ? await phoneConsent(row.contactId) : null,
   }
 }
-/** Takes the conversation (the assistant stays out) or hands it back. */
+/**
+ * Takes the conversation (the assistant stays out) or hands it back. Returns
+ * the conversation as it was. Handing back clears the flag, unless the
+ * customer wrote last: the assistant is to answer that, and only a sent
+ * answer clears it.
+ */
 export async function setConversationTakenOver(
   clubId: string,
   userId: string,
   id: string,
   takenOver: boolean
-): Promise<void> {
+): Promise<Conversation> {
   const row = await requireClubConversation(clubId, id)
   await db
     .update(conversation)
@@ -307,11 +312,13 @@ export async function setConversationTakenOver(
         : {
             takenOverAt: null,
             takenOverByUserId: null,
-            needsAttention: false,
+            needsAttention:
+              row.lastMessageDirection === "in" && row.needsAttention,
             updatedAt: new Date(),
           }
     )
     .where(eq(conversation.id, row.id))
+  return row
 }
 
 /** Clears the flag once someone dealt with it, without answering here. */

@@ -5332,7 +5332,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       let w: typeof WhatsappInbound
       const PHONE = "5491122223333"
       // What the service answers for a conversation's messages, newest first.
-      let thread: { direction: "in" | "out"; body: string }[] = []
+      let thread: {
+        id?: string
+        kind?: string
+        direction: "in" | "out"
+        body: string
+      }[] = []
 
       beforeAll(async () => {
         server = createServer((req, res) => {
@@ -5885,6 +5890,95 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           ).toBe("skipped")
           expect(posted()).toEqual([])
           expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("answers the last message once the conversation is handed back", async () => {
+          await sender("own", CLUB_ID)
+          const { userId } = await insertStaff()
+          const msg = await arrive("m1")
+          await c.setConversationTakenOver(
+            CLUB_ID,
+            userId,
+            msg.conversationId,
+            true
+          )
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: await model(says("Hola")),
+            })
+          ).toBe("skipped")
+
+          const before = await c.setConversationTakenOver(
+            CLUB_ID,
+            userId,
+            msg.conversationId,
+            false
+          )
+          // Still unanswered: only the assistant's answer clears it.
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          thread = [
+            {
+              id: "m1",
+              kind: "text",
+              direction: "in",
+              body: "¿Tienen pista mañana?",
+            },
+          ]
+          expect(
+            await a.answerLatestMessage(before, {
+              model: await model(says("Sí, a las 19.")),
+            })
+          ).toBe("answered")
+          expect(posted()).toHaveLength(1)
+          expect(posted()[0]).toMatchObject({
+            text: "Sí, a las 19.",
+            idempotencyKey: "assistant:m1",
+          })
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
+          // Handed back again: that message was answered already.
+          expect(
+            await a.answerLatestMessage(before, {
+              model: await model(says("Otra vez")),
+            })
+          ).toBe("skipped")
+        })
+
+        it("doesn't answer on hand-back once staff wrote last or the window closed", async () => {
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          const [row] = await db
+            .select()
+            .from(schema.conversation)
+            .where(eq(schema.conversation.id, msg.conversationId))
+          const mock = await model(says("Hola"))
+          thread = [
+            { id: "s1", kind: "text", direction: "out", body: "Te escribo" },
+            {
+              id: "m1",
+              kind: "text",
+              direction: "in",
+              body: "¿Tienen pista mañana?",
+            },
+          ]
+          expect(await a.answerLatestMessage(row, { model: mock })).toBe(
+            "skipped"
+          )
+          thread = [
+            {
+              id: "m1",
+              kind: "text",
+              direction: "in",
+              body: "¿Tienen pista mañana?",
+            },
+          ]
+          expect(
+            await a.answerLatestMessage(row, {
+              model: mock,
+              now: new Date(msg.receivedAt.getTime() + 25 * 60 * 60 * 1000),
+            })
+          ).toBe("skipped")
+          expect(mock.doGenerateCalls).toHaveLength(0)
+          expect(posted()).toEqual([])
         })
 
         it("counts nothing when there's no text of the customer's to answer", async () => {
