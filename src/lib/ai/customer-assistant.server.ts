@@ -12,6 +12,7 @@ import {
   BOT_TIMEOUT_MS,
   BOT_CONTEXT_MESSAGES,
   HANDOFF_REPLY,
+  assistantAnswers,
   assistantInstructions,
   modelThread,
 } from "@/lib/assistant"
@@ -30,7 +31,11 @@ import {
 } from "@/lib/communication-settings.server"
 import * as service from "@/lib/communications-service.server"
 import { senderClubs } from "@/lib/conversation-inbound.server"
-import { conversationMetadata, messagePreview } from "@/lib/conversations"
+import {
+  conversationMetadata,
+  messagePreview,
+  replyWindow,
+} from "@/lib/conversations"
 import { candidateCustomers } from "@/lib/conversations.server"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
 import { getClubRecord } from "@/lib/clubs.server"
@@ -359,18 +364,58 @@ async function currentClubId(conversationId: string): Promise<string | null> {
 }
 
 /**
- * Runs the assistant on a message after the event is answered: the service
- * waits 10 seconds for it, less than a model may take. A crash loses only the
- * answer: the conversation is already flagged for staff.
+ * Answers the customer's last message once staff hand the conversation back
+ * with it still unanswered (they took it, or forgot to hand it back, before
+ * it came). Nothing when something was sent after it, it has no text, or
+ * WhatsApp's 24-hour window has closed (the assistant writes free text).
  */
+export async function answerLatestMessage(
+  row: Pick<
+    Conversation,
+    "id" | "channel" | "senderId" | "contactId" | "lastInboundAt"
+  >,
+  options: { model?: LanguageModel; now?: Date } = {}
+): Promise<AssistantOutcome> {
+  const receivedAt = row.lastInboundAt
+  if (!receivedAt || !replyWindow(row.channel, receivedAt, options.now).open)
+    return "skipped"
+  const page = await service.listConversationMessages(
+    organizationScope(),
+    row.senderId,
+    row.contactId,
+    { limit: 1 }
+  )
+  const latest = page.messages.at(0)
+  if (latest?.direction !== "in" || !assistantAnswers(latest)) return "skipped"
+  return answerConversation(row.id, { id: latest.id, receivedAt }, options)
+}
+
+// In the background, so the caller (the service's event, which waits 10
+// seconds, or staff's click) doesn't wait for the model. A crash loses only
+// the answer: the conversation stays flagged for staff.
+function inBackground(
+  conversationId: string,
+  answer: () => Promise<AssistantOutcome>
+): void {
+  const organizationId = organizationScope()
+  void withOrganizationScope(organizationId, answer).catch((err: unknown) =>
+    logger.error({ err, conversationId }, "customer assistant crashed")
+  )
+}
+
+/** Runs the assistant on a message after its event is answered. */
 export function startAssistant(
   conversationId: string,
   message: InboundRef
 ): void {
-  const organizationId = organizationScope()
-  void withOrganizationScope(organizationId, () =>
+  inBackground(conversationId, () =>
     answerConversation(conversationId, message)
-  ).catch((err: unknown) =>
-    logger.error({ err, conversationId }, "customer assistant crashed")
   )
+}
+
+/** Runs the assistant on a handed-back conversation's last message. */
+export function startAssistantOnHandBack(
+  row: Parameters<typeof answerLatestMessage>[0]
+): void {
+  inBackground(row.id, () => answerLatestMessage(row))
 }

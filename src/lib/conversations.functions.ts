@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
+import { startAssistantOnHandBack } from "@/lib/ai/customer-assistant.server"
 import { currentClubId, requireClubId, requireSession } from "@/lib/auth.server"
 import {
   getOrganizationCommunicationsRecord,
@@ -96,7 +97,13 @@ export const setConversationTaken = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { clubId, userId } = await inboxScope()
-    await setConversationTakenOver(clubId, userId, data.id, data.takenOver)
+    const row = await setConversationTakenOver(
+      clubId,
+      userId,
+      data.id,
+      data.takenOver
+    )
+    if (row.takenOverAt && !data.takenOver) startAssistantOnHandBack(row)
   })
 
 export const markConversationDone = createServerFn({ method: "POST" })
