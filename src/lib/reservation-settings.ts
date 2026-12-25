@@ -64,7 +64,7 @@ export function defaultHours(): Record<Weekday, DayHours> {
 }
 
 export const DEFAULT_RESERVATION_SETTINGS: ReservationSettingsData = {
-  timezone: "Europe/Madrid",
+  timezone: "America/Argentina/Buenos_Aires",
   hours: defaultHours(),
   slotDuration: 60,
   defaultBookingLength: 90,

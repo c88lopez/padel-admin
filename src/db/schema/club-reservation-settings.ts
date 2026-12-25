@@ -12,7 +12,9 @@ export const clubReservationSettings = pgTable(
     clubId: text("club_id")
       .primaryKey()
       .references(() => club.id, { onDelete: "cascade" }),
-    timezone: text("timezone").notNull().default("Europe/Madrid"),
+    timezone: text("timezone")
+      .notNull()
+      .default("America/Argentina/Buenos_Aires"),
     hours: jsonb("hours").notNull().$type<Record<Weekday, DayHours>>(),
     slotDuration: integer("slot_duration").notNull().default(60),
     defaultBookingLength: integer("default_booking_length")

@@ -27,6 +27,29 @@ export const BOT_MAX_STEPS = 4
 export const BOT_CONTEXT_MESSAGES = 20
 export const BOT_TIMEOUT_MS = 30_000
 
+/**
+ * A message older than this is answered late (handed back by staff, say):
+ * the model is told when it was written, so "hoy" or "esta noche" mean that
+ * day and not the day it answers.
+ */
+export const BOT_LATE_AFTER_MS = 15 * 60_000
+
+/** Whether the assistant answers a message late (see BOT_LATE_AFTER_MS). */
+export function answersLate(receivedAt: Date, now: Date): boolean {
+  return now.getTime() - receivedAt.getTime() > BOT_LATE_AFTER_MS
+}
+
+/**
+ * A model's canned refusal ("I'm sorry, but I cannot assist with that
+ * request."): it comes in English and answers nothing, so it's treated as no
+ * answer and the customer gets the hand-off text instead.
+ */
+export function isRefusal(text: string): boolean {
+  return /\b(i['’]m sorry|i am sorry|i can(not|['’]t) (assist|help))\b/i.test(
+    text
+  )
+}
+
 /** What the customer is told when the assistant hands off without text. */
 export const HANDOFF_REPLY =
   "Le paso tu consulta al equipo del club: te van a responder por acá a la brevedad."
@@ -135,6 +158,8 @@ export function assistantInstructions(input: {
   channel: Channel
   today: string
   now: string
+  // When the customer's last message was written, if it's answered late.
+  writtenAt?: string
   customers: readonly string[]
   club?: AssistantClub
   clubs?: readonly { name: string; address: string }[]
@@ -142,6 +167,11 @@ export function assistantInstructions(input: {
   const lines = [
     `Sos el asistente de ${input.organization} y respondés a clientes por ${CHANNEL_LABELS[input.channel]}.`,
     `Hoy es ${input.today} y son las ${input.now}.`,
+    ...(input.writtenAt
+      ? [
+          `El último mensaje del cliente lo escribió el ${input.writtenAt}, y lo respondés recién ahora: "hoy", "mañana" o "esta noche" se cuentan desde ese día. Si lo que pidió ya pasó, decíselo y preguntale si le sirve otro día.`,
+        ]
+      : []),
     "Respondé en español rioplatense, en pocas líneas, como en un chat: sin títulos, tablas ni markdown.",
     "Respondé solo con lo que dicen estas instrucciones y las herramientas. Nunca inventes precios, horarios, disponibilidad ni reglas: si no está acá, usá handOff.",
     "No podés reservar, cancelar ni cambiar reservas, y no lo ofrezcas. Si el cliente quiere reservar, consultá availability con la fecha y la duración que pidió; si está libre, usá handOff con el día, la hora y la duración, y decile que el club le va a confirmar por acá.",

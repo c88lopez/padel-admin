@@ -351,6 +351,13 @@
       "when": 1797888089701,
       "tag": "0049_sale_edit_window",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798156900956,
+      "tag": "0050_buenos_aires_timezone",
+      "breakpoints": true
     }
   ]
 }
