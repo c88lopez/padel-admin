@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   BOT_CONTEXT_MESSAGES,
   assistantAnswers,
+  HANDOFF_REPLY,
+  answersLate,
   assistantInstructions,
+  isRefusal,
   freeStartTimes,
   modelThread,
   openingHoursText,
@@ -158,6 +161,17 @@ describe("assistantInstructions", () => {
     expect(text).toContain("El cliente es Ana Gómez.")
   })
 
+  it("says when a message answered late was written", () => {
+    expect(assistantInstructions(base)).not.toContain("lo respondés recién")
+    const text = assistantInstructions({
+      ...base,
+      writtenAt: "domingo 20/12/2026 a las 16:07",
+    })
+    expect(text).toContain(
+      "El último mensaje del cliente lo escribió el domingo 20/12/2026 a las 16:07"
+    )
+  })
+
   it("asks which club first on a shared number", () => {
     const text = assistantInstructions({
       ...base,
@@ -170,5 +184,28 @@ describe("assistantInstructions", () => {
     expect(text).toContain("chooseClub")
     expect(text).toContain("- Sede Norte (Ruta 8)")
     expect(text).toContain("No sabemos quién es el cliente")
+  })
+})
+
+describe("answersLate", () => {
+  const sent = new Date("2026-12-23T15:07:00Z")
+
+  it("is late past 15 minutes", () => {
+    expect(answersLate(sent, new Date("2026-12-23T15:20:00Z"))).toBe(false)
+    expect(answersLate(sent, new Date("2026-12-23T15:23:00Z"))).toBe(true)
+  })
+})
+
+describe("isRefusal", () => {
+  it("spots a model's canned refusal", () => {
+    expect(isRefusal("I'm sorry, but I cannot assist with that request.")).toBe(
+      true
+    )
+    expect(isRefusal("I can’t help with that.")).toBe(true)
+  })
+
+  it("lets a Spanish answer through", () => {
+    expect(isRefusal("¡Hola! Sí, mañana hay lugar a las 19.")).toBe(false)
+    expect(isRefusal(HANDOFF_REPLY)).toBe(false)
   })
 })

@@ -12,8 +12,10 @@ import {
   BOT_TIMEOUT_MS,
   BOT_CONTEXT_MESSAGES,
   HANDOFF_REPLY,
+  answersLate,
   assistantAnswers,
   assistantInstructions,
+  isRefusal,
   modelThread,
 } from "@/lib/assistant"
 import {
@@ -135,11 +137,22 @@ async function customersOf(
   return candidateCustomers(row)
 }
 
-function todayText(timezone: string, now: Date) {
-  const { date, time } = nowInZone(timezone, now)
-  const weekday = weekdayLabel(date).toLowerCase()
-  const [y, m, d] = date.split("-")
-  return { today: `${weekday} ${d}/${m}/${y} (${date})`, now: time }
+function todayText(timezone: string, now: Date, receivedAt: Date) {
+  const at = (when: Date) => {
+    const { date, time } = nowInZone(timezone, when)
+    const weekday = weekdayLabel(date).toLowerCase()
+    const [y, m, d] = date.split("-")
+    return { day: `${weekday} ${d}/${m}/${y} (${date})`, time }
+  }
+  const today = at(now)
+  const written = at(receivedAt)
+  return {
+    today: today.day,
+    now: today.time,
+    ...(answersLate(receivedAt, now)
+      ? { writtenAt: `${written.day} a las ${written.time}` }
+      : {}),
+  }
 }
 
 // The clubs a shared number's customer may mean, when its club isn't known.
@@ -169,6 +182,7 @@ interface Plan {
 async function planReply(
   row: Conversation,
   now: Date,
+  receivedAt: Date,
   onHandOff: (reason: string) => void
 ): Promise<Plan | "off" | "limited"> {
   const organization =
@@ -190,7 +204,7 @@ async function planReply(
       clubId: null,
       system: assistantInstructions({
         ...base,
-        ...todayText(clubs[0].timezone, now),
+        ...todayText(clubs[0].timezone, now, receivedAt),
         clubs,
       }),
       tools: buildChooseClubTools({
@@ -222,7 +236,7 @@ async function planReply(
     clubId,
     system: assistantInstructions({
       ...base,
-      ...todayText(reservationSettings.timezone, now),
+      ...todayText(reservationSettings.timezone, now, receivedAt),
       club: { ...profile, hours: reservationSettings.hours, faq: settings.faq },
     }),
     tools: buildCustomerTools({
@@ -262,7 +276,7 @@ export async function answerConversation(
     )
     const messages = modelThread([...page.messages].reverse())
     if (messages.length === 0) return "skipped"
-    const plan = await planReply(row, now, (reason) => {
+    const plan = await planReply(row, now, message.receivedAt, (reason) => {
       state.handOff = reason
     })
     if (plan === "off" || plan === "limited") return plan
@@ -282,7 +296,10 @@ export async function answerConversation(
       })
       text = result.text.trim()
       state.tokens = result.totalUsage.totalTokens ?? 0
-      if (!text)
+      if (isRefusal(text)) {
+        logger.warn({ conversationId, text }, "customer assistant refused")
+        text = ""
+      } else if (!text)
         logger.warn(
           {
             conversationId,
