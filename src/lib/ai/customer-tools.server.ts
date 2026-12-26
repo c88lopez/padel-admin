@@ -3,13 +3,22 @@ import { and, asc, eq, gte, inArray } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
 import { reservation, space } from "@/db/schema"
-import { freeStartTimes } from "@/lib/assistant"
+import { withClubScope } from "@/db/tenant"
+import {
+  freeStartTimes,
+  matchClubs,
+  mentionsClub,
+  openingHoursText,
+  sameName,
+} from "@/lib/assistant"
+import type { AssistantClub, ClubPlace } from "@/lib/assistant"
 import { listActivityRecords } from "@/lib/activities.server"
 import { bookingDurations } from "@/lib/activities/config"
 import { spaceDisplayName } from "@/lib/activities/spaces"
 import {
   activityDisplayName,
   activityProvides,
+  getTemplate,
 } from "@/lib/activities/templates"
 import { timeToMin } from "@/lib/reservation-overlap"
 import { weekdayKey, weekdayLabel } from "@/lib/reservation-settings"
@@ -18,16 +27,23 @@ import { listSpaceRecords, occupiedSlots } from "@/lib/spaces.server"
 import { calendarDaysBetween, nowInZone, todayInZone } from "@/lib/tz"
 
 // The customer assistant's tools (none of the staff ones): read-only, about
-// one club and the conversation's own customers, plus handing off to staff.
-// They run inside the club's scope (customer-assistant.server.ts), so they
-// read its rows only. Answers are data for the model, in Spanish.
+// the organization's clubs and the conversation's own customers, plus handing
+// off to staff. Customers belong to the organization, so free times and
+// bookings are read in every club, each in its own scope (row-level security
+// shows one club at a time). Answers are data for the model, in Spanish.
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
-/** Free times on a date, per activity with bookings. */
-async function availability(
+interface AvailabilityInput {
+  date: string
+  activity?: string
+  durationMinutes?: number
+}
+
+/** A club's free times on a date, per activity with bookings. */
+async function clubAvailability(
   clubId: string,
-  input: { date: string; activity?: string; durationMinutes?: number },
+  input: AvailabilityInput,
   now: Date
 ) {
   const settings = await getReservationSettingsRecord(clubId)
@@ -45,9 +61,14 @@ async function availability(
   const activities = (await listActivityRecords(clubId)).filter(
     (a) => a.active && activityProvides(a, "bookings")
   )
-  const wanted = input.activity?.trim().toLowerCase()
+  // By the club's name for it or the template's: another club may have
+  // renamed the activity the customer asks for.
+  const wanted = input.activity?.trim()
   const chosen = activities.filter(
-    (a) => !wanted || activityDisplayName(a).toLowerCase() === wanted
+    (a) =>
+      !wanted ||
+      sameName(activityDisplayName(a), wanted) ||
+      sameName(getTemplate(a.templateKey)?.name ?? "", wanted)
   )
   const spaces = (await listSpaceRecords(clubId)).filter((s) => s.active)
   const busy = await occupiedSlots(
@@ -92,14 +113,37 @@ async function availability(
   }
 }
 
-/** The customers' upcoming bookings in the club. */
-async function upcomingBookings(
+const unknownClub = (clubs: readonly ClubPlace[]) => ({
+  error: `No hay una sede con ese nombre o dirección. Las sedes: ${clubs.map((c) => c.name).join(", ")}.`,
+})
+
+/** Free times in every club, or in the ones `club` names. */
+async function availability(
+  clubs: readonly ClubPlace[],
+  { club, ...input }: AvailabilityInput & { club?: string },
+  now: Date
+) {
+  const wanted = club?.trim() ? matchClubs(clubs, club) : clubs
+  if (wanted.length === 0) return unknownClub(clubs)
+  return {
+    clubs: await Promise.all(
+      wanted.map(async ({ id, name, address }) => ({
+        club: name,
+        ...(address ? { address } : {}),
+        ...(await withClubScope(id, () => clubAvailability(id, input, now))),
+      }))
+    ),
+  }
+}
+
+const MAX_BOOKINGS = 10
+
+/** The customers' upcoming bookings in one club. */
+async function clubBookings(
   clubId: string,
   customerIds: readonly string[],
   now: Date
 ) {
-  if (customerIds.length === 0)
-    return { error: "No sabemos quién es: no hay reservas para mostrar." }
   const { timezone } = await getReservationSettingsRecord(clubId)
   const rows = await db
     .select({
@@ -120,20 +164,49 @@ async function upcomingBookings(
       )
     )
     .orderBy(asc(reservation.date), asc(reservation.startTime))
-    .limit(10)
+    .limit(MAX_BOOKINGS)
+  return rows.map((r) => ({
+    date: r.date,
+    weekday: weekdayLabel(r.date),
+    time: r.startTime,
+    durationMinutes: r.durationMinutes,
+    space: spaceDisplayName({ name: r.spaceName, type: r.spaceType }),
+    name: r.customerName,
+  }))
+}
+
+/** The customers' next bookings across the clubs, soonest first. */
+async function upcomingBookings(
+  clubs: readonly ClubPlace[],
+  customerIds: readonly string[],
+  now: Date
+) {
+  if (customerIds.length === 0)
+    return { error: "No sabemos quién es: no hay reservas para mostrar." }
+  const perClub = await Promise.all(
+    clubs.map(async ({ id, name }) =>
+      (await withClubScope(id, () => clubBookings(id, customerIds, now))).map(
+        (b) => ({ club: name, ...b })
+      )
+    )
+  )
   return {
-    bookings: rows.map((r) => ({
-      date: r.date,
-      weekday: weekdayLabel(r.date),
-      time: r.startTime,
-      durationMinutes: r.durationMinutes,
-      space: spaceDisplayName({ name: r.spaceName, type: r.spaceType }),
-      name: r.customerName,
-    })),
+    bookings: perClub
+      .flat()
+      .sort((a, b) =>
+        `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
+      )
+      .slice(0, MAX_BOOKINGS),
   }
 }
 
-const handOffTool = (onHandOff: (reason: string) => void) =>
+export interface HandOff {
+  reason: string
+  // The club it's for, when the customer means a single one.
+  clubId: string | null
+}
+
+const handOffTool = ({ clubs, thread, onHandOff }: CustomerToolContext) =>
   tool({
     description:
       "Pasa la conversación al equipo del club: cuando piden una persona, reservar, cancelar o cambiar algo, es un reclamo, o no sabés la respuesta.",
@@ -144,9 +217,35 @@ const handOffTool = (onHandOff: (reason: string) => void) =>
         .describe(
           "Para el club: qué quiere el cliente, con día, hora y duración si es una reserva."
         ),
+      club: z
+        .string()
+        .max(200)
+        .optional()
+        .describe(
+          "La sede, si hay varias y el cliente dijo cuál. Si no la dijo, no la completes."
+        ),
+      booking: z.boolean().describe("Si es un pedido de reserva nueva."),
     }),
-    execute: ({ reason }) => {
-      onHandOff(reason)
+    execute: ({ reason, club, booking }) => {
+      const named = clubs.length > 1 ? club?.trim() : undefined
+      const found = named ? matchClubs(clubs, named) : []
+      const match = found.length === 1 ? found[0] : null
+      // The model tends to fill in the first club when the customer named
+      // none, so a booking needs one the conversation mentions. Anything else
+      // always reaches staff, with the club as written if it can't be placed.
+      if (
+        booking &&
+        clubs.length > 1 &&
+        !(match && mentionsClub(clubs, match, thread))
+      )
+        return {
+          error:
+            "No se pasó: el cliente no dijo en qué sede. Decile en cuáles hay lugar a esa hora y preguntale en cuál lo quiere.",
+        }
+      onHandOff({
+        reason: named ? `${match?.name ?? named}: ${reason}` : reason,
+        clubId: match?.id ?? null,
+      })
       return {
         ok: true,
         tell: "Decile que el equipo del club le va a responder por acá.",
@@ -154,22 +253,32 @@ const handOffTool = (onHandOff: (reason: string) => void) =>
     },
   })
 
-export interface ClubToolContext {
-  clubId: string
+export interface CustomerToolContext {
+  // The organization's active clubs.
+  clubs: readonly ClubPlace[]
   // The conversation's customer, or every customer with the phone.
   customerIds: readonly string[]
+  // What was said so far, by both sides.
+  thread: readonly string[]
   now: Date
-  onHandOff: (reason: string) => void
+  onHandOff: (handOff: HandOff) => void
 }
 
-/** Tools for a conversation whose club is known. */
-export function buildCustomerTools(ctx: ClubToolContext) {
+/** The tools every conversation gets. */
+export function buildCustomerTools(ctx: CustomerToolContext) {
   return {
     availability: tool({
       description:
-        "Horarios libres para reservar en una fecha, por actividad. Usala antes de hablar de disponibilidad.",
+        "Horarios libres para reservar en una fecha, por sede y actividad. Busca en todas las sedes, salvo que le pases una. Usala antes de hablar de disponibilidad.",
       inputSchema: z.object({
         date: z.string().regex(DATE_RE).describe("YYYY-MM-DD"),
+        club: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            "La sede, solo si el cliente nombró una (por nombre o dirección) o ya venían hablando de ella. Sin esto, busca en todas."
+          ),
         activity: z
           .string()
           .optional()
@@ -180,50 +289,50 @@ export function buildCustomerTools(ctx: ClubToolContext) {
           .positive()
           .optional()
           .describe(
-            "Cuánto quiere jugar, si lo dijo: una hora es 60, hora y media 90."
+            "Cuánto quiere jugar, si lo dijo o ya venían hablando de una duración: una hora es 60, hora y media 90."
           ),
       }),
-      execute: (input) => availability(ctx.clubId, input, ctx.now),
+      execute: (input) => availability(ctx.clubs, input, ctx.now),
     }),
     myBookings: tool({
-      description: "Las próximas reservas del cliente en el club.",
+      description: "Las próximas reservas del cliente, en todas las sedes.",
       inputSchema: z.object({}),
-      execute: () => upcomingBookings(ctx.clubId, ctx.customerIds, ctx.now),
+      execute: () => upcomingBookings(ctx.clubs, ctx.customerIds, ctx.now),
     }),
-    handOff: handOffTool(ctx.onHandOff),
+    handOff: handOffTool(ctx),
   }
 }
 
-export interface ChooseClubContext {
-  clubs: readonly { id: string; name: string }[]
-  onChooseClub: (clubId: string) => Promise<void>
-  onHandOff: (reason: string) => void
+export interface ChooseClubContext extends CustomerToolContext {
+  // The clubs that use the shared number: the ones it can be set to.
+  choosable: readonly ClubPlace[]
+  // Saves the choice; returns what the assistant can tell about the club.
+  onChooseClub: (clubId: string) => Promise<AssistantClub>
 }
 
-/** Tools for a shared number whose club isn't known: find it out. */
+/** The same, plus setting the club of a shared number's conversation. */
 export function buildChooseClubTools(ctx: ChooseClubContext) {
   return {
+    ...buildCustomerTools(ctx),
     chooseClub: tool({
       description: "Guarda la sede por la que escribe el cliente.",
       inputSchema: z.object({
         club: z.string().describe("El nombre de la sede, tal como figura."),
       }),
       execute: async ({ club }) => {
-        const wanted = club.trim().toLowerCase()
-        const found = ctx.clubs.find(
-          (c) => c.name.trim().toLowerCase() === wanted
-        )
-        if (!found)
-          return {
-            error: `No hay una sede con ese nombre. Las sedes: ${ctx.clubs.map((c) => c.name).join(", ")}.`,
-          }
-        await ctx.onChooseClub(found.id)
+        const matches = matchClubs(ctx.choosable, club)
+        if (matches.length !== 1) return unknownClub(ctx.choosable)
+        const [found] = matches
+        const chosen = await ctx.onChooseClub(found.id)
         return {
           ok: true,
-          tell: `Listo: ${found.name}. Preguntale en qué lo podés ayudar.`,
+          club: chosen.name,
+          phone: chosen.phone,
+          hours: openingHoursText(chosen.hours),
+          faq: chosen.faq,
+          tell: "Respondé lo que había preguntado con estos datos. Si todavía no preguntó nada, preguntale en qué lo podés ayudar.",
         }
       },
     }),
-    handOff: handOffTool(ctx.onHandOff),
   }
 }

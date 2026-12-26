@@ -1,8 +1,8 @@
 import { gateway, generateText, isStepCount } from "ai"
 import type { LanguageModel } from "ai"
-import { and, eq, isNull, ne, or } from "drizzle-orm"
+import { and, asc, eq, isNull, ne, or } from "drizzle-orm"
 import { db } from "@/db"
-import { conversation } from "@/db/schema"
+import { club, conversation } from "@/db/schema"
 import type { Conversation } from "@/db/schema"
 import { withClubScope, withOrganizationScope } from "@/db/tenant"
 import {
@@ -17,11 +17,14 @@ import {
   assistantInstructions,
   isRefusal,
   modelThread,
+  promisesStaff,
 } from "@/lib/assistant"
+import type { AssistantClub, ClubPlace } from "@/lib/assistant"
 import {
   buildChooseClubTools,
   buildCustomerTools,
 } from "@/lib/ai/customer-tools.server"
+import type { HandOff } from "@/lib/ai/customer-tools.server"
 import {
   addBotTokens,
   claimClubReply,
@@ -40,7 +43,6 @@ import {
 } from "@/lib/conversations"
 import { candidateCustomers } from "@/lib/conversations.server"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
-import { getClubRecord } from "@/lib/clubs.server"
 import { logger } from "@/lib/logger.server"
 import { loadBroadcastClub } from "@/lib/message-campaigns.server"
 import { recordBotReply } from "@/lib/metrics.server"
@@ -52,7 +54,8 @@ import { nowInZone } from "@/lib/tz"
 
 // The customer assistant (step 5b of communications.plan.md): answers an
 // inbound message in its conversation, from the club's details, its FAQ and
-// read-only tools, or hands it to staff. The message is flagged for staff when
+// read-only tools (free times in every club of the organization), or hands it
+// to staff. The message is flagged for staff when
 // it arrives; only a sent answer clears that, so a failure anywhere leaves it
 // in front of them. Doesn't create or change bookings.
 
@@ -155,22 +158,81 @@ function todayText(timezone: string, now: Date, receivedAt: Date) {
   }
 }
 
-// The clubs a shared number's customer may mean, when its club isn't known.
-async function choosableClubs(row: Conversation) {
-  const clubs = await senderClubs(row.channel, row.senderId)
-  if (!clubs) return []
-  const candidates = await Promise.all(
-    clubs.candidates.map((id) =>
-      withClubScope(id, async () => ({
-        id,
-        botEnabled: (await getClubCommunicationsRecord(id)).botEnabled,
-        name: (await getClubRecord(id))?.name ?? "",
-        address: (await loadBroadcastClub(id)).address,
-        timezone: (await getReservationSettingsRecord(id)).timezone,
-      }))
+/**
+ * The organization's active clubs, where any of its customers can play: with
+ * communications on or not, since only their free times are told.
+ */
+async function organizationClubs(): Promise<ClubPlace[]> {
+  const rows = await db
+    .select({ id: club.id })
+    .from(club)
+    .where(
+      and(
+        eq(club.organizationId, organizationScope()),
+        eq(club.status, "active")
+      )
+    )
+    .orderBy(asc(club.name))
+  return Promise.all(
+    rows.map(({ id }) =>
+      withClubScope(id, async () => {
+        const { name, address } = await loadBroadcastClub(id)
+        return { id, name, address }
+      })
     )
   )
-  return candidates.some((c) => c.botEnabled) ? candidates : []
+}
+
+// The clubs a shared number's conversation can be set to, when its club isn't
+// known. None when the assistant is off in all of them.
+async function choosableClubs(
+  row: Conversation,
+  clubs: readonly ClubPlace[]
+): Promise<ClubPlace[]> {
+  const candidates = (await senderClubs(row.channel, row.senderId))?.candidates
+  const choosable = clubs.filter((c) => candidates?.includes(c.id))
+  const enabled = await Promise.all(
+    choosable.map(({ id }) =>
+      withClubScope(
+        id,
+        async () => (await getClubCommunicationsRecord(id)).botEnabled
+      )
+    )
+  )
+  return enabled.some(Boolean) ? choosable : []
+}
+
+/**
+ * Moves a conversation to the club its hand-off is for, so that club's staff
+ * get it: only on a shared number that club uses (a club's own number stays
+ * with it, and the reason names the other club). Returns the club it's in.
+ */
+async function moveToHandOffClub(
+  row: Conversation,
+  clubId: string
+): Promise<string | null> {
+  if (clubId === row.clubId) return clubId
+  const sender = await senderClubs(row.channel, row.senderId)
+  if (!sender || sender.senderClubId || !sender.candidates.includes(clubId))
+    return null
+  const moved = await db
+    .update(conversation)
+    .set({ clubId, updatedAt: new Date() })
+    .where(and(eq(conversation.id, row.id), isNull(conversation.takenOverAt)))
+    .returning({ id: conversation.id })
+  return moved.length > 0 ? clubId : null
+}
+
+/** What the assistant can tell about a club. */
+async function clubDetails(clubId: string): Promise<AssistantClub> {
+  return withClubScope(clubId, async () => {
+    const [profile, { hours }, { faq }] = await Promise.all([
+      loadBroadcastClub(clubId),
+      getReservationSettingsRecord(clubId),
+      getClubCommunicationsRecord(clubId),
+    ])
+    return { ...profile, hours, faq }
+  })
 }
 
 interface Plan {
@@ -183,13 +245,23 @@ async function planReply(
   row: Conversation,
   now: Date,
   receivedAt: Date,
-  onHandOff: (reason: string) => void
+  thread: readonly string[],
+  onHandOff: (handOff: HandOff) => void
 ): Promise<Plan | "off" | "limited"> {
   const organization =
     (await getOrganizationRecord(organizationScope()))?.name ?? ""
   const { faq: organizationFaq } = await getOrganizationCommunicationsRecord()
   const customers = await customersOf(row)
+  const clubs = await organizationClubs()
+  const tools = {
+    clubs,
+    customerIds: customers.map((c) => c.id),
+    thread,
+    now,
+    onHandOff,
+  }
   const base = {
+    clubs,
     organization,
     organizationFaq,
     channel: row.channel,
@@ -197,19 +269,22 @@ async function planReply(
   }
 
   if (!row.clubId) {
-    const clubs = await choosableClubs(row)
-    if (clubs.length < 2) return "off"
+    const choosable = await choosableClubs(row, clubs)
+    if (choosable.length < 2) return "off"
     if (!(await claimConversationReply(row.id, now))) return "limited"
+    const [{ id: firstId }] = choosable
+    const { timezone } = await withClubScope(firstId, () =>
+      getReservationSettingsRecord(firstId)
+    )
     return {
       clubId: null,
       system: assistantInstructions({
         ...base,
-        ...todayText(clubs[0].timezone, now, receivedAt),
-        clubs,
+        ...todayText(timezone, now, receivedAt),
       }),
       tools: buildChooseClubTools({
-        clubs,
-        onHandOff,
+        ...tools,
+        choosable,
         onChooseClub: async (clubId) => {
           await db
             .update(conversation)
@@ -217,6 +292,7 @@ async function planReply(
             .where(
               and(eq(conversation.id, row.id), isNull(conversation.clubId))
             )
+          return clubDetails(clubId)
         },
       }),
     }
@@ -228,23 +304,18 @@ async function planReply(
   if (!(await claimConversationReply(row.id, now))) return "limited"
   if (!(await claimClubReply(clubId, settings.botDailyLimit, now)))
     return "limited"
-  const [profile, reservationSettings] = await Promise.all([
-    loadBroadcastClub(clubId),
+  const [details, { timezone }] = await Promise.all([
+    clubDetails(clubId),
     getReservationSettingsRecord(clubId),
   ])
   return {
     clubId,
     system: assistantInstructions({
       ...base,
-      ...todayText(reservationSettings.timezone, now, receivedAt),
-      club: { ...profile, hours: reservationSettings.hours, faq: settings.faq },
+      ...todayText(timezone, now, receivedAt),
+      club: details,
     }),
-    tools: buildCustomerTools({
-      clubId,
-      customerIds: customers.map((c) => c.id),
-      now,
-      onHandOff,
-    }),
+    tools: buildCustomerTools(tools),
   }
 }
 
@@ -265,7 +336,11 @@ export async function answerConversation(
   if (!row) return "skipped"
 
   // Set by the tools while the model runs.
-  const state = { handOff: null as string | null, tokens: 0 }
+  const state = {
+    handOff: null as string | null,
+    handOffClubId: null as string | null,
+    tokens: 0,
+  }
   const run = async (): Promise<AssistantOutcome> => {
     // Before any limit is counted: nothing to answer costs nothing.
     const page = await service.listConversationMessages(
@@ -276,9 +351,16 @@ export async function answerConversation(
     )
     const messages = modelThread([...page.messages].reverse())
     if (messages.length === 0) return "skipped"
-    const plan = await planReply(row, now, message.receivedAt, (reason) => {
-      state.handOff = reason
-    })
+    const plan = await planReply(
+      row,
+      now,
+      message.receivedAt,
+      messages.map((m) => m.content),
+      (handOff) => {
+        state.handOff = handOff.reason
+        state.handOffClubId = handOff.clubId
+      }
+    )
     if (plan === "off" || plan === "limited") return plan
 
     // The model's answer, or "" when it failed, timed out or said nothing.
@@ -308,6 +390,11 @@ export async function answerConversation(
           },
           "customer assistant gave no answer"
         )
+      else if (state.handOff === null && promisesStaff(text)) {
+        // It said the club has the request but told nobody: hand off for it.
+        logger.warn({ conversationId }, "customer assistant forgot to hand off")
+        state.handOff = "Le dijo al cliente que el club le va a responder"
+      }
     } catch (err) {
       logger.warn({ err, conversationId }, "customer assistant failed")
     } finally {
@@ -319,7 +406,10 @@ export async function answerConversation(
     const reply = text || HANDOFF_REPLY
     if (!(await stillCurrent(conversationId, message))) return "dropped"
 
-    const clubId = plan.clubId ?? (await currentClubId(conversationId))
+    const clubId =
+      (state.handOffClubId &&
+        (await moveToHandOffClub(row, state.handOffClubId))) ||
+      (plan.clubId ?? (await currentClubId(conversationId)))
     try {
       await service.sendMessage(organizationScope(), {
         senderId: row.senderId,

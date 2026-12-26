@@ -5796,7 +5796,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           expect(
             await a.answerConversation(msg.conversationId, msg, {
               model: await model(
-                calls("handOff", { reason: "Quiere reservar" }),
+                calls("handOff", { reason: "Un reclamo", booking: false }),
                 says("")
               ),
             })
@@ -5804,7 +5804,25 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           expect(posted()[0].text).toContain("equipo del club")
           expect(posted()[0].metadata).toMatchObject({
             purpose: "assistant",
-            handOffReason: "Quiere reservar",
+            handOffReason: "Un reclamo",
+          })
+          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+        })
+
+        it("hands off when the answer promises it without calling handOff", async () => {
+          await sender("own", CLUB_ID)
+          const msg = await arrive("m1")
+          const text = "Perfecto, ya lo gestiono con el club."
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: await model(says(text)),
+            })
+          ).toBe("handedOff")
+          expect(posted()[0]).toMatchObject({
+            text,
+            metadata: {
+              handOffReason: "Le dijo al cliente que el club le va a responder",
+            },
           })
           expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
         })
@@ -6040,6 +6058,87 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
         })
 
+        it("moves a shared number's conversation to the club the hand-off is for", async () => {
+          await sender("shared", null)
+          const [clubB] = await db
+            .select({ name: schema.club.name })
+            .from(schema.club)
+            .where(eq(schema.club.id, CLUB_B_ID))
+          const msg = await arrive("m1", "shared")
+          thread = [{ direction: "in", body: `Mañana 19 en ${clubB.name}` }]
+          await db.update(schema.conversation).set({ clubId: CLUB_ID })
+          expect(
+            await a.answerConversation(msg.conversationId, msg, {
+              model: await model(
+                calls("handOff", {
+                  reason: "Mañana 19:00",
+                  club: clubB.name,
+                  booking: true,
+                }),
+                says("El club te va a confirmar por acá.")
+              ),
+            })
+          ).toBe("handedOff")
+          expect(posted()[0].metadata).toMatchObject({
+            clubId: CLUB_B_ID,
+            handOffReason: `${clubB.name}: Mañana 19:00`,
+          })
+          expect(await listed(CLUB_ID)).toEqual([])
+          expect((await listed(CLUB_B_ID))[0]).toMatchObject({
+            clubId: CLUB_B_ID,
+            needsAttention: true,
+          })
+        })
+
+        it("doesn't hand off a booking for a club nobody named", async () => {
+          await sender("own", CLUB_ID)
+          const [clubB] = await db
+            .select({ name: schema.club.name })
+            .from(schema.club)
+            .where(eq(schema.club.id, CLUB_B_ID))
+          const msg = await arrive("m1")
+          const mock = await model(
+            calls("handOff", {
+              reason: "Mañana 19:00",
+              club: clubB.name,
+              booking: true,
+            }),
+            says("¿En cuál de las sedes lo querés?")
+          )
+          expect(
+            await a.answerConversation(msg.conversationId, msg, { model: mock })
+          ).toBe("answered")
+          expect(JSON.stringify(mock.doGenerateCalls[1].prompt)).toContain(
+            "no dijo en qué sede"
+          )
+          expect(posted()[0].metadata).not.toHaveProperty("handOffReason")
+        })
+
+        it("keeps a club's own number with it, naming the other club", async () => {
+          await sender("own", CLUB_ID)
+          const [clubB] = await db
+            .select({ name: schema.club.name })
+            .from(schema.club)
+            .where(eq(schema.club.id, CLUB_B_ID))
+          const msg = await arrive("m1")
+          thread = [{ direction: "in", body: `Mañana 19 en ${clubB.name}` }]
+          await a.answerConversation(msg.conversationId, msg, {
+            model: await model(
+              calls("handOff", {
+                reason: "Mañana 19:00",
+                club: clubB.name,
+                booking: true,
+              }),
+              says("El club te va a confirmar por acá.")
+            ),
+          })
+          expect(posted()[0].metadata).toMatchObject({
+            clubId: CLUB_ID,
+            handOffReason: `${clubB.name}: Mañana 19:00`,
+          })
+          expect((await listed(CLUB_ID))[0].clubId).toBe(CLUB_ID)
+        })
+
         it("asks which club on a shared number, and keeps the one chosen", async () => {
           await sender("shared", null)
           const msg = await arrive("m1", "shared")
@@ -6060,6 +6159,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           expect(JSON.stringify(mock.doGenerateCalls[0].prompt)).toContain(
             "por cuál sede"
           )
+          // It gets the club's details to answer with right away.
+          expect(JSON.stringify(mock.doGenerateCalls[1].prompt)).toContain(
+            "Lunes: "
+          )
           expect(posted()[0].metadata).toMatchObject({
             purpose: "assistant",
             clubId: CLUB_B_ID,
@@ -6068,7 +6171,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           expect(await listed(CLUB_ID)).toEqual([])
         })
 
-        it("tells free times from bookings and classes, and the customer's bookings", async () => {
+        it("tells every club's free times and the customer's bookings in them", async () => {
           const { buildCustomerTools } =
             await import("@/lib/ai/customer-tools.server")
           const ana = await insertCustomer("Ana", "11 2222-3333")
@@ -6084,31 +6187,55 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             date: "2026-12-23",
           })
           const tools = buildCustomerTools({
-            clubId: CLUB_ID,
+            clubs: [
+              { id: CLUB_ID, name: "Centro", address: "Av. Córdoba 1200" },
+              { id: CLUB_B_ID, name: "Norte", address: "" },
+            ],
             customerIds: [ana],
+            thread: [],
             now: new Date("2026-12-21T12:00:00Z"),
             onHandOff: () => {},
           })
           const options = { toolCallId: "t", messages: [], context: {} }
-          const free = (await tools.availability.execute(
-            { date: "2026-12-23" },
-            options
-          )) as {
-            activities: {
-              freeTimes: { time: string; spaces: number }[]
-            }[]
-          }
-          const times = free.activities[0].freeTimes
+          const find = async (named?: string) =>
+            (await tools.availability.execute(
+              { date: "2026-12-23", club: named },
+              options
+            )) as {
+              clubs: {
+                club: string
+                activities: {
+                  freeTimes: { time: string; spaces: number }[]
+                }[]
+              }[]
+            }
+          const free = await find()
+          expect(free.clubs.map((r) => r.club)).toEqual(["Centro", "Norte"])
+          // One club only when it's named, by name or address.
+          expect((await find("norte")).clubs.map((r) => r.club)).toEqual([
+            "Norte",
+          ])
+          expect((await find("cordoba")).clubs.map((r) => r.club)).toEqual([
+            "Centro",
+          ])
+          expect(await find("Sur")).toEqual({
+            error: expect.stringContaining("Centro, Norte"),
+          })
+          const times = free.clubs[0].activities[0].freeTimes
           const at = (time: string) =>
             times.find((t) => t.time === time)?.spaces ?? 0
           expect(at("18:00")).toBe(at("10:00") - 1)
           expect(
-            await tools.availability.execute({ date: "2026-12-01" }, options)
-          ).toEqual({ error: "Esa fecha ya pasó." })
+            await tools.availability.execute(
+              { date: "2026-12-01", club: "Norte" },
+              options
+            )
+          ).toEqual({ clubs: [{ club: "Norte", error: "Esa fecha ya pasó." }] })
 
           expect(await tools.myBookings.execute({}, options)).toEqual({
             bookings: [
               expect.objectContaining({
+                club: "Centro",
                 date: "2026-12-23",
                 weekday: "Miércoles",
                 time: "18:00",
