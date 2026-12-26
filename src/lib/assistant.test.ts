@@ -6,8 +6,12 @@ import {
   answersLate,
   assistantInstructions,
   isRefusal,
+  matchClubs,
+  mentionsClub,
+  sameName,
   freeStartTimes,
   modelThread,
+  promisesStaff,
   openingHoursText,
 } from "@/lib/assistant"
 import { defaultHours } from "@/lib/reservation-settings"
@@ -139,7 +143,12 @@ describe("assistantInstructions", () => {
     today: "lunes 21/12/2026",
     now: "18:30",
     customers: ["Ana Gómez"],
+    clubs: [{ name: "Sede Centro", address: "Av. Siempre Viva 123" }],
   }
+  const clubs = [
+    { name: "Sede Centro", address: "" },
+    { name: "Sede Norte", address: "Ruta 8" },
+  ]
 
   it("describes the club and both FAQs", () => {
     const text = assistantInstructions({
@@ -159,6 +168,7 @@ describe("assistantInstructions", () => {
     expect(text).toContain("Las paletas se alquilan.")
     expect(text).toContain("Una hora cuesta $20.000.")
     expect(text).toContain("El cliente es Ana Gómez.")
+    expect(text).not.toContain("varias sedes")
   })
 
   it("says when a message answered late was written", () => {
@@ -172,18 +182,91 @@ describe("assistantInstructions", () => {
     )
   })
 
-  it("asks which club first on a shared number", () => {
+  it("looks in every club, and keeps the FAQ to the conversation's", () => {
     const text = assistantInstructions({
       ...base,
-      customers: [],
-      clubs: [
-        { name: "Sede Centro", address: "" },
-        { name: "Sede Norte", address: "Ruta 8" },
-      ],
+      clubs,
+      club: {
+        name: "Sede Centro",
+        address: "",
+        phone: "",
+        hours: defaultHours(),
+        faq: "Una hora cuesta $20.000.",
+      },
     })
+    expect(text).toContain("availability busca en todas las sedes")
+    expect(text).toContain("- Sede Norte (Ruta 8)")
+    expect(text).toContain("nunca elijas la sede por él")
+    expect(text).toContain("Preguntas frecuentes de Sede Centro:")
+    expect(text).toContain("valen solo para esa sede")
+    expect(text).not.toContain("chooseClub")
+  })
+
+  it("asks which club only when it matters on a shared number", () => {
+    const text = assistantInstructions({ ...base, customers: [], clubs })
+    expect(text).toContain("Para la disponibilidad no hace falta")
     expect(text).toContain("chooseClub")
     expect(text).toContain("- Sede Norte (Ruta 8)")
     expect(text).toContain("No sabemos quién es el cliente")
+  })
+})
+
+describe("matchClubs", () => {
+  const centro = { name: "Sede Centro", address: "Av. Córdoba 1200" }
+  const norte = { name: "Sede Norte", address: "Ruta 8 km 40" }
+  const clubs = [centro, norte]
+
+  it("finds a club by name or address, whatever the case and accents", () => {
+    expect(matchClubs(clubs, "sede norte")).toEqual([norte])
+    expect(matchClubs(clubs, "Centro")).toEqual([centro])
+    expect(matchClubs(clubs, "cordoba")).toEqual([centro])
+    expect(matchClubs(clubs, "ruta 8")).toEqual([norte])
+  })
+
+  it("prefers the exact name", () => {
+    const annex = { name: "Sede Norte Anexo", address: "" }
+    expect(matchClubs([annex, norte], "Sede Norte")).toEqual([norte])
+  })
+
+  it("returns every club it may be, or none", () => {
+    expect(matchClubs(clubs, "sede")).toEqual(clubs)
+    expect(matchClubs(clubs, "Sur")).toEqual([])
+    expect(matchClubs(clubs, "  ")).toEqual([])
+  })
+})
+
+describe("mentionsClub", () => {
+  const centro = { name: "Sede Centro", address: "Av. Córdoba 1200" }
+  const norte = { name: "Sede Norte", address: "Ruta 8 km 40" }
+  const clubs = [centro, norte]
+
+  it("needs a word only that club has", () => {
+    const asked = ["Quiero reservar mañana a las 19 en la sede"]
+    expect(mentionsClub(clubs, centro, asked)).toBe(false)
+    expect(mentionsClub(clubs, centro, ["La de cordoba"])).toBe(true)
+    expect(mentionsClub(clubs, norte, ["dale, NORTE"])).toBe(true)
+    expect(mentionsClub(clubs, centro, ["dale, norte"])).toBe(false)
+  })
+
+  it("knows a two-letter name", () => {
+    const x4 = { name: "X4", address: "" }
+    expect(mentionsClub([x4, centro], x4, ["Mañana a las 19"])).toBe(false)
+    expect(mentionsClub([x4, centro], x4, ["en x4"])).toBe(true)
+  })
+
+  it("lets a club that can't be told apart through", () => {
+    const twins = [
+      { name: "Sede Centro", address: "" },
+      { name: "Centro", address: "" },
+    ]
+    expect(mentionsClub(twins, twins[0], ["hola"])).toBe(true)
+  })
+})
+
+describe("sameName", () => {
+  it("ignores case, accents and spaces", () => {
+    expect(sameName("Pádel", " padel ")).toBe(true)
+    expect(sameName("Pádel", "Pilates")).toBe(false)
   })
 })
 
@@ -207,5 +290,28 @@ describe("isRefusal", () => {
   it("lets a Spanish answer through", () => {
     expect(isRefusal("¡Hola! Sí, mañana hay lugar a las 19.")).toBe(false)
     expect(isRefusal(HANDOFF_REPLY)).toBe(false)
+  })
+})
+
+describe("promisesStaff", () => {
+  it.each([
+    "Perfecto, ya lo gestiono con el club para el sábado 26/12 a las 12:00.",
+    "Perfecto — el club te va a confirmar por acá.",
+    "Perfecto. Voy a pedirlo al club para que te confirmen: sábado 26/12.",
+    "Listo, le pasé tu pedido al equipo del club.",
+    "Listo, le paso tu pedido a la sede Norte.",
+    HANDOFF_REPLY,
+  ])("spots a promise: %s", (text) => {
+    expect(promisesStaff(text)).toBe(true)
+  })
+
+  it.each([
+    "El sábado a las 12:00 está libre. ¿Querés que lo pida al club para que te confirmen?",
+    "Hay lugar a las 12:00. ¿Querés que se lo pida al club?",
+    "El club abre de 08:00 a 23:00.",
+    "Te paso los horarios: 12:00 y 12:30.",
+    "¡De nada, Ana! Cualquier otra cosa avisame.",
+  ])("lets the rest through: %s", (text) => {
+    expect(promisesStaff(text)).toBe(false)
   })
 })
