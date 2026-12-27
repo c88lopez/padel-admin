@@ -1,14 +1,13 @@
 import { index, pgTable, text, timestamp, integer } from "drizzle-orm/pg-core"
 import { user } from "./auth"
 import { club } from "./club"
-import { clubIsolation } from "./club-isolation"
 import { messageTemplate } from "./message-template"
+import { organizationId, organizationIsolation } from "./organization-isolation"
 import { utcNow } from "./timestamps"
 
-// A broadcast: one approved template sent from a club's number to groups and
-// customers. The messages themselves, with their delivery status, live in the
-// communications service, tagged with the campaign's id. Club scoped: it goes
-// out from one club's number. The template's name is kept, since a template
+// A broadcast: one approved template sent from the organization's number and
+// bot to groups and customers. The messages themselves, with their delivery status, live in the
+// communications service, tagged with the campaign's id. The template's name is kept, since a template
 // can be deleted after use.
 export const messageCampaign = pgTable(
   "message_campaign",
@@ -16,9 +15,11 @@ export const messageCampaign = pgTable(
     // Chosen by the browser when the send dialog opens, so a repeated submit
     // is the same campaign and the service's idempotency keys hold.
     id: text("id").primaryKey(),
-    clubId: text("club_id")
-      .notNull()
-      .references(() => club.id, { onDelete: "cascade" }),
+    organizationId: organizationId(),
+    // The club whose details fill the template, when it uses them.
+    clubId: text("club_id").references(() => club.id, {
+      onDelete: "set null",
+    }),
     templateId: text("template_id").references(() => messageTemplate.id, {
       onDelete: "set null",
     }),
@@ -32,8 +33,11 @@ export const messageCampaign = pgTable(
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
   (t) => [
-    index("message_campaign_club_id_created_at_idx").on(t.clubId, t.createdAt),
-    clubIsolation(),
+    index("message_campaign_organization_id_created_at_idx").on(
+      t.organizationId,
+      t.createdAt
+    ),
+    organizationIsolation(),
   ]
 )
 

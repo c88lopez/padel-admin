@@ -7,7 +7,7 @@ type Ctx = { request: Request; params: { organizationId: string } }
 
 // Hidden platform API (app owners only, PLATFORM_API_KEY):
 //   GET /api/platform/organizations/:organizationId/whatsapp-senders — the
-//       organization's WhatsApp numbers (clubId null: the shared one)
+//       organization's WhatsApp numbers (clubId null: for every club)
 export const Route = createFileRoute(
   "/api/platform/organizations/$organizationId/whatsapp-senders/"
 )({

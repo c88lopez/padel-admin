@@ -16,6 +16,7 @@ import { DataTable } from "@/components/data-table"
 import { RowActions } from "@/components/row-actions"
 import { CampaignDrawer } from "@/components/campaign-drawer"
 import { PageHeader } from "@/components/page-header"
+import { listWhatsappSenders } from "@/lib/communications.functions"
 import { errorMessage } from "@/lib/errors"
 import { listCustomerGroups } from "@/lib/customer-groups.functions"
 import {
@@ -28,18 +29,20 @@ import { isSendable } from "@/lib/message-templates"
 import { listMessageTemplates } from "@/lib/message-templates.functions"
 import { getTelegramBotUsername } from "@/lib/telegram.functions"
 
-// Broadcasts from the active club: a template to groups and customers, on
+// The organization's broadcasts: a template to groups and customers, on
 // Telegram to those linked and on WhatsApp (once approved) to the rest, and how each one went (read from the communications service).
 export const Route = createFileRoute(
   "/_authenticated/communications/campaigns"
 )({
   loader: async () => {
-    const [campaigns, templates, groups, telegramBot] = await Promise.all([
-      listCampaigns(),
-      listMessageTemplates(),
-      listCustomerGroups(),
-      getTelegramBotUsername(),
-    ])
+    const [campaigns, templates, groups, telegramBot, senders] =
+      await Promise.all([
+        listCampaigns(),
+        listMessageTemplates(),
+        listCustomerGroups(),
+        getTelegramBotUsername(),
+        listWhatsappSenders(),
+      ])
     return {
       campaigns,
       // With a Telegram bot, a template goes to linked customers before
@@ -50,6 +53,7 @@ export const Route = createFileRoute(
           (telegramBot !== null || isSendable(t.status))
       ),
       groups,
+      senders,
     }
   },
   component: CampaignsPage,
@@ -135,6 +139,13 @@ const columns: ColumnDef<CampaignRecord>[] = [
       format(row.original.createdAt, "d MMM yyyy HH:mm", { locale: es }),
   },
   { accessorKey: "templateName", header: "Plantilla" },
+  {
+    id: "club",
+    header: "Club",
+    accessorFn: (row) => row.clubName ?? "",
+    cell: ({ row }) =>
+      row.original.clubName ?? <span className="text-muted-foreground">—</span>,
+  },
   { accessorKey: "recipientCount", header: "Destinatarios" },
   { accessorKey: "skippedCount", header: "Omitidos" },
   {
@@ -152,15 +163,16 @@ const columns: ColumnDef<CampaignRecord>[] = [
 
 function CampaignsPage() {
   const router = useRouter()
-  const { campaigns, templates, groups } = Route.useLoaderData()
+  const { campaigns, templates, groups, senders } = Route.useLoaderData()
   const [open, setOpen] = useState(false)
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        title="Envíos"
         description={
           <>
-            Mensajes a grupos y clientes desde el número de este club. Las
+            Mensajes a grupos y clientes de toda la organización. Las
             promociones solo llegan a quienes las aceptaron.
           </>
         }
@@ -175,6 +187,7 @@ function CampaignsPage() {
               onOpenChange={setOpen}
               templates={templates}
               groups={groups}
+              senders={senders}
               onSent={() => void router.invalidate()}
             />
           </>

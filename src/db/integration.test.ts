@@ -1101,6 +1101,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     // Auth's identity tables and the product catalog (see drizzle/CLAUDE.md).
     const ORGANIZATION_SCOPED = [
       "account",
+      "bot_usage",
       "club",
       "club_member",
       "coach",
@@ -1110,6 +1111,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
       "customer_activity_profile",
       "customer_group",
       "customer_group_member",
+      "message_campaign",
       "message_template",
       "organization_communications",
       "product",
@@ -4811,56 +4813,50 @@ describe.skipIf(!TEST_URL)("database integration", () => {
 
     describe("settings", () => {
       it("starts off, with the defaults", async () => {
-        const { DEFAULT_CLUB_COMMUNICATIONS } =
+        const { DEFAULT_ORGANIZATION_COMMUNICATIONS } =
           await import("@/lib/communications")
-        expect(await m.settings.getOrganizationCommunicationsRecord()).toEqual({
-          enabled: false,
-          faq: "",
-          defaultCountry: "AR",
-        })
-        expect(await m.settings.getClubCommunicationsRecord(CLUB_ID)).toEqual(
-          DEFAULT_CLUB_COMMUNICATIONS
+        expect(await m.settings.getOrganizationCommunicationsRecord()).toEqual(
+          DEFAULT_ORGANIZATION_COMMUNICATIONS
         )
+        expect(await m.settings.getClubFaqRecord(CLUB_ID)).toBe("")
       })
 
-      it("saves only the patched fields, per club", async () => {
-        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
-          enabled: true,
-        })
-        const saved = await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
-          reminderHoursBefore: 6,
-          faq: "Precio: $20.000",
-        })
-        expect(saved).toMatchObject({
-          enabled: true,
-          reminderHoursBefore: 6,
-          faq: "Precio: $20.000",
-          botEnabled: true,
-        })
-        expect(
-          (await m.settings.getClubCommunicationsRecord(CLUB_B_ID)).enabled
-        ).toBe(false)
-      })
-
-      it("refuses reminder hours outside 1–72", async () => {
-        await expect(
-          m.settings.updateClubCommunicationsRecord(CLUB_ID, {
-            reminderHoursBefore: 100,
-          })
-        ).rejects.toMatchObject({
-          cause: { constraint: "club_communications_reminder_hours_check" },
-        })
-      })
-
-      it("turns the organization on and keeps its FAQ", async () => {
+      it("saves only the patched fields", async () => {
         await m.settings.updateOrganizationCommunicationsRecord({
           faq: "Reglas",
+          reminderHoursBefore: 6,
         })
         expect(
           await m.settings.updateOrganizationCommunicationsRecord({
             enabled: true,
           })
-        ).toEqual({ enabled: true, faq: "Reglas", defaultCountry: "AR" })
+        ).toMatchObject({
+          enabled: true,
+          faq: "Reglas",
+          reminderHoursBefore: 6,
+          botEnabled: true,
+        })
+      })
+
+      it("keeps a FAQ per club", async () => {
+        await m.settings.updateClubFaqRecord(CLUB_ID, "Precio: $20.000")
+        await m.settings.updateClubFaqRecord(CLUB_ID, "Precio: $22.000")
+        expect(await m.settings.getClubFaqRecord(CLUB_ID)).toBe(
+          "Precio: $22.000"
+        )
+        expect(await m.settings.getClubFaqRecord(CLUB_B_ID)).toBe("")
+      })
+
+      it("refuses reminder hours outside 1–72", async () => {
+        await expect(
+          m.settings.updateOrganizationCommunicationsRecord({
+            reminderHoursBefore: 100,
+          })
+        ).rejects.toMatchObject({
+          cause: {
+            constraint: "organization_communications_reminder_hours_check",
+          },
+        })
       })
     })
 
@@ -5297,9 +5293,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           { ...booking, customerId: out, date: addDays(today, -2) },
           { ...booking, customerId: noPhone, date: addDays(today, -3) },
           { ...booking, customerId: null, date: addDays(today, -4) },
-          // Outside the period, and another club's: not counted.
+          // Outside the period: not counted.
           { ...booking, customerId: ana, date: addDays(today, -40) },
           { ...booking, customerId: ana, date: addDays(today, 2) },
+          // Another club's counts too.
           {
             ...booking,
             spaceId: COURT_B_ID,
@@ -5309,15 +5306,15 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           },
         ])
 
-        const estimate = await estimateReminderCost(CLUB_ID)
+        const estimate = await estimateReminderCost()
         expect(estimate).toMatchObject({
           days: 30,
-          priced: 2,
+          priced: 3,
           unpriced: 0,
           undeliverable: 0,
           withoutReminder: 3,
         })
-        expect(estimate.total).toBeCloseTo(2 * 0.026)
+        expect(estimate.total).toBeCloseTo(3 * 0.026)
       })
     })
 
@@ -5379,15 +5376,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         await db.delete(schema.conversation)
         await db.delete(schema.whatsappSender)
         await db.delete(schema.telegramBot)
-        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
-          enabled: true,
-        })
-        await m.settings.updateClubCommunicationsRecord(CLUB_B_ID, {
-          enabled: true,
-        })
       })
 
-      const sender = (id: string, clubId: string | null) =>
+      const sender = (id = "own", clubId: string | null = null) =>
         db.insert(schema.whatsappSender).values({
           id,
           clubId,
@@ -5395,6 +5386,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           wabaId: "waba",
           displayPhone: "+54 11 0000-0000",
         })
+      // A contact last written to about a club: their messages are about it.
+      const about = async (clubId: string, contactId = PHONE) => {
+        const { noteOutboundClub } =
+          await import("@/lib/conversation-club.server")
+        await noteOutboundClub("whatsapp", "own", [contactId], clubId)
+      }
       const whatsapp = (
         id: string,
         fields: Partial<Parameters<typeof w.handleWhatsappMessage>[0]> = {}
@@ -5411,8 +5408,8 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           replyToClubId: null,
           ...fields,
         })
-      const listed = async (clubId: string) =>
-        (await c.listConversationRecords(clubId)).map((x) => ({
+      const listed = async () =>
+        (await c.listConversationRecords()).map((x) => ({
           clubId: x.clubId,
           customerId: x.customerId,
           needsAttention: x.needsAttention,
@@ -5429,15 +5426,16 @@ describe.skipIf(!TEST_URL)("database integration", () => {
               }
           )
 
-      it("files a message on a club's own number, with its customer, flagged once", async () => {
-        await sender("own", CLUB_ID)
+      it("files a message with its customer, flagged once", async () => {
+        await sender()
         const ana = await insertCustomer("Ana Gómez", "11 2222-3333")
         const at = new Date("2026-12-18T10:00:00Z")
         await whatsapp("m1", { receivedAt: at })
 
-        const [item] = await c.listConversationRecords(CLUB_ID)
+        const [item] = await c.listConversationRecords()
         expect(item).toMatchObject({
-          clubId: CLUB_ID,
+          clubId: null,
+          clubName: null,
           customerId: ana,
           customerName: "Ana Gómez",
           contactName: "Ana WhatsApp",
@@ -5445,16 +5443,15 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           lastMessageText: "¿Tienen pista mañana?",
           lastMessageDirection: "in",
         })
-        expect(await listed(CLUB_B_ID)).toEqual([])
 
         // Handled, then the same event again: it isn't flagged again.
-        await c.markConversationHandled(CLUB_ID, item.id)
+        await c.markConversationHandled(item.id)
         await whatsapp("m1", { receivedAt: at })
-        expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
+        expect((await listed())[0].needsAttention).toBe(false)
       })
 
-      it("counts the club's conversations needing attention, the latest first", async () => {
-        await sender("own", CLUB_ID)
+      it("counts the conversations needing attention, the latest first", async () => {
+        await sender()
         await insertCustomer("Ana Gómez", "11 2222-3333")
         await whatsapp("m1", {
           contactId: "5491100000001",
@@ -5466,12 +5463,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           contactId: "5491100000002",
           contactName: "Atendido",
         })
-        const handled = (await c.listConversationRecords(CLUB_ID)).find(
+        const handled = (await c.listConversationRecords()).find(
           (x) => x.contactName === "Atendido"
         )
-        await c.markConversationHandled(CLUB_ID, handled!.id)
+        await c.markConversationHandled(handled!.id)
 
-        const attention = await c.conversationAttentionRecord(CLUB_ID)
+        const attention = await c.conversationAttentionRecord()
         expect(attention.count).toBe(2)
         expect(attention.latest.map((x) => x.name)).toEqual([
           "Ana Gómez",
@@ -5480,35 +5477,26 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         expect(attention.latest[0]).toMatchObject({
           lastMessageText: "¿Tienen pista mañana?",
         })
-        expect(await c.conversationAttentionRecord(CLUB_B_ID)).toEqual({
-          count: 0,
-          latest: [],
-        })
       })
 
-      it("finds the club on a shared number: who wrote last, where they book, or every club", async () => {
-        await sender("shared", null)
-        await whatsapp("m1", { senderId: "shared", contactId: "5491100000001" })
-        expect(await listed(CLUB_ID)).toEqual([
+      it("ignores a number that isn't the organization's", async () => {
+        await sender()
+        await whatsapp("m1", { senderId: "other" })
+        expect(await listed()).toEqual([])
+      })
+
+      it("finds the club it's about: who wrote last, where they book, or none yet", async () => {
+        await sender()
+        await whatsapp("m1", { contactId: "5491100000001" })
+        expect(await listed()).toEqual([
           { clubId: null, customerId: null, needsAttention: true },
         ])
-        expect(await listed(CLUB_B_ID)).toHaveLength(1)
 
-        const { noteOutboundClub } =
-          await import("@/lib/conversation-club.server")
-        await noteOutboundClub(
-          "whatsapp",
-          "shared",
-          ["5491100000002"],
-          CLUB_B_ID
-        )
-        await whatsapp("m2", { senderId: "shared", contactId: "5491100000002" })
+        await about(CLUB_B_ID, "5491100000002")
+        await whatsapp("m2", { contactId: "5491100000002" })
         expect(
-          (await listed(CLUB_B_ID)).filter((x) => x.clubId === CLUB_B_ID)
+          (await listed()).filter((x) => x.clubId === CLUB_B_ID)
         ).toHaveLength(1)
-        expect(
-          (await listed(CLUB_ID)).filter((x) => x.clubId === CLUB_B_ID)
-        ).toEqual([])
 
         const ana = await insertCustomer("Ana", "11 2222-3333")
         const { todayInZone } = await import("@/lib/tz")
@@ -5523,14 +5511,31 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           clubId: CLUB_ID,
           date: todayInZone(DEFAULT_RESERVATION_SETTINGS.timezone),
         })
-        await whatsapp("m3", { senderId: "shared" })
-        expect(
-          (await listed(CLUB_ID)).filter((x) => x.customerId === ana)
-        ).toEqual([{ clubId: CLUB_ID, customerId: ana, needsAttention: true }])
+        await whatsapp("m3")
+        expect((await listed()).filter((x) => x.customerId === ana)).toEqual([
+          { clubId: CLUB_ID, customerId: ana, needsAttention: true },
+        ])
+      })
+
+      it("starts a chat on a club's own number about that club", async () => {
+        await sender("own", CLUB_B_ID)
+        await whatsapp("m1")
+        // The only number: the inbox doesn't say which.
+        expect((await c.listConversationRecords())[0]).toMatchObject({
+          clubId: CLUB_B_ID,
+          senderPhone: null,
+        })
+        await sender("shared")
+        await whatsapp("m2", { senderId: "shared" })
+        const both = await c.listConversationRecords()
+        expect(new Set(both.map((x) => x.clubId))).toEqual(
+          new Set([CLUB_B_ID, null])
+        )
+        expect(both.every((x) => x.senderPhone !== null)).toBe(true)
       })
 
       it("opts a phone out with BAJA and answers it, without flagging", async () => {
-        await sender("own", CLUB_ID)
+        await sender()
         await insertCustomer("Ana", "11 2222-3333")
         await whatsapp("m1", { body: "  Baja!! " })
 
@@ -5552,16 +5557,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           metadata: { purpose: "keyword" },
         })
         expect(posted()[0].text).toContain("ALTA")
-        expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
+        expect((await listed())[0].needsAttention).toBe(false)
       })
 
       it("sends staff replies in the window, and refuses them after 24 hours", async () => {
-        await sender("own", CLUB_ID)
+        await sender()
+        await about(CLUB_ID)
         const { userId } = await insertStaff()
         await whatsapp("m1")
-        const [item] = await c.listConversationRecords(CLUB_ID)
+        const [item] = await c.listConversationRecords()
         const key = randomUUID()
-        await replies.sendConversationReply(CLUB_ID, userId, item.id, {
+        await replies.sendConversationReply(userId, item.id, {
           text: "Sí, a las 19",
           key,
         })
@@ -5570,7 +5576,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           idempotencyKey: `staff:${key}`,
           metadata: { purpose: "staff", clubId: CLUB_ID },
         })
-        expect((await c.listConversationRecords(CLUB_ID))[0]).toMatchObject({
+        expect((await c.listConversationRecords())[0]).toMatchObject({
           needsAttention: false,
           takenOver: true,
           lastMessageDirection: "out",
@@ -5581,23 +5587,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           .update(schema.conversation)
           .set({ lastInboundAt: new Date(Date.now() - 25 * 3600 * 1000) })
         await expect(
-          replies.sendConversationReply(CLUB_ID, userId, item.id, {
+          replies.sendConversationReply(userId, item.id, {
             text: "¿Seguís ahí?",
             key: randomUUID(),
           })
         ).rejects.toMatchObject({ code: "errors.conversation.windowClosed" })
-        await expect(
-          replies.sendConversationReply(CLUB_B_ID, userId, item.id, {
-            text: "Otro club",
-            key: randomUUID(),
-          })
-        ).rejects.toMatchObject({ code: "errors.conversation.notFound" })
       })
 
       it("sends templates only as the phone's consent allows, under any of its keys", async () => {
         await db.delete(schema.whatsappContact)
         await db.delete(schema.messageTemplate)
-        await sender("own", CLUB_ID)
+        await sender()
         const { userId } = await insertStaff()
         await insertCustomer("Ana", "11 2222-3333")
         const template = (category: "marketing" | "utility") =>
@@ -5616,23 +5616,21 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         const marketing = await template("marketing")
         const utility = await template("utility")
         await whatsapp("m1")
-        const [item] = await c.listConversationRecords(CLUB_ID)
+        const [item] = await c.listConversationRecords()
         const send = (templateId: string) =>
-          replies.sendConversationTemplate(CLUB_ID, userId, item.id, {
+          replies.sendConversationTemplate(userId, item.id, {
             templateId,
             key: randomUUID(),
           })
 
-        expect((await c.getConversationRecord(CLUB_ID, item.id)).consent).toBe(
-          "unknown"
-        )
+        expect((await c.getConversationRecord(item.id)).consent).toBe("unknown")
         await expect(send(marketing)).rejects.toMatchObject({
           code: "errors.conversation.noConsent",
         })
         await send(utility)
-        expect(
-          (await c.listConversationRecords(CLUB_ID))[0].lastMessageText
-        ).toBe("Hola Ana, ¿te sirve otro horario?")
+        expect((await c.listConversationRecords())[0].lastMessageText).toBe(
+          "Hola Ana, ¿te sirve otro horario?"
+        )
 
         // Staff opt the customer out from the drawer: the digits as typed,
         // without the country code the conversation's number has.
@@ -5642,7 +5640,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           "staff",
           userId
         )
-        expect((await c.getConversationRecord(CLUB_ID, item.id)).consent).toBe(
+        expect((await c.getConversationRecord(item.id)).consent).toBe(
           "opted_out"
         )
         await expect(send(utility)).rejects.toMatchObject({
@@ -5654,28 +5652,129 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         await send(marketing)
       })
 
-      it("keeps a club with communications off out of the inbox", async () => {
-        await sender("shared", null)
+      it("fills a template with the picked club, else the conversation's", async () => {
+        await db.delete(schema.messageTemplate)
+        await sender()
         const { userId } = await insertStaff()
-        await whatsapp("m1", { senderId: "shared" })
-        const [item] = await c.listConversationRecords(CLUB_ID)
-        await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
-          enabled: false,
-        })
-        expect(await listed(CLUB_ID)).toEqual([])
-        expect(await listed(CLUB_B_ID)).toHaveLength(1)
-
-        // Its own conversations stay readable, but it can't write.
-        await db
-          .update(schema.conversation)
-          .set({ clubId: CLUB_ID })
-          .where(eq(schema.conversation.id, item.id))
-        await expect(
-          replies.sendConversationReply(CLUB_ID, userId, item.id, {
-            text: "Hola",
+        const [{ id: templateId }] = await db
+          .insert(schema.messageTemplate)
+          .values({
+            name: "t-club",
+            purpose: "broadcast",
+            category: "utility",
+            body: "Hola {cliente}, te esperamos en {club} hoy.",
+            status: "approved",
+            serviceTemplateId: "svc-club",
+          })
+          .returning({ id: schema.messageTemplate.id })
+        await whatsapp("m1")
+        const [item] = await c.listConversationRecords()
+        const send = (clubId?: string) =>
+          replies.sendConversationTemplate(userId, item.id, {
+            templateId,
+            clubId,
             key: randomUUID(),
           })
-        ).rejects.toMatchObject({ code: "errors.communications.clubDisabled" })
+        await expect(send()).rejects.toMatchObject({
+          code: "errors.campaign.clubRequired",
+        })
+        await expect(send("nope")).rejects.toMatchObject({
+          code: "errors.club.notFound",
+        })
+        await send(CLUB_B_ID)
+        const [sent] = await c.listConversationRecords()
+        expect(sent.clubId).toBe(CLUB_B_ID)
+        expect(sent.lastMessageText).toContain(`en ${sent.clubName} hoy`)
+        // Now it has a club, so none has to be picked.
+        await send()
+      })
+
+      it("sends a broadcast, about a club only when its template is", async () => {
+        const campaigns = await import("@/lib/message-campaigns.server")
+        await db.delete(schema.messageCampaign)
+        await db.delete(schema.messageTemplate)
+        await sender()
+        const { userId } = await insertStaff()
+        const ana = await insertCustomer("Ana", "11 2222-3333")
+        const template = async (name: string, body: string) =>
+          (
+            await db
+              .insert(schema.messageTemplate)
+              .values({
+                name,
+                purpose: "broadcast",
+                category: "utility",
+                body,
+                status: "approved",
+                serviceTemplateId: `svc-${name}`,
+              })
+              .returning({ id: schema.messageTemplate.id })
+          )[0].id
+        const general = {
+          templateId: await template("general", "Hola {cliente}, novedades."),
+          groupIds: [],
+          customerIds: [ana],
+          clubId: CLUB_ID,
+        }
+        const ofClub = {
+          ...general,
+          templateId: await template("club", "Hola {cliente}, en {club} hay."),
+          clubId: CLUB_B_ID,
+        }
+
+        await campaigns.sendCampaignRecord(randomUUID(), userId, general)
+        expect(await db.select().from(schema.conversation)).toEqual([])
+        await expect(
+          campaigns.previewCampaign({ ...ofClub, clubId: null })
+        ).rejects.toMatchObject({ code: "errors.campaign.clubRequired" })
+        const id = randomUUID()
+        await campaigns.sendCampaignRecord(id, userId, ofClub)
+
+        const listedCampaigns = await campaigns.listCampaignRecords()
+        expect(
+          listedCampaigns.map((x) => [x.templateName, x.clubName !== null])
+        ).toEqual([
+          ["club", true],
+          ["general", false],
+        ])
+        // The answer to it is about that club.
+        await whatsapp("m1")
+        expect((await listed())[0].clubId).toBe(CLUB_B_ID)
+      })
+
+      it("sends a broadcast from the club's number, or the one picked", async () => {
+        const campaigns = await import("@/lib/message-campaigns.server")
+        await db.delete(schema.messageTemplate)
+        await sender("a", CLUB_ID)
+        await sender("b", CLUB_B_ID)
+        const ana = await insertCustomer("Ana", "11 2222-3333")
+        const request = async (name: string, body: string) => ({
+          templateId: (
+            await db
+              .insert(schema.messageTemplate)
+              .values({
+                name,
+                purpose: "broadcast",
+                category: "utility",
+                body,
+                status: "approved",
+                serviceTemplateId: `svc-${name}`,
+              })
+              .returning({ id: schema.messageTemplate.id })
+          )[0].id,
+          groupIds: [],
+          customerIds: [ana],
+        })
+        const general = await request("general", "Hola {cliente}, novedades.")
+        await expect(campaigns.previewCampaign(general)).rejects.toMatchObject({
+          code: "errors.campaign.senderRequired",
+        })
+        const from = async (
+          r: Parameters<typeof campaigns.previewCampaign>[0]
+        ) => (await campaigns.previewCampaign(r)).sender?.id
+        expect(await from({ ...general, senderId: "a" })).toBe("a")
+        const ofClub = await request("club", "Hola {cliente}, en {club} hay.")
+        expect(await from({ ...ofClub, clubId: CLUB_B_ID })).toBe("b")
       })
 
       describe("the assistant (customer-assistant.server)", () => {
@@ -5715,13 +5814,14 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           return new MockLanguageModelV4({ doGenerate: results })
         }
         // An inbound message filed, as the event handler leaves it.
-        const arrive = async (id: string, senderId = "own") => {
+        const arrive = async (id: string, clubId: string | null = CLUB_ID) => {
+          if (clubId) await about(clubId)
           const receivedAt = new Date()
           const filed = await inbound.recordInboundMessage(
             {
               id,
               channel: "whatsapp",
-              senderId,
+              senderId: "own",
               contactId: PHONE,
               contactName: "Ana WhatsApp",
               body: "¿Tienen pista mañana?",
@@ -5740,15 +5840,13 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           await db.delete(schema.botUsage)
           await m.settings.updateOrganizationCommunicationsRecord({
             enabled: true,
-          })
-          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
             botEnabled: true,
             botDailyLimit: 500,
           })
         })
 
-        it("answers, clears the flag and counts the club's day", async () => {
-          await sender("own", CLUB_ID)
+        it("answers, clears the flag and counts the day", async () => {
+          await sender()
           const msg = await arrive("m1")
           const mock = await model(
             says("¡Hola! Sí, mañana hay lugar a las 19.")
@@ -5767,7 +5865,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             idempotencyKey: "assistant:m1",
             metadata: { purpose: "assistant", clubId: CLUB_ID },
           })
-          expect((await c.listConversationRecords(CLUB_ID))[0]).toMatchObject({
+          expect((await c.listConversationRecords())[0]).toMatchObject({
             needsAttention: false,
             takenOver: false,
             lastMessageDirection: "out",
@@ -5791,7 +5889,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
 
         it("hands off: the customer is told and the conversation stays flagged", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const msg = await arrive("m1")
           expect(
             await a.answerConversation(msg.conversationId, msg, {
@@ -5806,11 +5904,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             purpose: "assistant",
             handOffReason: "Un reclamo",
           })
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          expect((await listed())[0].needsAttention).toBe(true)
         })
 
         it("hands off when the answer promises it without calling handOff", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const msg = await arrive("m1")
           const text = "Perfecto, ya lo gestiono con el club."
           expect(
@@ -5824,11 +5922,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
               handOffReason: "Le dijo al cliente que el club le va a responder",
             },
           })
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          expect((await listed())[0].needsAttention).toBe(true)
         })
 
         it("hands off when the model fails, so the customer isn't left waiting", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const msg = await arrive("m1")
           const { MockLanguageModelV4 } = await import("ai/test")
           const failing = new MockLanguageModelV4({
@@ -5844,7 +5942,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             metadata: { handOffReason: "No pudo responder" },
           })
           expect(posted()[0].text).toContain("equipo del club")
-          expect((await c.listConversationRecords(CLUB_ID))[0]).toMatchObject({
+          expect((await c.listConversationRecords())[0]).toMatchObject({
             needsAttention: true,
             lastMessageDirection: "out",
           })
@@ -5853,7 +5951,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         it("counts the hour right in any time zone", async () => {
           const { claimConversationReply } =
             await import("@/lib/bot-usage.server")
-          await sender("own", CLUB_ID)
+          await sender()
           const msg = await arrive("m1")
           const zone = process.env.TZ
           // pg sends a Date in the process's zone: the window's start must
@@ -5872,7 +5970,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
 
         it("stays out when taken over, switched off, or a newer message came", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const { userId } = await insertStaff()
           const first = await arrive("m1")
           const second = await arrive("m2")
@@ -5882,7 +5980,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             })
           ).toBe("skipped")
 
-          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          await m.settings.updateOrganizationCommunicationsRecord({
             botEnabled: false,
           })
           expect(
@@ -5891,35 +5989,25 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             })
           ).toBe("off")
 
-          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          await m.settings.updateOrganizationCommunicationsRecord({
             botEnabled: true,
           })
           const third = await arrive("m3")
-          await c.setConversationTakenOver(
-            CLUB_ID,
-            userId,
-            third.conversationId,
-            true
-          )
+          await c.setConversationTakenOver(userId, third.conversationId, true)
           expect(
             await a.answerConversation(third.conversationId, third, {
               model: await model(says("Hola")),
             })
           ).toBe("skipped")
           expect(posted()).toEqual([])
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          expect((await listed())[0].needsAttention).toBe(true)
         })
 
         it("answers the last message once the conversation is handed back", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const { userId } = await insertStaff()
           const msg = await arrive("m1")
-          await c.setConversationTakenOver(
-            CLUB_ID,
-            userId,
-            msg.conversationId,
-            true
-          )
+          await c.setConversationTakenOver(userId, msg.conversationId, true)
           expect(
             await a.answerConversation(msg.conversationId, msg, {
               model: await model(says("Hola")),
@@ -5927,13 +6015,12 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           ).toBe("skipped")
 
           const before = await c.setConversationTakenOver(
-            CLUB_ID,
             userId,
             msg.conversationId,
             false
           )
           // Still unanswered: only the assistant's answer clears it.
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          expect((await listed())[0].needsAttention).toBe(true)
           thread = [
             {
               id: "m1",
@@ -5952,7 +6039,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             text: "Sí, a las 19.",
             idempotencyKey: "assistant:m1",
           })
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(false)
+          expect((await listed())[0].needsAttention).toBe(false)
           // Handed back again: that message was answered already.
           expect(
             await a.answerLatestMessage(before, {
@@ -5962,7 +6049,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
 
         it("doesn't answer on hand-back once staff wrote last or the window closed", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const msg = await arrive("m1")
           const [row] = await db
             .select()
@@ -6000,7 +6087,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         })
 
         it("counts nothing when there's no text of the customer's to answer", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const msg = await arrive("m1")
           // An audio after the assistant's last answer: no text to read.
           thread = [
@@ -6020,11 +6107,11 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             .select({ replies: schema.conversation.botRepliesInWindow })
             .from(schema.conversation)
           expect(row.replies).toBe(0)
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          expect((await listed())[0].needsAttention).toBe(true)
         })
 
-        it("stops at the conversation's hourly and the club's daily limit", async () => {
-          await sender("own", CLUB_ID)
+        it("stops at the conversation's hourly and the daily limit", async () => {
+          await sender()
           const first = await arrive("m1")
           await db.update(schema.conversation).set({
             botRepliesInWindow: 10,
@@ -6039,7 +6126,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           await db
             .update(schema.conversation)
             .set({ botRepliesInWindow: 0, botWindowStartedAt: null })
-          await m.settings.updateClubCommunicationsRecord(CLUB_ID, {
+          await m.settings.updateOrganizationCommunicationsRecord({
             botDailyLimit: 1,
           })
           const second = await arrive("m2")
@@ -6055,18 +6142,17 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             })
           ).toBe("limited")
           expect(posted()).toHaveLength(1)
-          expect((await listed(CLUB_ID))[0].needsAttention).toBe(true)
+          expect((await listed())[0].needsAttention).toBe(true)
         })
 
-        it("moves a shared number's conversation to the club the hand-off is for", async () => {
-          await sender("shared", null)
+        it("moves the conversation to the club the hand-off is for", async () => {
+          await sender()
           const [clubB] = await db
             .select({ name: schema.club.name })
             .from(schema.club)
             .where(eq(schema.club.id, CLUB_B_ID))
-          const msg = await arrive("m1", "shared")
+          const msg = await arrive("m1")
           thread = [{ direction: "in", body: `Mañana 19 en ${clubB.name}` }]
-          await db.update(schema.conversation).set({ clubId: CLUB_ID })
           expect(
             await a.answerConversation(msg.conversationId, msg, {
               model: await model(
@@ -6083,15 +6169,14 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             clubId: CLUB_B_ID,
             handOffReason: `${clubB.name}: Mañana 19:00`,
           })
-          expect(await listed(CLUB_ID)).toEqual([])
-          expect((await listed(CLUB_B_ID))[0]).toMatchObject({
+          expect((await listed())[0]).toMatchObject({
             clubId: CLUB_B_ID,
             needsAttention: true,
           })
         })
 
         it("doesn't hand off a booking for a club nobody named", async () => {
-          await sender("own", CLUB_ID)
+          await sender()
           const [clubB] = await db
             .select({ name: schema.club.name })
             .from(schema.club)
@@ -6114,61 +6199,111 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           expect(posted()[0].metadata).not.toHaveProperty("handOffReason")
         })
 
-        it("keeps a club's own number with it, naming the other club", async () => {
-          await sender("own", CLUB_ID)
-          const [clubB] = await db
+        it("takes a booking on a club's own number as that club's", async () => {
+          await sender("own", CLUB_B_ID)
+          const [clubA] = await db
             .select({ name: schema.club.name })
             .from(schema.club)
-            .where(eq(schema.club.id, CLUB_B_ID))
-          const msg = await arrive("m1")
-          thread = [{ direction: "in", body: `Mañana 19 en ${clubB.name}` }]
-          await a.answerConversation(msg.conversationId, msg, {
-            model: await model(
-              calls("handOff", {
-                reason: "Mañana 19:00",
-                club: clubB.name,
-                booking: true,
-              }),
-              says("El club te va a confirmar por acá.")
-            ),
-          })
-          expect(posted()[0].metadata).toMatchObject({
-            clubId: CLUB_ID,
-            handOffReason: `${clubB.name}: Mañana 19:00`,
-          })
-          expect((await listed(CLUB_ID))[0].clubId).toBe(CLUB_ID)
-        })
-
-        it("asks which club on a shared number, and keeps the one chosen", async () => {
-          await sender("shared", null)
-          const msg = await arrive("m1", "shared")
-          expect((await listed(CLUB_ID))[0].clubId).toBeNull()
-          const [clubB] = await db
-            .select({ name: schema.club.name })
-            .from(schema.club)
-            .where(eq(schema.club.id, CLUB_B_ID))
+            .where(eq(schema.club.id, CLUB_ID))
+          const booking = { reason: "Mañana 19:00", booking: true }
+          const msg = await arrive("m1", null)
           const mock = await model(
-            calls("chooseClub", { club: clubB.name }),
-            says(`Listo, ${clubB.name}. ¿En qué te ayudo?`)
+            calls("handOff", booking),
+            says("El club te va a confirmar por acá.")
           )
           expect(
-            await a.answerConversation(msg.conversationId, msg, {
-              model: mock,
-            })
-          ).toBe("answered")
+            await a.answerConversation(msg.conversationId, msg, { model: mock })
+          ).toBe("handedOff")
           expect(JSON.stringify(mock.doGenerateCalls[0].prompt)).toContain(
-            "por cuál sede"
+            "escribe al número de"
           )
-          // It gets the club's details to answer with right away.
-          expect(JSON.stringify(mock.doGenerateCalls[1].prompt)).toContain(
-            "Lunes: "
+          expect(posted()[0].metadata.clubId).toBe(CLUB_B_ID)
+
+          // Once another club came up, the model has to say which.
+          const next = await arrive("m2", null)
+          thread = [{ direction: "in", body: `¿Y en ${clubA.name}?` }]
+          const unsure = await model(
+            calls("handOff", booking),
+            calls("handOff", { ...booking, club: clubA.name }),
+            says("El club te va a confirmar por acá.")
           )
-          expect(posted()[0].metadata).toMatchObject({
-            purpose: "assistant",
-            clubId: CLUB_B_ID,
+          await a.answerConversation(next.conversationId, next, {
+            model: unsure,
           })
-          expect((await listed(CLUB_B_ID))[0].clubId).toBe(CLUB_B_ID)
-          expect(await listed(CLUB_ID)).toEqual([])
+          expect(JSON.stringify(unsure.doGenerateCalls[1].prompt)).toContain(
+            "falta la sede"
+          )
+          expect(posted().at(-1)?.metadata.clubId).toBe(CLUB_ID)
+        })
+
+        it("knows every club's FAQ, whichever the conversation is about", async () => {
+          await sender()
+          await m.settings.updateClubFaqRecord(CLUB_ID, "Hora: $20.000")
+          await m.settings.updateClubFaqRecord(CLUB_B_ID, "Hora: $25.000")
+          for (const [id, clubId] of [
+            ["m1", null],
+            ["m2", CLUB_ID],
+          ] as const) {
+            const msg = await arrive(id, clubId)
+            const mock = await model(says("Depende de la sede."))
+            expect(
+              await a.answerConversation(msg.conversationId, msg, {
+                model: mock,
+              })
+            ).toBe("answered")
+            const prompt = JSON.stringify(mock.doGenerateCalls[0].prompt)
+            expect(prompt).toContain("Hora: $20.000")
+            expect(prompt).toContain("Hora: $25.000")
+            expect((await listed())[0].clubId).toBe(clubId)
+          }
+        })
+
+        it("looks in the number's club, unless asked for another or all", async () => {
+          const { buildCustomerTools } =
+            await import("@/lib/ai/customer-tools.server")
+          const { todayInZone } = await import("@/lib/tz")
+          const clubs = [
+            { id: CLUB_ID, name: "Sede Alfa", address: "" },
+            { id: CLUB_B_ID, name: "Sede Beta", address: "" },
+          ]
+          const date = todayInZone(DEFAULT_RESERVATION_SETTINGS.timezone)
+          const searched = async (homeClubId: string | null, name?: string) => {
+            const { availability } = buildCustomerTools({
+              clubs,
+              homeClubId,
+              customerIds: [],
+              thread: [],
+              now: new Date(),
+              onHandOff: () => {},
+            })
+            const result = await availability.execute(
+              { date, club: name },
+              { toolCallId: "t", messages: [], context: {} }
+            )
+            return (result as { clubs: { club: string }[] }).clubs.map(
+              (x) => x.club
+            )
+          }
+          expect(await searched(CLUB_B_ID)).toEqual(["Sede Beta"])
+          expect(await searched(CLUB_B_ID, "Alfa")).toEqual(["Sede Alfa"])
+          expect(await searched(CLUB_B_ID, "todas")).toHaveLength(2)
+          expect(await searched(null)).toHaveLength(2)
+
+          // Having looked in every club, it offers them instead of booking.
+          const handOffs: string[] = []
+          const tools = buildCustomerTools({
+            clubs,
+            homeClubId: CLUB_B_ID,
+            customerIds: [],
+            thread: ["Quiero reservar a las 20"],
+            now: new Date(),
+            onHandOff: ({ reason }) => handOffs.push(reason),
+          })
+          const options = { toolCallId: "t", messages: [], context: {} }
+          const booking = { reason: "Hoy 20:00", booking: true }
+          await tools.availability.execute({ date, club: "todas" }, options)
+          await tools.handOff.execute(booking, options)
+          expect(handOffs).toEqual([])
         })
 
         it("tells every club's free times and the customer's bookings in them", async () => {
@@ -6263,10 +6398,10 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           },
           { customerIds: [], needsAttention: true }
         )
-        const [item] = await c.listConversationRecords(CLUB_ID)
+        const [item] = await c.listConversationRecords()
         expect(item.window.open).toBe(true)
         const ana = await insertCustomer("Ana", "11 2222-3333")
-        await c.linkConversationCustomer(CLUB_ID, item.id, ana)
+        await c.linkConversationCustomer(item.id, ana)
         expect(
           await db
             .select({
@@ -6275,7 +6410,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             })
             .from(schema.telegramContact)
         ).toEqual([{ customerId: ana, chatId: "42" }])
-        expect((await listed(CLUB_ID))[0].customerId).toBe(ana)
+        expect((await listed())[0].customerId).toBe(ana)
       })
     })
   })

@@ -19,7 +19,7 @@ import type { Channel, Direction } from "@/lib/conversations"
 // One customer's chat with one of the organization's senders (a WhatsApp
 // number or the Telegram bot), for the inbox. The messages live in the
 // communications service; this keeps what the inbox sorts and filters by.
-// Organization-scoped: a shared number spans clubs, so club_id is data (the
+// Organization-scoped: the number and the bot span its clubs, so club_id is data (the
 // club the conversation is about, null until known), not the tenant key.
 export const conversation = pgTable(
   "conversation",

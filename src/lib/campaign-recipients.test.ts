@@ -179,6 +179,10 @@ describe("broadcast values", () => {
     })
   })
 
+  it("fills only the recipient without a club", () => {
+    expect(broadcastValues(null, "Lucía")).toEqual({ cliente: "Lucía" })
+  })
+
   it("names the club values a template needs that are empty", () => {
     expect(
       missingClubValues(["cliente", "direccion", "telefono_club"], club)

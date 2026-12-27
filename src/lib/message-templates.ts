@@ -59,6 +59,20 @@ const CLUB_VARIABLES = [
   "telefono_club",
 ] as const satisfies readonly TemplateVariable[]
 
+// Filled from a club's profile, so a message using one is about that club.
+const CLUB_DETAILS: readonly TemplateVariable[] = [
+  "club",
+  "direccion",
+  "telefono_club",
+]
+
+/** Whether a body needs a club to fill it in. */
+export function usesClubDetails(body: string): boolean {
+  return templateVariables(body).some((name) =>
+    (CLUB_DETAILS as readonly string[]).includes(name)
+  )
+}
+
 // The variables each purpose can fill: a broadcast isn't about a booking.
 const PURPOSE_VARIABLES: Record<TemplatePurpose, readonly TemplateVariable[]> =
   {

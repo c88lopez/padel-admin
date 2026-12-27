@@ -17,13 +17,12 @@ import {
   BOT_DAILY_LIMIT,
   PHONE_COUNTRY_CODES,
   REMINDER_HOURS,
-  SENDER_MODES,
 } from "@/lib/communications"
-import type { PhoneCountry, SenderMode } from "@/lib/communications"
+import type { PhoneCountry } from "@/lib/communications"
 
-// The organization's WhatsApp communications: the module's switch and the FAQ
-// the assistant uses in every club. One row per organization, defaults until
-// its first save (src/lib/communications.ts).
+// The organization's communications: the module's switch, the assistant, the
+// reservation reminders and the FAQ the assistant uses in every club. One row
+// per organization, defaults until its first save (src/lib/communications.ts).
 export const organizationCommunications = pgTable(
   "organization_communications",
   {
@@ -35,6 +34,14 @@ export const organizationCommunications = pgTable(
       .$type<PhoneCountry>()
       .notNull()
       .default("AR"),
+    botEnabled: boolean("bot_enabled").notNull().default(true),
+    botDailyLimit: integer("bot_daily_limit")
+      .notNull()
+      .default(BOT_DAILY_LIMIT.default),
+    remindersEnabled: boolean("reminders_enabled").notNull().default(true),
+    reminderHoursBefore: integer("reminder_hours_before")
+      .notNull()
+      .default(REMINDER_HOURS.default),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())
@@ -47,57 +54,41 @@ export const organizationCommunications = pgTable(
       t.defaultCountry,
       PHONE_COUNTRY_CODES
     ),
+    check(
+      "organization_communications_reminder_hours_check",
+      sql`${t.reminderHoursBefore} BETWEEN ${sql.raw(String(REMINDER_HOURS.min))} AND ${sql.raw(String(REMINDER_HOURS.max))}`
+    ),
+    check(
+      "organization_communications_bot_daily_limit_check",
+      sql`${t.botDailyLimit} BETWEEN ${sql.raw(String(BOT_DAILY_LIMIT.min))} AND ${sql.raw(String(BOT_DAILY_LIMIT.max))}`
+    ),
   ]
 )
 
-// A club's side: its own switch, assistant, FAQ and reservation reminders.
-// One row per club, defaults until its first save.
+// What the assistant knows about one club: its prices, schedules and how to
+// get there. The only setting that differs by club.
 export const clubCommunications = pgTable(
   "club_communications",
   {
     clubId: text("club_id")
       .primaryKey()
       .references(() => club.id, { onDelete: "cascade" }),
-    enabled: boolean("enabled").notNull().default(false),
-    senderMode: text("sender_mode")
-      .$type<SenderMode>()
-      .notNull()
-      .default("organization"),
-    botEnabled: boolean("bot_enabled").notNull().default(true),
     faq: text("faq").notNull().default(""),
-    remindersEnabled: boolean("reminders_enabled").notNull().default(true),
-    reminderHoursBefore: integer("reminder_hours_before")
-      .notNull()
-      .default(REMINDER_HOURS.default),
-    botDailyLimit: integer("bot_daily_limit")
-      .notNull()
-      .default(BOT_DAILY_LIMIT.default),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())
       .notNull(),
   },
-  (t) => [
-    clubIsolation(),
-    oneOf("club_communications_sender_mode_check", t.senderMode, SENDER_MODES),
-    check(
-      "club_communications_reminder_hours_check",
-      sql`${t.reminderHoursBefore} BETWEEN ${sql.raw(String(REMINDER_HOURS.min))} AND ${sql.raw(String(REMINDER_HOURS.max))}`
-    ),
-    check(
-      "club_communications_bot_daily_limit_check",
-      sql`${t.botDailyLimit} BETWEEN ${sql.raw(String(BOT_DAILY_LIMIT.min))} AND ${sql.raw(String(BOT_DAILY_LIMIT.max))}`
-    ),
-  ]
+  () => [clubIsolation()]
 )
 
 export type ClubCommunicationsRow = typeof clubCommunications.$inferSelect
 
 // The organization's WhatsApp numbers, provisioned by the app's owners through
 // the platform API, which also registers them in the communications service
-// (the row's id is the service's sender id). A number with no club is the
-// organization's shared one; one with a club is that club's own. Organization
-// scoped like conversations will be: club_id is data, not the tenant key.
+// (the row's id is the service's sender id). One with a club is that club's
+// own, and its chats start out about it; one without is for every club.
+// Organization scoped, like conversations: club_id is data, not the tenant key.
 export const whatsappSender = pgTable(
   "whatsapp_sender",
   {

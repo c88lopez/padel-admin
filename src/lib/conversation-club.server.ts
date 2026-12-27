@@ -3,9 +3,8 @@ import { conversation } from "@/db/schema"
 import type { Channel } from "@/lib/conversations"
 
 /**
- * Remembers which club wrote last to these contacts on a sender that several
- * clubs use, so their answers land in that club's inbox. Creates the
- * conversations without a message: the inbox lists them once someone writes.
+ * Remembers which club the last message to these contacts was about, so their
+ * answers are filed under it. Creates the conversations without a message: the inbox lists them once someone writes.
  */
 export async function noteOutboundClub(
   channel: Channel,

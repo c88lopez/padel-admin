@@ -1,9 +1,14 @@
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { conversation, customer, whatsappContact } from "@/db/schema"
+import {
+  club,
+  conversation,
+  customer,
+  whatsappContact,
+  whatsappSender,
+} from "@/db/schema"
 import type { Conversation } from "@/db/schema"
-import { getClubCommunicationsRecord } from "@/lib/communication-settings.server"
-import { latestConsent, resolveSender } from "@/lib/communications"
+import { latestConsent } from "@/lib/communications"
 import type { WhatsappConsent } from "@/lib/communications"
 import * as service from "@/lib/communications-service.server"
 import { conversationName, replyWindow } from "@/lib/conversations"
@@ -13,11 +18,10 @@ import { AppError } from "@/lib/errors"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { chatRows, getTelegramBot, linkChat } from "@/lib/telegram.server"
 import { customersWithPhone } from "@/lib/whatsapp-contacts.server"
-import { getClubSenders } from "@/lib/whatsapp-senders.server"
 
 // The inbox (Comunicaciones → Conversaciones), no auth: one row per chat
-// between a customer and one of the organization's senders, what a club sees
-// of them, and what staff do with them. Inbound messages are filed by
+// between a customer and one of the organization's senders, and what staff do
+// with them. Inbound messages are filed by
 // conversation-inbound.server.ts and staff messages sent by
 // conversation-replies.server.ts; the messages themselves are read from the
 // service. See "Conversations" in the workspace's communications.plan.md.
@@ -35,48 +39,17 @@ export interface ConversationListItem {
   contactName: string
   customerId: string | null
   customerName: string | null
-  // Null while the conversation shows in every club using the sender.
+  // The club it's about, or null while that isn't known.
   clubId: string | null
+  clubName: string | null
+  // The WhatsApp number they wrote to, when the organization has several.
+  senderPhone: string | null
   needsAttention: boolean
   takenOver: boolean
   lastMessageAt: Date | null
   lastMessageText: string
   lastMessageDirection: Direction | null
   window: ReplyWindow
-}
-
-/**
- * The senders a club writes from: its WhatsApp number and the bot. None while
- * its communications are off, so it doesn't see other clubs' unassigned chats.
- */
-async function clubSenderIds(clubId: string): Promise<string[]> {
-  const settings = await getClubCommunicationsRecord(clubId)
-  if (!settings.enabled) return []
-  const sender = resolveSender(
-    settings.senderMode,
-    await getClubSenders(clubId)
-  )
-  const bot = await getTelegramBot()
-  return [sender?.id, bot?.id].filter((id): id is string => Boolean(id))
-}
-
-// A club sees its conversations, and those on its senders whose club isn't
-// known yet. conversation isn't club-scoped (a shared number spans clubs), so
-// this filter is the club scoping.
-function visibleIn(clubId: string, senderIds: string[]) {
-  const unassigned =
-    senderIds.length > 0
-      ? and(
-          isNull(conversation.clubId),
-          inArray(conversation.senderId, senderIds)
-        )
-      : undefined
-  return and(
-    inOrganization(),
-    unassigned
-      ? or(eq(conversation.clubId, clubId), unassigned)
-      : eq(conversation.clubId, clubId)
-  )
 }
 
 const listColumns = {
@@ -87,6 +60,10 @@ const listColumns = {
   customerId: conversation.customerId,
   customerName: customer.fullName,
   clubId: conversation.clubId,
+  clubName: club.name,
+  senderPhone: sql<
+    string | null
+  >`CASE WHEN (SELECT count(*) FROM ${whatsappSender} s WHERE s.organization_id = ${conversation.organizationId}) > 1 THEN ${whatsappSender.displayPhone} END`,
   needsAttention: conversation.needsAttention,
   takenOverAt: conversation.takenOverAt,
   lastMessageAt: conversation.lastMessageAt,
@@ -100,6 +77,8 @@ const selectList = () =>
     .select(listColumns)
     .from(conversation)
     .leftJoin(customer, eq(customer.id, conversation.customerId))
+    .leftJoin(club, eq(club.id, conversation.clubId))
+    .leftJoin(whatsappSender, eq(whatsappSender.id, conversation.senderId))
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number]
 
@@ -115,16 +94,11 @@ function toListItem(row: ListRow, now: Date): ConversationListItem {
 // The inbox shows this many conversations, the ones needing attention first.
 const INBOX_SIZE = 200
 
-export async function listConversationRecords(
-  clubId: string
-): Promise<ConversationListItem[]> {
+export async function listConversationRecords(): Promise<
+  ConversationListItem[]
+> {
   const rows = await selectList()
-    .where(
-      and(
-        visibleIn(clubId, await clubSenderIds(clubId)),
-        sql`${conversation.lastMessageAt} IS NOT NULL`
-      )
-    )
+    .where(and(inOrganization(), isNotNull(conversation.lastMessageAt)))
     .orderBy(
       desc(conversation.needsAttention),
       desc(conversation.lastMessageAt)
@@ -150,14 +124,9 @@ export interface ConversationAttention {
 // The notifications menu lists this many; the count covers them all.
 const ATTENTION_LATEST = 5
 
-/** The conversations of a club's inbox that need staff: a hand-off, a flag. */
-export async function conversationAttentionRecord(
-  clubId: string
-): Promise<ConversationAttention> {
-  const where = and(
-    visibleIn(clubId, await clubSenderIds(clubId)),
-    eq(conversation.needsAttention, true)
-  )
+/** The conversations that need staff: a hand-off, a flag. */
+export async function conversationAttentionRecord(): Promise<ConversationAttention> {
+  const where = and(inOrganization(), eq(conversation.needsAttention, true))
   const [rows, [total]] = await Promise.all([
     selectList()
       .where(where)
@@ -179,20 +148,12 @@ export async function conversationAttentionRecord(
   }
 }
 
-export async function requireClubConversation(
-  clubId: string,
-  id: string
-): Promise<Conversation> {
+export async function requireConversation(id: string): Promise<Conversation> {
   const row = (
     await db
       .select()
       .from(conversation)
-      .where(
-        and(
-          eq(conversation.id, id),
-          visibleIn(clubId, await clubSenderIds(clubId))
-        )
-      )
+      .where(and(eq(conversation.id, id), inOrganization()))
   ).at(0)
   if (!row) throw conversationError("notFound", "Esa conversación ya no está.")
   return row
@@ -255,11 +216,10 @@ export async function candidateCustomers(
 const THREAD_PAGE = 50
 
 export async function getConversationRecord(
-  clubId: string,
   id: string,
   cursor?: string
 ): Promise<ConversationDetail> {
-  let row = await requireClubConversation(clubId, id)
+  let row = await requireConversation(id)
   // A customer created for this phone since (Crear cliente) is who it is.
   if (!row.customerId && row.channel === "whatsapp") {
     const matched = await customersWithPhone(row.contactId)
@@ -294,12 +254,11 @@ export async function getConversationRecord(
  * answer clears it.
  */
 export async function setConversationTakenOver(
-  clubId: string,
   userId: string,
   id: string,
   takenOver: boolean
 ): Promise<Conversation> {
-  const row = await requireClubConversation(clubId, id)
+  const row = await requireConversation(id)
   await db
     .update(conversation)
     .set(
@@ -322,11 +281,8 @@ export async function setConversationTakenOver(
 }
 
 /** Clears the flag once someone dealt with it, without answering here. */
-export async function markConversationHandled(
-  clubId: string,
-  id: string
-): Promise<void> {
-  const row = await requireClubConversation(clubId, id)
+export async function markConversationHandled(id: string): Promise<void> {
+  const row = await requireConversation(id)
   await db
     .update(conversation)
     .set({ needsAttention: false, updatedAt: new Date() })
@@ -338,11 +294,10 @@ export async function markConversationHandled(
  * the customer, so their messages go there from now on.
  */
 export async function linkConversationCustomer(
-  clubId: string,
   id: string,
   customerId: string
 ): Promise<void> {
-  const row = await requireClubConversation(clubId, id)
+  const row = await requireConversation(id)
   await requireOrganizationCustomer(customerId)
   if (row.channel === "telegram") {
     const bot = await getTelegramBot()

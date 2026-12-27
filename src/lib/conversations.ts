@@ -2,7 +2,7 @@
  * The inbox's rules (Comunicaciones → Conversaciones): which club a
  * conversation is about, whether a WhatsApp reply can still be free text,
  * and what the keywords answer. Pure, so client and server share them. See
- * "Conversations" and "Shared number: which club?" in the workspace's
+ * "Conversations" and "Which club?" in the workspace's
  * communications.plan.md.
  */
 import type { OptKeyword } from "@/lib/opt-keywords"
@@ -19,30 +19,30 @@ export const REPLY_MAX_LENGTH = 4096
 export interface ClubClues {
   // The club of the message a reply answers (its metadata.clubId).
   replyToClubId: string | null
-  // The club whose own number received it, when it isn't the shared one.
-  senderClubId: string | null
   // The club the conversation is about so far: the last one to write.
   currentClubId: string | null
+  // The club whose own number they wrote to.
+  senderClubId: string | null
   // The clubs where the conversation's customers have bookings.
   bookingClubIds: readonly string[]
-  // The clubs that use the number or bot and have the module on.
+  // The organization's active clubs.
   candidateClubIds: readonly string[]
 }
 
 /**
- * The club an inbound message belongs to, or null when it can't be told
- * yet: the conversation then shows in every club that uses the number. In
- * order: the club of the message being answered, the club's own number,
- * the conversation's club, the one club the customer books in, the only
- * club using the number.
+ * The club an inbound message is about, or null when it can't be told yet.
+ * In order: the club of the message being answered, the conversation's club,
+ * the club whose number it came in on, the one club the customer books in,
+ * the organization's only club.
  */
 export function resolveConversationClub(clues: ClubClues): string | null {
   const candidates = new Set(clues.candidateClubIds)
   if (clues.replyToClubId && candidates.has(clues.replyToClubId))
     return clues.replyToClubId
-  if (clues.senderClubId) return clues.senderClubId
   if (clues.currentClubId && candidates.has(clues.currentClubId))
     return clues.currentClubId
+  if (clues.senderClubId && candidates.has(clues.senderClubId))
+    return clues.senderClubId
   const booked = [...new Set(clues.bookingClubIds)].filter((id) =>
     candidates.has(id)
   )

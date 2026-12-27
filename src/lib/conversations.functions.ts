@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { startAssistantOnHandBack } from "@/lib/ai/customer-assistant.server"
-import { currentClubId, requireClubId, requireSession } from "@/lib/auth.server"
+import { requireSession } from "@/lib/auth.server"
 import {
   getOrganizationCommunicationsRecord,
   requireCommunications,
@@ -28,21 +28,16 @@ export type {
   ConversationListItem,
 } from "@/lib/conversations.server"
 
-// The active club's inbox (Comunicaciones → Conversaciones): Owner and Admin.
+// The organization's inbox (Comunicaciones → Conversaciones): Owner and Admin.
 
 const id = z.string().min(1)
 const sendKey = z.uuid()
 
-async function inboxScope() {
-  const session = await requireCommunications()
-  return {
-    userId: session.user.id,
-    clubId: await requireClubId("communications:manage"),
-  }
-}
-
 export const listConversations = createServerFn({ method: "GET" }).handler(
-  async () => listConversationRecords((await inboxScope()).clubId)
+  async () => {
+    await requireCommunications()
+    return listConversationRecords()
+  }
 )
 
 const NO_ATTENTION = { count: 0, latest: [] }
@@ -56,16 +51,17 @@ export const getConversationAttention = createServerFn({
   if (!can(session.user.role, "communications:manage")) return NO_ATTENTION
   if (!(await getOrganizationCommunicationsRecord()).enabled)
     return NO_ATTENTION
-  return conversationAttentionRecord(await currentClubId())
+  return conversationAttentionRecord()
 })
 
 export const getConversation = createServerFn({ method: "GET" })
   .validator((data: unknown) =>
     z.object({ id, cursor: z.string().min(1).max(500).optional() }).parse(data)
   )
-  .handler(async ({ data }) =>
-    getConversationRecord((await inboxScope()).clubId, data.id, data.cursor)
-  )
+  .handler(async ({ data }) => {
+    await requireCommunications()
+    return getConversationRecord(data.id, data.cursor)
+  })
 
 export const replyToConversation = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
@@ -78,17 +74,19 @@ export const replyToConversation = createServerFn({ method: "POST" })
       .parse(data)
   )
   .handler(async ({ data }) => {
-    const { clubId, userId } = await inboxScope()
-    await sendConversationReply(clubId, userId, data.id, data)
+    const { user } = await requireCommunications()
+    await sendConversationReply(user.id, data.id, data)
   })
 
 export const sendTemplateToConversation = createServerFn({ method: "POST" })
   .validator((data: unknown) =>
-    z.object({ id, key: sendKey, templateId: id }).parse(data)
+    z
+      .object({ id, key: sendKey, templateId: id, clubId: id.nullish() })
+      .parse(data)
   )
   .handler(async ({ data }) => {
-    const { clubId, userId } = await inboxScope()
-    await sendConversationTemplate(clubId, userId, data.id, data)
+    const { user } = await requireCommunications()
+    await sendConversationTemplate(user.id, data.id, data)
   })
 
 export const setConversationTaken = createServerFn({ method: "POST" })
@@ -96,28 +94,21 @@ export const setConversationTaken = createServerFn({ method: "POST" })
     z.object({ id, takenOver: z.boolean() }).parse(data)
   )
   .handler(async ({ data }) => {
-    const { clubId, userId } = await inboxScope()
-    const row = await setConversationTakenOver(
-      clubId,
-      userId,
-      data.id,
-      data.takenOver
-    )
+    const { user } = await requireCommunications()
+    const row = await setConversationTakenOver(user.id, data.id, data.takenOver)
     if (row.takenOverAt && !data.takenOver) startAssistantOnHandBack(row)
   })
 
 export const markConversationDone = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ id }).parse(data))
   .handler(async ({ data }) => {
-    await markConversationHandled((await inboxScope()).clubId, data.id)
+    await requireCommunications()
+    await markConversationHandled(data.id)
   })
 
 export const linkConversation = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ id, customerId: id }).parse(data))
   .handler(async ({ data }) => {
-    await linkConversationCustomer(
-      (await inboxScope()).clubId,
-      data.id,
-      data.customerId
-    )
+    await requireCommunications()
+    await linkConversationCustomer(data.id, data.customerId)
   })

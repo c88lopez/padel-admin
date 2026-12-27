@@ -1,8 +1,8 @@
 import { gateway, generateText, isStepCount } from "ai"
 import type { LanguageModel } from "ai"
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm"
+import { and, eq, isNull, ne, or } from "drizzle-orm"
 import { db } from "@/db"
-import { club, conversation } from "@/db/schema"
+import { conversation } from "@/db/schema"
 import type { Conversation } from "@/db/schema"
 import { withClubScope, withOrganizationScope } from "@/db/tenant"
 import {
@@ -19,23 +19,20 @@ import {
   modelThread,
   promisesStaff,
 } from "@/lib/assistant"
-import type { AssistantClub, ClubPlace } from "@/lib/assistant"
-import {
-  buildChooseClubTools,
-  buildCustomerTools,
-} from "@/lib/ai/customer-tools.server"
+import type { AssistantClub } from "@/lib/assistant"
+import { buildCustomerTools } from "@/lib/ai/customer-tools.server"
 import type { HandOff } from "@/lib/ai/customer-tools.server"
+import { ownSender } from "@/lib/conversation-inbound.server"
 import {
   addBotTokens,
-  claimClubReply,
   claimConversationReply,
+  claimDailyReply,
 } from "@/lib/bot-usage.server"
 import {
-  getClubCommunicationsRecord,
+  getClubFaqRecord,
   getOrganizationCommunicationsRecord,
 } from "@/lib/communication-settings.server"
 import * as service from "@/lib/communications-service.server"
-import { senderClubs } from "@/lib/conversation-inbound.server"
 import {
   conversationMetadata,
   messagePreview,
@@ -46,6 +43,10 @@ import { requireOrganizationCustomer } from "@/lib/customers.server"
 import { logger } from "@/lib/logger.server"
 import { loadBroadcastClub } from "@/lib/message-campaigns.server"
 import { recordBotReply } from "@/lib/metrics.server"
+import {
+  listActiveClubs,
+  organizationTimeZone,
+} from "@/lib/organization-clubs.server"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { getOrganizationRecord } from "@/lib/organizations.server"
 import { weekdayLabel } from "@/lib/reservation-settings"
@@ -68,7 +69,7 @@ const MODEL = process.env.AI_ASSISTANT_MODEL || "openai/gpt-5-mini"
 export type AssistantOutcome =
   // Not this message's turn: taken over, a newer one came, or already taken.
   | "skipped"
-  // The assistant is off for the club (or there's no model configured).
+  // The assistant is off (or there's no model configured).
   | "off"
   | "limited"
   | "answered"
@@ -158,63 +159,31 @@ function todayText(timezone: string, now: Date, receivedAt: Date) {
   }
 }
 
-/**
- * The organization's active clubs, where any of its customers can play: with
- * communications on or not, since only their free times are told.
- */
-async function organizationClubs(): Promise<ClubPlace[]> {
-  const rows = await db
-    .select({ id: club.id })
-    .from(club)
-    .where(
-      and(
-        eq(club.organizationId, organizationScope()),
-        eq(club.status, "active")
-      )
-    )
-    .orderBy(asc(club.name))
+/** The organization's active clubs, with what the assistant can tell of each. */
+async function organizationClubs(): Promise<AssistantClub[]> {
   return Promise.all(
-    rows.map(({ id }) =>
+    (await listActiveClubs()).map(({ id }) =>
       withClubScope(id, async () => {
-        const { name, address } = await loadBroadcastClub(id)
-        return { id, name, address }
+        const [profile, { hours }, faq] = await Promise.all([
+          loadBroadcastClub(id),
+          getReservationSettingsRecord(id),
+          getClubFaqRecord(id),
+        ])
+        return { id, ...profile, hours, faq }
       })
     )
   )
 }
 
-// The clubs a shared number's conversation can be set to, when its club isn't
-// known. None when the assistant is off in all of them.
-async function choosableClubs(
-  row: Conversation,
-  clubs: readonly ClubPlace[]
-): Promise<ClubPlace[]> {
-  const candidates = (await senderClubs(row.channel, row.senderId))?.candidates
-  const choosable = clubs.filter((c) => candidates?.includes(c.id))
-  const enabled = await Promise.all(
-    choosable.map(({ id }) =>
-      withClubScope(
-        id,
-        async () => (await getClubCommunicationsRecord(id)).botEnabled
-      )
-    )
-  )
-  return enabled.some(Boolean) ? choosable : []
-}
-
 /**
- * Moves a conversation to the club its hand-off is for, so that club's staff
- * get it: only on a shared number that club uses (a club's own number stays
- * with it, and the reason names the other club). Returns the club it's in.
+ * Moves a conversation to the club its hand-off is for, unless staff took it
+ * meanwhile. Returns the club it's in.
  */
 async function moveToHandOffClub(
   row: Conversation,
   clubId: string
 ): Promise<string | null> {
   if (clubId === row.clubId) return clubId
-  const sender = await senderClubs(row.channel, row.senderId)
-  if (!sender || sender.senderClubId || !sender.candidates.includes(clubId))
-    return null
   const moved = await db
     .update(conversation)
     .set({ clubId, updatedAt: new Date() })
@@ -223,22 +192,9 @@ async function moveToHandOffClub(
   return moved.length > 0 ? clubId : null
 }
 
-/** What the assistant can tell about a club. */
-async function clubDetails(clubId: string): Promise<AssistantClub> {
-  return withClubScope(clubId, async () => {
-    const [profile, { hours }, { faq }] = await Promise.all([
-      loadBroadcastClub(clubId),
-      getReservationSettingsRecord(clubId),
-      getClubCommunicationsRecord(clubId),
-    ])
-    return { ...profile, hours, faq }
-  })
-}
-
 interface Plan {
-  clubId: string | null
   system: string
-  tools: ReturnType<typeof buildCustomerTools | typeof buildChooseClubTools>
+  tools: ReturnType<typeof buildCustomerTools>
 }
 
 async function planReply(
@@ -248,74 +204,35 @@ async function planReply(
   thread: readonly string[],
   onHandOff: (handOff: HandOff) => void
 ): Promise<Plan | "off" | "limited"> {
+  const settings = await getOrganizationCommunicationsRecord()
+  if (!settings.botEnabled) return "off"
   const organization =
     (await getOrganizationRecord(organizationScope()))?.name ?? ""
-  const { faq: organizationFaq } = await getOrganizationCommunicationsRecord()
+  if (!(await claimConversationReply(row.id, now))) return "limited"
+  if (!(await claimDailyReply(settings.botDailyLimit, now))) return "limited"
+
   const customers = await customersOf(row)
   const clubs = await organizationClubs()
-  const tools = {
-    clubs,
-    customerIds: customers.map((c) => c.id),
-    thread,
-    now,
-    onHandOff,
-  }
-  const base = {
-    clubs,
-    organization,
-    organizationFaq,
-    channel: row.channel,
-    customers: customers.map((c) => c.fullName),
-  }
-
-  if (!row.clubId) {
-    const choosable = await choosableClubs(row, clubs)
-    if (choosable.length < 2) return "off"
-    if (!(await claimConversationReply(row.id, now))) return "limited"
-    const [{ id: firstId }] = choosable
-    const { timezone } = await withClubScope(firstId, () =>
-      getReservationSettingsRecord(firstId)
-    )
-    return {
-      clubId: null,
-      system: assistantInstructions({
-        ...base,
-        ...todayText(timezone, now, receivedAt),
-      }),
-      tools: buildChooseClubTools({
-        ...tools,
-        choosable,
-        onChooseClub: async (clubId) => {
-          await db
-            .update(conversation)
-            .set({ clubId, updatedAt: new Date() })
-            .where(
-              and(eq(conversation.id, row.id), isNull(conversation.clubId))
-            )
-          return clubDetails(clubId)
-        },
-      }),
-    }
-  }
-
-  const clubId = row.clubId
-  const settings = await getClubCommunicationsRecord(clubId)
-  if (!settings.enabled || !settings.botEnabled) return "off"
-  if (!(await claimConversationReply(row.id, now))) return "limited"
-  if (!(await claimClubReply(clubId, settings.botDailyLimit, now)))
-    return "limited"
-  const [details, { timezone }] = await Promise.all([
-    clubDetails(clubId),
-    getReservationSettingsRecord(clubId),
-  ])
+  const sender = await ownSender(row.channel, row.senderId)
+  const home = clubs.find((c) => c.id === sender?.clubId)
   return {
-    clubId,
     system: assistantInstructions({
-      ...base,
-      ...todayText(timezone, now, receivedAt),
-      club: details,
+      clubs,
+      homeClub: home?.name,
+      organization,
+      organizationFaq: settings.faq,
+      channel: row.channel,
+      customers: customers.map((c) => c.fullName),
+      ...todayText(await organizationTimeZone(), now, receivedAt),
     }),
-    tools: buildCustomerTools(tools),
+    tools: buildCustomerTools({
+      clubs,
+      homeClubId: home?.id,
+      customerIds: customers.map((c) => c.id),
+      thread,
+      now,
+      onHandOff,
+    }),
   }
 }
 
@@ -398,7 +315,7 @@ export async function answerConversation(
     } catch (err) {
       logger.warn({ err, conversationId }, "customer assistant failed")
     } finally {
-      if (plan.clubId) await addBotTokens(plan.clubId, state.tokens, now)
+      await addBotTokens(state.tokens, now)
     }
     // Without an answer it still hands off, so the customer isn't left
     // waiting in silence: told staff will write, and left flagged for them.
@@ -409,7 +326,7 @@ export async function answerConversation(
     const clubId =
       (state.handOffClubId &&
         (await moveToHandOffClub(row, state.handOffClubId))) ||
-      (plan.clubId ?? (await currentClubId(conversationId)))
+      row.clubId
     try {
       await service.sendMessage(organizationScope(), {
         senderId: row.senderId,
@@ -451,23 +368,13 @@ export async function answerConversation(
     return handedOff ? "handedOff" : "answered"
   }
 
-  const outcome = row.clubId
-    ? await withClubScope(row.clubId, run)
-    : await run()
+  const outcome = await run()
   recordBotReply({
     club: row.clubId ?? "unknown",
     outcome,
     tokens: state.tokens,
   })
   return outcome
-}
-
-async function currentClubId(conversationId: string): Promise<string | null> {
-  const rows = await db
-    .select({ clubId: conversation.clubId })
-    .from(conversation)
-    .where(eq(conversation.id, conversationId))
-  return rows.at(0)?.clubId ?? null
 }
 
 /**

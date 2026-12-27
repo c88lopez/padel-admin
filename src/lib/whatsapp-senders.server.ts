@@ -1,7 +1,7 @@
-import { and, asc, eq, isNull, ne } from "drizzle-orm"
+import { and, asc, eq, ne, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db } from "@/db"
-import { whatsappSender } from "@/db/schema"
+import { club, whatsappSender } from "@/db/schema"
 import type { WhatsappSender } from "@/db/schema"
 import { ApiError } from "@/lib/api-auth"
 import { getClubRecord } from "@/lib/clubs.server"
@@ -9,19 +9,19 @@ import * as service from "@/lib/communications-service.server"
 import type { SenderSummary } from "@/lib/communications"
 import { organizationScope } from "@/lib/organization-scope.server"
 
-// The organization's WhatsApp numbers (no auth). The platform API provisions
-// them, registering each in the communications service with the row's id; the
-// app only reads them. One without a club is the organization's shared
-// number, one with a club is that club's own.
+// The organization's WhatsApp numbers (no auth): one for every club, one per
+// club, or both. The platform API provisions them, registering each in the
+// communications service with the row's id; the app only reads them.
 
 const metaId = z.string().regex(/^\d{1,32}$/, "Want Meta's numeric id.")
 
-export const senderInput = z.object({
+// Strict: a misspelled clubId is refused, not read as a number for every club.
+export const senderInput = z.strictObject({
+  // null: the number for every club.
+  clubId: z.string().min(1).nullable().default(null),
   wabaId: metaId,
   displayPhone: z.string().trim().min(1).max(32),
   label: z.string().trim().max(100).default(""),
-  // null: the organization's shared number.
-  clubId: z.string().min(1).nullable().default(null),
 })
 export type SenderInput = z.output<typeof senderInput>
 
@@ -59,29 +59,25 @@ export function listSenderRecords(): Promise<SenderRecord[]> {
     .orderBy(asc(whatsappSender.createdAt))
 }
 
-const summary = (s: SenderRecord): SenderSummary => ({
-  id: s.id,
-  displayPhone: s.displayPhone,
-  label: s.label,
-})
-
-/** The two numbers a club can send from: the shared one and its own. */
-export async function getClubSenders(clubId: string): Promise<{
-  organization: SenderSummary | null
-  club: SenderSummary | null
-}> {
-  const senders = await listSenderRecords()
-  const shared = senders.find((s) => s.clubId === null)
-  const own = senders.find((s) => s.clubId === clubId)
-  return {
-    organization: shared ? summary(shared) : null,
-    club: own ? summary(own) : null,
-  }
+/** The same numbers as the app shows them, the one for every club first. */
+export function listSenders(): Promise<SenderSummary[]> {
+  return db
+    .select({
+      id: whatsappSender.id,
+      displayPhone: whatsappSender.displayPhone,
+      label: whatsappSender.label,
+      clubId: whatsappSender.clubId,
+      clubName: club.name,
+    })
+    .from(whatsappSender)
+    .leftJoin(club, eq(club.id, whatsappSender.clubId))
+    .where(inOrganization())
+    .orderBy(sql`${club.name} asc nulls first`)
 }
 
 /**
  * The WhatsApp Business Account the organization's templates are submitted
- * to: its numbers', which all share one (the platform API enforces it).
+ * to: its numbers', which all share one.
  */
 export async function organizationWabaId(): Promise<string | null> {
   const senders = await listSenderRecords()
@@ -109,6 +105,7 @@ export async function putSenderRecord(
         and(inOrganization(), ne(whatsappSender.phoneNumberId, phoneNumberId))
       )
       .for("update")
+    // Its clubs share the templates, which Meta reviews per account.
     if (others.some((s) => s.wabaId !== input.wabaId))
       throw new ApiError(
         409,
@@ -119,7 +116,7 @@ export async function putSenderRecord(
         409,
         input.clubId
           ? "The club already has its own number."
-          : "The organization already has a shared number."
+          : "The organization already has a number for every club."
       )
 
     const existing = (
@@ -190,14 +187,4 @@ export async function deleteSenderRecord(phoneNumberId: string): Promise<void> {
     if (error.status !== 404) throw error
   }
   await db.delete(whatsappSender).where(eq(whatsappSender.id, sender.id))
-}
-
-/** The organization's shared number, for Settings → Organización. */
-export async function getSharedSender(): Promise<SenderSummary | null> {
-  const shared = await db
-    .select(columns)
-    .from(whatsappSender)
-    .where(and(inOrganization(), isNull(whatsappSender.clubId)))
-  const first = shared.at(0)
-  return first ? summary(first) : null
 }

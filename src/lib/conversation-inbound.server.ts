@@ -1,12 +1,13 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { club, conversation, reservation, whatsappSender } from "@/db/schema"
+import { conversation, reservation } from "@/db/schema"
 import { withClubScope } from "@/db/tenant"
-import { getClubCommunicationsRecord } from "@/lib/communication-settings.server"
 import { messagePreview, resolveConversationClub } from "@/lib/conversations"
 import type { Channel } from "@/lib/conversations"
+import { listActiveClubs } from "@/lib/organization-clubs.server"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { getTelegramBot } from "@/lib/telegram.server"
+import { listSenderRecords } from "@/lib/whatsapp-senders.server"
 
 // Files the service's inbound messages in their conversations (the inbox's
 // side of message.received events): which club and customer each one is
@@ -15,65 +16,18 @@ import { getTelegramBot } from "@/lib/telegram.server"
 // How far back a customer's bookings count as "they book in this club".
 const BOOKING_LOOKBACK_DAYS = 365
 
-/** The clubs of the organization with the module on, and their settings. */
-async function clubsWithCommunications() {
-  const clubs = await db
-    .select({ id: club.id })
-    .from(club)
-    .where(
-      and(
-        eq(club.organizationId, organizationScope()),
-        eq(club.status, "active")
-      )
-    )
-  const settings = await Promise.all(
-    clubs.map(async ({ id }) => ({
-      id,
-      settings: await withClubScope(id, () => getClubCommunicationsRecord(id)),
-    }))
-  )
-  return settings.filter((c) => c.settings.enabled)
-}
-
-interface SenderClubs {
-  // The club whose own number it is.
-  senderClubId: string | null
-  // Every club the sender writes for.
-  candidates: string[]
-}
-
-/** The clubs a sender serves, or null when the sender isn't the organization's. */
-export async function senderClubs(
+/**
+ * One of the organization's senders, with the club whose own number it is
+ * (none for its bot or a number for every club). Null when it isn't one.
+ */
+export async function ownSender(
   channel: Channel,
   senderId: string
-): Promise<SenderClubs | null> {
-  if (channel === "telegram") {
-    const bot = await getTelegramBot()
-    if (bot?.id !== senderId) return null
-    const clubs = await clubsWithCommunications()
-    return { senderClubId: null, candidates: clubs.map((c) => c.id) }
-  }
-  const sender = (
-    await db
-      .select({ clubId: whatsappSender.clubId })
-      .from(whatsappSender)
-      .where(
-        and(
-          eq(whatsappSender.id, senderId),
-          eq(whatsappSender.organizationId, organizationScope())
-        )
-      )
-  ).at(0)
-  if (!sender) return null
-  if (sender.clubId)
-    return { senderClubId: sender.clubId, candidates: [sender.clubId] }
-  const clubs = await clubsWithCommunications()
-  return {
-    senderClubId: null,
-    candidates: clubs
-      .filter((c) => c.settings.senderMode === "organization")
-      .map((c) => c.id),
-  }
+): Promise<{ clubId: string | null } | null> {
+  if (channel === "telegram")
+    return (await getTelegramBot())?.id === senderId ? { clubId: null } : null
+  const own = (await listSenderRecords()).find((s) => s.id === senderId)
+  return own ? { clubId: own.clubId } : null
 }
 
 /** The clubs, among the candidates, where the customers have booked lately. */
@@ -126,9 +80,10 @@ export async function recordInboundMessage(
   message: InboundMessage,
   options: { customerIds: readonly string[]; needsAttention: boolean }
 ): Promise<{ conversationId: string; isNew: boolean } | null> {
-  const clubs = await senderClubs(message.channel, message.senderId)
-  if (!clubs) return null
-  const booked = await bookingClubIds(options.customerIds, clubs.candidates)
+  const sender = await ownSender(message.channel, message.senderId)
+  if (!sender) return null
+  const clubIds = (await listActiveClubs()).map((c) => c.id)
+  const booked = await bookingClubIds(options.customerIds, clubIds)
   const key = {
     organizationId: organizationScope(),
     senderId: message.senderId,
@@ -167,10 +122,10 @@ export async function recordInboundMessage(
       .set({
         clubId: resolveConversationClub({
           replyToClubId: message.replyToClubId,
-          senderClubId: clubs.senderClubId,
           currentClubId: existing.clubId,
+          senderClubId: sender.clubId,
           bookingClubIds: booked,
-          candidateClubIds: clubs.candidates,
+          candidateClubIds: clubIds,
         }),
         customerId,
         ...(message.contactName ? { contactName: message.contactName } : {}),

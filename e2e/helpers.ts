@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test"
-import type { Locator, Page } from "@playwright/test"
+import type { APIRequestContext, Locator, Page } from "@playwright/test"
 
 // Storage state for specs that start signed out.
 export const SIGNED_OUT_STATE = { cookies: [], origins: [] }
@@ -239,6 +239,27 @@ export async function useNorthBranch(
     .addCookies([
       { name: "active_club_id", value: NORTH_CLUB_ID, url: baseURL ?? "" },
     ])
+}
+
+const SENDERS = `/api/platform/organizations/${DEFAULT_ORGANIZATION_ID}/whatsapp-senders`
+export const ORGANIZATION_PHONE = "+54 9 11 5555 0000"
+
+// The organization's number for every club, through the platform API. There's
+// only one, so the specs that need it share it, whichever registers it first (two
+// at once make one of them answer 409: it asks again). Returns its id.
+export async function organizationSender(
+  request: APIRequestContext
+): Promise<string> {
+  let id = ""
+  await expect(async () => {
+    const put = await request.put(`${SENDERS}/1000000000001`, {
+      headers: { authorization: `Bearer ${PLATFORM_API_KEY}` },
+      data: { wabaId: "200000000000001", displayPhone: ORGANIZATION_PHONE },
+    })
+    expect([200, 201]).toContain(put.status())
+    id = ((await put.json()) as { id: string }).id
+  }).toPass({ timeout: 10_000 })
+  return id
 }
 
 // Runs an action that saves through a server function, and waits for the save

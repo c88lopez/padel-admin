@@ -5,6 +5,7 @@ import {
   COMMUNICATIONS_EVENTS_SECRET,
   DEFAULT_ORGANIZATION_ID,
   FAKE_COMMUNICATIONS_URL,
+  NORTH_CLUB_ID,
   openDrawer,
   openRowMenu,
   PLATFORM_API_KEY,
@@ -190,22 +191,14 @@ test("a broadcast reaches them on Telegram before WhatsApp approves it", async (
   page,
   request,
 }) => {
-  await page.goto("/communications/settings")
-  await waitForHydration(page)
-  const clubSwitch = page.getByRole("switch", {
-    name: "Comunicaciones del club",
-  })
-  if ((await clubSwitch.getAttribute("aria-checked")) !== "true") {
-    await clubSwitch.click()
-    await expect(clubSwitch).toHaveAttribute("aria-checked", "true")
-  }
-
   await page.goto("/communications/templates")
   await waitForHydration(page)
   const editor = await openDrawer(page, "Nueva plantilla")
   await editor.getByLabel("Nombre").fill(TEMPLATE)
   await selectOption(page, editor, "Categoría", "Promoción")
-  await editor.getByLabel("Mensaje").fill(`Hola {cliente}, promo ${run}.`)
+  await editor
+    .getByLabel("Mensaje")
+    .fill(`Hola {cliente}, promo ${run} en {club}.`)
   await editor.getByRole("button", { name: "Crear plantilla" }).click()
   await expect(page.getByText("Plantilla creada")).toBeVisible()
 
@@ -218,6 +211,8 @@ test("a broadcast reaches them on Telegram before WhatsApp approves it", async (
     "Plantilla",
     `${TEMPLATE} · Promoción · solo Telegram hasta que WhatsApp la apruebe`
   )
+  // The template names a club: it asks which.
+  await selectOption(page, drawer, "Club", "North Branch")
   await drawer.getByLabel("Clientes").fill(CUSTOMER)
   await drawer.getByLabel(new RegExp(CUSTOMER)).check()
   await drawer.getByRole("button", { name: "Revisar" }).click()
@@ -230,9 +225,10 @@ test("a broadcast reaches them on Telegram before WhatsApp approves it", async (
   const promo = (await messagesTo(request, CHAT_ID)).find((m) =>
     m.body.includes(`promo ${run}`)
   )
-  expect(promo?.body).toBe(`Hola ${CUSTOMER}, promo ${run}.`)
+  expect(promo?.body).toBe(`Hola ${CUSTOMER}, promo ${run} en North Branch.`)
   expect(promo?.metadata).toMatchObject({
     purpose: "broadcast",
+    clubId: NORTH_CLUB_ID,
     channel: "telegram",
     chatId: CHAT_ID,
   })
@@ -247,7 +243,7 @@ test("their log shows the Telegram messages", async ({ page }) => {
   const log = page.getByRole("dialog")
   const promo = log
     .getByRole("listitem")
-    .filter({ hasText: `Hola ${CUSTOMER}, promo ${run}.` })
+    .filter({ hasText: `Hola ${CUSTOMER}, promo ${run} en North Branch.` })
   await expect(promo).toBeVisible()
   await expect(promo.getByText("Telegram", { exact: true })).toBeVisible()
   await expect(log.getByText("Bot de Telegram").first()).toBeVisible()

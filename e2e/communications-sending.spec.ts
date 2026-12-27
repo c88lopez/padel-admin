@@ -6,8 +6,11 @@ import {
   DEFAULT_ORGANIZATION_ID,
   FAKE_COMMUNICATIONS_URL,
   loginAs,
+  NORTH_CLUB_ID,
   openDrawer,
   openRowMenu,
+  ORGANIZATION_PHONE,
+  organizationSender,
   PLATFORM_API_KEY,
   selectOption,
   SIGNED_OUT_STATE,
@@ -25,7 +28,6 @@ const auth = { authorization: `Bearer ${PLATFORM_API_KEY}` }
 const WABA_ID = "200000000000001"
 // Unique per run, since the fake service outlives a local run's database.
 const run = `${Date.now()}`
-const PHONE_NUMBER_ID = `1${run}`
 const TEMPLATE = `E2E Aviso ${run}`
 const TEXT = `Hola {cliente}, hoy cerramos temprano (${run}).`
 
@@ -102,46 +104,50 @@ async function templateRow(page: Page) {
   return page.getByRole("row", { name: new RegExp(TEMPLATE) })
 }
 
-test("the platform API registers the organization's shared number", async ({
+test("the platform API registers numbers, for every club or one", async ({
+  page,
   request,
 }) => {
+  await enableCommunications(page)
   expect((await request.get(SENDERS)).status()).toBe(404)
 
-  const put = await request.put(`${SENDERS}/${PHONE_NUMBER_ID}`, {
-    headers: auth,
-    data: { wabaId: WABA_ID, displayPhone: "+54 9 11 5555 0000", clubId: null },
-  })
-  expect(put.status()).toBe(201)
+  const id = await organizationSender(request)
+
+  const put = async (data: Record<string, unknown>) =>
+    (
+      await request.put(`${SENDERS}/9${run}`, {
+        headers: auth,
+        data: { wabaId: WABA_ID, displayPhone: "+1", ...data },
+      })
+    ).status()
+  // There's already one for every club, clubs must exist, and all the
+  // numbers share a business account.
+  expect(await put({})).toBe(409)
+  expect(await put({ clubId: "any" })).toBe(404)
+  expect(await put({ clubId: NORTH_CLUB_ID, wabaId: "2999" })).toBe(409)
+  expect(await put({ clubId: NORTH_CLUB_ID })).toBe(201)
 
   const list = await request.get(SENDERS, { headers: auth })
   expect((await list.json()) as unknown).toEqual({
-    // The inbox spec adds North Branch's own number meanwhile.
-    senders: expect.arrayContaining([
+    senders: [
       expect.objectContaining({
-        phoneNumberId: PHONE_NUMBER_ID,
+        id,
         clubId: null,
-        displayPhone: "+54 9 11 5555 0000",
+        displayPhone: ORGANIZATION_PHONE,
       }),
-    ]),
+      expect.objectContaining({ clubId: NORTH_CLUB_ID, displayPhone: "+1" }),
+    ],
   })
 
-  // The organization's numbers share one business account, and it has one
-  // shared number.
-  const otherWaba = await request.put(`${SENDERS}/9${run}`, {
-    headers: auth,
-    data: { wabaId: "300", displayPhone: "+1", clubId: null },
-  })
-  expect(otherWaba.status()).toBe(409)
-  const secondShared = await request.put(`${SENDERS}/9${run}`, {
-    headers: auth,
-    data: { wabaId: WABA_ID, displayPhone: "+1", clubId: null },
-  })
-  expect(secondShared.status()).toBe(409)
-  const unknownClub = await request.put(`${SENDERS}/9${run}`, {
-    headers: auth,
-    data: { wabaId: WABA_ID, displayPhone: "+1", clubId: "nope" },
-  })
-  expect(unknownClub.status()).toBe(404)
+  await page.goto("/communications/settings")
+  await expect(page.getByText("+1 · North Branch")).toBeVisible()
+  await expect(
+    page.getByText(`${ORGANIZATION_PHONE} · Todos los clubes`)
+  ).toBeVisible()
+
+  // The other specs work with the one for every club.
+  const removed = await request.delete(`${SENDERS}/9${run}`, { headers: auth })
+  expect(removed.status()).toBe(204)
 })
 
 test("refuses events that aren't signed with the secret", async ({
@@ -188,7 +194,9 @@ test("a template goes through WhatsApp's review", async ({ page, request }) => {
   await enableCommunications(page)
   await page.goto("/settings/organization")
   await expect(
-    page.getByText("Número compartido por los clubes: +54 9 11 5555 0000.")
+    page.getByText(
+      `Número de WhatsApp: ${ORGANIZATION_PHONE} · Todos los clubes.`
+    )
   ).toBeVisible()
 
   await page.goto("/communications/templates")
@@ -234,17 +242,10 @@ test("a template goes through WhatsApp's review", async ({ page, request }) => {
   await expect(row.getByText("Aprobada")).toBeVisible()
 })
 
-test("a club sends a broadcast", async ({ page, request }) => {
+test("the organization sends a broadcast", async ({ page, request }) => {
   await page.goto("/communications/settings")
   await waitForHydration(page)
-  const clubSwitch = page.getByRole("switch", {
-    name: "Comunicaciones del club",
-  })
-  if ((await clubSwitch.getAttribute("aria-checked")) !== "true") {
-    await clubSwitch.click()
-    await expect(clubSwitch).toHaveAttribute("aria-checked", "true")
-  }
-  await expect(page.getByText("+54 9 11 5555 0000")).toBeVisible()
+  await expect(page.getByText(ORGANIZATION_PHONE)).toBeVisible()
 
   await page.goto("/communications/campaigns")
   await waitForHydration(page)

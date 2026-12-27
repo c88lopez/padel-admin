@@ -4,6 +4,7 @@ import {
   loginAs,
   openDrawer,
   openRowMenu,
+  saving,
   SIGNED_OUT_STATE,
   waitForHydration,
 } from "./helpers"
@@ -34,8 +35,12 @@ test("an admin turns communications on and finds the section", async ({
   await enableCommunications(page)
   await page.goto("/")
   await waitForHydration(page)
-  await page.getByRole("link", { name: "Comunicaciones" }).click()
+  // Each page is its own entry in the sidebar's Comunicaciones group.
+  await page.getByRole("link", { name: "Conversaciones" }).click()
   await page.waitForURL(/\/communications\/conversations$/)
+  await expect(
+    page.getByRole("heading", { name: "Conversaciones", level: 1 })
+  ).toBeVisible()
   await page.getByRole("link", { name: "Plantillas" }).click()
   await page.waitForURL(/\/communications\/templates$/)
   // The reservation templates exist from the start.
@@ -111,17 +116,37 @@ test("creates a group and adds customers to it", async ({ page }) => {
   await expect(page.getByRole("tooltip").getByRole("listitem")).toHaveCount(1)
 })
 
-test("saves the club's settings", async ({ page }) => {
+test("saves the organization's settings and each club's FAQ", async ({
+  page,
+}) => {
   await enableCommunications(page)
   await page.goto("/communications/settings")
   await waitForHydration(page)
   await expect(
     page.getByText(/Costo mensual estimado de Meta: US\$/)
   ).toBeVisible()
-  const faq = page.getByLabel("Preguntas frecuentes del club")
-  await faq.fill(`Pista: $20.000 (${Date.now()})`)
-  await faq.blur()
-  await expect(page.getByText("Preguntas frecuentes guardadas")).toBeVisible()
+  const general = `Se juega con lluvia (${Date.now()})`
+  const north = `Pista: $20.000 (${Date.now()})`
+  for (const [label, text] of [
+    ["Toda la organización", general],
+    ["North Branch", north],
+  ]) {
+    const faq = page.getByRole("textbox", { name: label })
+    await saving(page, async () => {
+      await faq.fill(text)
+      await faq.blur()
+    })
+  }
+  await expect(
+    page.getByText("Preguntas frecuentes guardadas").first()
+  ).toBeVisible()
+  await page.reload()
+  await expect(
+    page.getByRole("textbox", { name: "Toda la organización" })
+  ).toHaveValue(general)
+  await expect(page.getByRole("textbox", { name: "North Branch" })).toHaveValue(
+    north
+  )
 })
 
 test.describe("as a Manager", () => {
@@ -130,7 +155,7 @@ test.describe("as a Manager", () => {
   test("doesn't see or open the section", async ({ page }) => {
     await loginAs(page, "diego@padelclub.com", "padel1234")
     await expect(
-      page.getByRole("link", { name: "Comunicaciones" })
+      page.getByRole("link", { name: "Conversaciones" })
     ).toHaveCount(0)
     await page.goto("/communications/templates")
     await page.waitForURL(/\/settings\/ui$/)

@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm"
 import { db } from "@/db"
+import { withClubScope } from "@/db/tenant"
 import {
+  club as clubTable,
   customer,
   customerGroup,
   customerGroupMember,
@@ -27,12 +29,9 @@ import type {
   SkipReason,
 } from "@/lib/campaign-recipients"
 import { getClubRecord } from "@/lib/clubs.server"
-import {
-  requireClubCommunicationsOn,
-  getOrganizationCommunicationsRecord,
-} from "@/lib/communication-settings.server"
+import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
 import { whatsappNumber } from "@/lib/whatsapp-numbers"
-import { resolveSender } from "@/lib/communications"
+import { broadcastSender } from "@/lib/communications"
 import type { SenderSummary, WhatsappConsent } from "@/lib/communications"
 import * as service from "@/lib/communications-service.server"
 import { AppError } from "@/lib/errors"
@@ -42,12 +41,14 @@ import {
   isSendable,
   renderTemplate,
   toMetaBody,
+  usesClubDetails,
   VARIABLE_EXAMPLES,
   VARIABLE_LABELS,
 } from "@/lib/message-templates"
 import { requireOrganizationTemplate } from "@/lib/message-templates.server"
+import { requireActiveClub } from "@/lib/organization-clubs.server"
 import { organizationScope } from "@/lib/organization-scope.server"
-import { getClubSenders } from "@/lib/whatsapp-senders.server"
+import { listSenders } from "@/lib/whatsapp-senders.server"
 import { noteOutboundClub } from "@/lib/conversation-club.server"
 import { estimateCost } from "@/lib/whatsapp-pricing"
 import type { CostEstimate } from "@/lib/whatsapp-pricing"
@@ -56,19 +57,23 @@ import { getTelegramBot, telegramContactsOf } from "@/lib/telegram.server"
 import type { BotRecord } from "@/lib/telegram.server"
 
 // Broadcasts (Comunicaciones → Envíos), no auth: one approved template from
-// the active club's number to the customers picked, directly or through
-// groups. The campaign row records it; the messages and their delivery live
-// in the communications service, tagged with the campaign's id.
+// one of the organization's numbers and its bot to the customers picked, directly or
+// through groups. The campaign row records it; the messages and their
+// delivery live in the communications service, tagged with the campaign's id.
 
 export interface CampaignRequest {
   templateId: string
   groupIds: string[]
   customerIds: string[]
+  // Whose details fill the template, when it uses a club's.
+  clubId?: string | null
+  // The WhatsApp number picked, when its club doesn't say which.
+  senderId?: string | null
 }
 
 export interface CampaignPreview {
   templateName: string
-  // The club's WhatsApp number and the organization's bot; at least one.
+  // The WhatsApp number it goes out from and the bot; at least one.
   sender: SenderSummary | null
   telegramBot: string | null
   channels: Record<Channel, number>
@@ -88,6 +93,8 @@ export interface CampaignRecord {
   templateName: string
   recipientCount: number
   skippedCount: number
+  // The club it was about, when its template used a club's details.
+  clubName: string | null
   createdByName: string | null
   createdAt: Date
 }
@@ -153,7 +160,9 @@ export async function loadBroadcastClub(
   clubId: string
 ): Promise<BroadcastClub> {
   const clubRecord = await getClubRecord(clubId)
-  const { general } = await getAppSettingsRecord(clubId)
+  const { general } = await withClubScope(clubId, () =>
+    getAppSettingsRecord(clubId)
+  )
   return {
     name: clubRecord?.name ?? "",
     address: general.address,
@@ -162,7 +171,7 @@ export async function loadBroadcastClub(
 }
 
 /** Meta refuses a message with an empty parameter: say which to fill in. */
-export function assertClubValues(
+function assertClubValues(
   variables: ReturnType<typeof toMetaBody>["variables"],
   club: BroadcastClub
 ): void {
@@ -176,34 +185,58 @@ export function assertClubValues(
     )
 }
 
+export interface TemplateClub extends BroadcastClub {
+  id: string
+}
+
+/**
+ * The club a template's text is about, with the details that fill it, or
+ * null when the text uses none (whatever club was picked).
+ */
+export async function loadTemplateClub(
+  body: string,
+  clubId: string | null | undefined
+): Promise<TemplateClub | null> {
+  if (!usesClubDetails(body)) return null
+  if (!clubId)
+    throw fail(
+      "clubRequired",
+      "La plantilla usa datos de un club: elegí de cuál."
+    )
+  await requireActiveClub(clubId)
+  const details = await loadBroadcastClub(clubId)
+  assertClubValues(toMetaBody(body).variables, details)
+  return { id: clubId, ...details }
+}
+
 interface CampaignPlan {
   template: Awaited<ReturnType<typeof requireOrganizationTemplate>>
   sender: SenderSummary | null
   bot: BotRecord | null
-  club: BroadcastClub
+  club: TemplateClub | null
   variables: ReturnType<typeof toMetaBody>["variables"]
   plan: RecipientPlan
 }
 
-async function planCampaign(
-  clubId: string,
-  request: CampaignRequest
-): Promise<CampaignPlan> {
+async function planCampaign(request: CampaignRequest): Promise<CampaignPlan> {
   const template = await requireOrganizationTemplate(request.templateId)
   if (template.purpose !== "broadcast")
     throw fail("notBroadcast", "Esa plantilla no es para envíos.")
 
-  const settings = await requireClubCommunicationsOn(clubId)
-  const sender = resolveSender(
-    settings.senderMode,
-    await getClubSenders(clubId)
-  )
+  const senders = await listSenders()
   const bot = await getTelegramBot()
-  if (!sender && !bot)
+  if (senders.length === 0 && !bot)
     throw fail(
       "noSender",
-      "El club todavía no tiene un número de WhatsApp ni un bot de Telegram."
+      "La organización todavía no tiene un número de WhatsApp ni un bot de Telegram."
     )
+  const club = await loadTemplateClub(template.body, request.clubId)
+  const sender = broadcastSender(senders, {
+    clubId: club?.id ?? null,
+    senderId: request.senderId ?? null,
+  })
+  if (senders.length > 0 && !sender)
+    throw fail("senderRequired", "Elegí desde qué número de WhatsApp sale.")
   // Telegram sends the text as it is: only WhatsApp waits for Meta.
   const whatsapp: WhatsappAvailability = !sender
     ? "noNumber"
@@ -211,9 +244,7 @@ async function planCampaign(
       ? "ok"
       : "notApproved"
 
-  const club = await loadBroadcastClub(clubId)
   const { variables } = toMetaBody(template.body)
-  assertClubValues(variables, club)
 
   const plan = planRecipients(
     await loadCandidates(request.groupIds, request.customerIds),
@@ -231,13 +262,9 @@ async function planCampaign(
 }
 
 export async function previewCampaign(
-  clubId: string,
   request: CampaignRequest
 ): Promise<CampaignPreview> {
-  const { template, sender, bot, club, plan } = await planCampaign(
-    clubId,
-    request
-  )
+  const { template, sender, bot, club, plan } = await planCampaign(request)
   const first = plan.recipients.at(0)
   return {
     templateName: template.name,
@@ -272,15 +299,12 @@ export async function previewCampaign(
  */
 export async function sendCampaignRecord(
   campaignId: string,
-  clubId: string,
   userId: string,
   request: CampaignRequest
 ): Promise<{ recipientCount: number; skippedCount: number }> {
   const organizationId = organizationScope()
-  const { template, sender, bot, club, variables, plan } = await planCampaign(
-    clubId,
-    request
-  )
+  const { template, sender, bot, club, variables, plan } =
+    await planCampaign(request)
   if (plan.recipients.length === 0)
     throw fail("noRecipients", "Nadie de los elegidos puede recibir el envío.")
   if (plan.recipients.length > MAX_CAMPAIGN_RECIPIENTS)
@@ -294,7 +318,8 @@ export async function sendCampaignRecord(
       .insert(messageCampaign)
       .values({
         id: campaignId,
-        clubId,
+        organizationId,
+        clubId: club?.id ?? null,
         templateId: template.id,
         templateName: template.name,
         senderId: sender?.id ?? bot?.id ?? "",
@@ -305,7 +330,7 @@ export async function sendCampaignRecord(
       .onConflictDoNothing()
     const metadata = (recipient: CampaignRecipient) => ({
       purpose: "broadcast",
-      clubId,
+      ...(club ? { clubId: club.id } : {}),
       customerId: recipient.customerId,
       campaignId,
       campaignName: template.name,
@@ -352,20 +377,20 @@ export async function sendCampaignRecord(
       throw error
     }
   })
-  // Answers to it land in this club's inbox, on a shared number too.
-  if (sender)
+  // Answers to it are about the club it was about.
+  if (club && sender)
     await noteOutboundClub(
       "whatsapp",
       sender.id,
       plan.recipients.filter((r) => r.channel === "whatsapp").map((r) => r.to),
-      clubId
+      club.id
     )
-  if (bot)
+  if (club && bot)
     await noteOutboundClub(
       "telegram",
       bot.id,
       plan.recipients.filter((r) => r.channel === "telegram").map((r) => r.to),
-      clubId
+      club.id
     )
   return {
     recipientCount: plan.recipients.length,
@@ -373,21 +398,21 @@ export async function sendCampaignRecord(
   }
 }
 
-export async function listCampaignRecords(
-  clubId: string
-): Promise<CampaignRecord[]> {
+export async function listCampaignRecords(): Promise<CampaignRecord[]> {
   return db
     .select({
       id: messageCampaign.id,
       templateName: messageCampaign.templateName,
       recipientCount: messageCampaign.recipientCount,
       skippedCount: messageCampaign.skippedCount,
+      clubName: clubTable.name,
       createdByName: user.name,
       createdAt: messageCampaign.createdAt,
     })
     .from(messageCampaign)
     .leftJoin(user, eq(user.id, messageCampaign.createdByUserId))
-    .where(eq(messageCampaign.clubId, clubId))
+    .leftJoin(clubTable, eq(clubTable.id, messageCampaign.clubId))
+    .where(eq(messageCampaign.organizationId, organizationScope()))
     .orderBy(desc(messageCampaign.createdAt))
     .limit(200)
 }
@@ -398,7 +423,6 @@ const PAGE_SIZE = 200
 
 /** How a campaign's messages are doing, read from the service. */
 export async function campaignDeliveryCounts(
-  clubId: string,
   campaignId: string
 ): Promise<DeliveryCounts> {
   const found = await db
@@ -407,7 +431,7 @@ export async function campaignDeliveryCounts(
     .where(
       and(
         eq(messageCampaign.id, campaignId),
-        eq(messageCampaign.clubId, clubId)
+        eq(messageCampaign.organizationId, organizationScope())
       )
     )
   if (found.length === 0) throw fail("notFound", "Ese envío ya no existe.")

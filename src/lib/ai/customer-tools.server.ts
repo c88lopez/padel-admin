@@ -8,10 +8,9 @@ import {
   freeStartTimes,
   matchClubs,
   mentionsClub,
-  openingHoursText,
   sameName,
 } from "@/lib/assistant"
-import type { AssistantClub, ClubPlace } from "@/lib/assistant"
+import type { ClubPlace } from "@/lib/assistant"
 import { listActivityRecords } from "@/lib/activities.server"
 import { bookingDurations } from "@/lib/activities/config"
 import { spaceDisplayName } from "@/lib/activities/spaces"
@@ -117,13 +116,23 @@ const unknownClub = (clubs: readonly ClubPlace[]) => ({
   error: `No hay una sede con ese nombre o dirección. Las sedes: ${clubs.map((c) => c.name).join(", ")}.`,
 })
 
-/** Free times in every club, or in the ones `club` names. */
+// How the model asks for every club when one is the default.
+const EVERY_CLUB = "todas"
+
+/** Free times in the clubs `club` names; without one, in `home` or every one. */
 async function availability(
   clubs: readonly ClubPlace[],
+  home: ClubPlace | undefined,
   { club, ...input }: AvailabilityInput & { club?: string },
   now: Date
 ) {
-  const wanted = club?.trim() ? matchClubs(clubs, club) : clubs
+  const named = club?.trim()
+  const wanted =
+    home && !named
+      ? [home]
+      : !named || sameName(named, EVERY_CLUB)
+        ? clubs
+        : matchClubs(clubs, named)
   if (wanted.length === 0) return unknownClub(clubs)
   return {
     clubs: await Promise.all(
@@ -206,8 +215,13 @@ export interface HandOff {
   clubId: string | null
 }
 
-const handOffTool = ({ clubs, thread, onHandOff }: CustomerToolContext) =>
-  tool({
+const handOffTool = (
+  { clubs, homeClubId, thread, onHandOff }: CustomerToolContext,
+  // Whether this answer looked in every club: it's to offer them, not to book.
+  lookedEverywhere: () => boolean
+) => {
+  const home = clubs.find((c) => c.id === homeClubId)
+  return tool({
     description:
       "Pasa la conversación al equipo del club: cuando piden una persona, reservar, cancelar o cambiar algo, es un reclamo, o no sabés la respuesta.",
     inputSchema: z.object({
@@ -222,7 +236,9 @@ const handOffTool = ({ clubs, thread, onHandOff }: CustomerToolContext) =>
         .max(200)
         .optional()
         .describe(
-          "La sede, si hay varias y el cliente dijo cuál. Si no la dijo, no la completes."
+          home
+            ? `La sede de la que habla el cliente: ${home.name} si no nombró otra.`
+            : "La sede, si hay varias y el cliente dijo cuál. Si no la dijo, no la completes."
         ),
       booking: z.boolean().describe("Si es un pedido de reserva nueva."),
     }),
@@ -230,12 +246,24 @@ const handOffTool = ({ clubs, thread, onHandOff }: CustomerToolContext) =>
       const named = clubs.length > 1 ? club?.trim() : undefined
       const found = named ? matchClubs(clubs, named) : []
       const match = found.length === 1 ? found[0] : null
+      // On a club's own number, a booking that names no club is that club's,
+      // unless another one came up: then the model has to say which.
+      if (
+        booking &&
+        home &&
+        !named &&
+        clubs.some((c) => c !== home && mentionsClub(clubs, c, thread))
+      )
+        return {
+          error: `No se pasó: falta la sede. Volvé a usar handOff con club: la que eligió el cliente, ${home.name} si no eligió otra.`,
+        }
       // The model tends to fill in the first club when the customer named
       // none, so a booking needs one the conversation mentions. Anything else
       // always reaches staff, with the club as written if it can't be placed.
       if (
         booking &&
         clubs.length > 1 &&
+        !(home && (!named || match === home) && !lookedEverywhere()) &&
         !(match && mentionsClub(clubs, match, thread))
       )
         return {
@@ -244,7 +272,7 @@ const handOffTool = ({ clubs, thread, onHandOff }: CustomerToolContext) =>
         }
       onHandOff({
         reason: named ? `${match?.name ?? named}: ${reason}` : reason,
-        clubId: match?.id ?? null,
+        clubId: match?.id ?? (named ? null : (home?.id ?? null)),
       })
       return {
         ok: true,
@@ -252,10 +280,13 @@ const handOffTool = ({ clubs, thread, onHandOff }: CustomerToolContext) =>
       }
     },
   })
+}
 
 export interface CustomerToolContext {
   // The organization's active clubs.
   clubs: readonly ClubPlace[]
+  // The club whose own number they wrote to, which they mean by default.
+  homeClubId?: string | null
   // The conversation's customer, or every customer with the phone.
   customerIds: readonly string[]
   // What was said so far, by both sides.
@@ -264,12 +295,12 @@ export interface CustomerToolContext {
   onHandOff: (handOff: HandOff) => void
 }
 
-/** The tools every conversation gets. */
 export function buildCustomerTools(ctx: CustomerToolContext) {
+  const home = ctx.clubs.find((c) => c.id === ctx.homeClubId)
+  let lookedEverywhere = false
   return {
     availability: tool({
-      description:
-        "Horarios libres para reservar en una fecha, por sede y actividad. Busca en todas las sedes, salvo que le pases una. Usala antes de hablar de disponibilidad.",
+      description: `Horarios libres para reservar en una fecha, por sede y actividad. Busca en ${home ? home.name : "todas las sedes"}, salvo que le pases otra cosa en club. Usala antes de hablar de disponibilidad.`,
       inputSchema: z.object({
         date: z.string().regex(DATE_RE).describe("YYYY-MM-DD"),
         club: z
@@ -277,7 +308,9 @@ export function buildCustomerTools(ctx: CustomerToolContext) {
           .max(200)
           .optional()
           .describe(
-            "La sede, solo si el cliente nombró una (por nombre o dirección) o ya venían hablando de ella. Sin esto, busca en todas."
+            home
+              ? `La sede que el cliente nombró. Sin esto, busca en ${home.name}. Para buscar en todas: "${EVERY_CLUB}", si pregunta por todas o por las otras, o si en ${home.name} no hay lugar.`
+              : "La sede, solo si el cliente nombró una (por nombre o dirección) o ya venían hablando de ella. Sin esto, busca en todas."
           ),
         activity: z
           .string()
@@ -292,47 +325,17 @@ export function buildCustomerTools(ctx: CustomerToolContext) {
             "Cuánto quiere jugar, si lo dijo o ya venían hablando de una duración: una hora es 60, hora y media 90."
           ),
       }),
-      execute: (input) => availability(ctx.clubs, input, ctx.now),
+      execute: (input) => {
+        if (input.club && sameName(input.club, EVERY_CLUB))
+          lookedEverywhere = true
+        return availability(ctx.clubs, home, input, ctx.now)
+      },
     }),
     myBookings: tool({
       description: "Las próximas reservas del cliente, en todas las sedes.",
       inputSchema: z.object({}),
       execute: () => upcomingBookings(ctx.clubs, ctx.customerIds, ctx.now),
     }),
-    handOff: handOffTool(ctx),
-  }
-}
-
-export interface ChooseClubContext extends CustomerToolContext {
-  // The clubs that use the shared number: the ones it can be set to.
-  choosable: readonly ClubPlace[]
-  // Saves the choice; returns what the assistant can tell about the club.
-  onChooseClub: (clubId: string) => Promise<AssistantClub>
-}
-
-/** The same, plus setting the club of a shared number's conversation. */
-export function buildChooseClubTools(ctx: ChooseClubContext) {
-  return {
-    ...buildCustomerTools(ctx),
-    chooseClub: tool({
-      description: "Guarda la sede por la que escribe el cliente.",
-      inputSchema: z.object({
-        club: z.string().describe("El nombre de la sede, tal como figura."),
-      }),
-      execute: async ({ club }) => {
-        const matches = matchClubs(ctx.choosable, club)
-        if (matches.length !== 1) return unknownClub(ctx.choosable)
-        const [found] = matches
-        const chosen = await ctx.onChooseClub(found.id)
-        return {
-          ok: true,
-          club: chosen.name,
-          phone: chosen.phone,
-          hours: openingHoursText(chosen.hours),
-          faq: chosen.faq,
-          tell: "Respondé lo que había preguntado con estos datos. Si todavía no preguntó nada, preguntale en qué lo podés ayudar.",
-        }
-      },
-    }),
+    handOff: handOffTool(ctx, () => lookedEverywhere),
   }
 }

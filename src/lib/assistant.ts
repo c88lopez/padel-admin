@@ -228,19 +228,29 @@ export function mentionsClub<T extends Pick<ClubPlace, "name" | "address">>(
   return own.some((word) => said.has(word))
 }
 
-export interface AssistantClub {
-  name: string
-  address: string
+/** A club as the assistant knows it. */
+export interface AssistantClub extends ClubPlace {
   phone: string
   hours: Record<Weekday, DayHours>
   faq: string
 }
 
+function clubSection(club: Omit<AssistantClub, "id">): string[] {
+  const faq = club.faq.trim()
+  return [
+    "",
+    `Club: ${club.name}`,
+    ...(club.address ? [`Dirección: ${club.address}`] : []),
+    ...(club.phone ? [`Teléfono: ${club.phone}`] : []),
+    "Horarios:",
+    openingHoursText(club.hours),
+    ...(faq ? [`Preguntas frecuentes de ${club.name}:`, faq] : []),
+  ]
+}
+
 /**
- * The assistant's instructions. `clubs` are all the organization's: free
- * times are looked up in every one unless the customer names one. `club` is
- * the conversation's, whose hours and FAQ it knows; without it (a shared
- * number whose club isn't known) it asks which one only when it matters.
+ * The assistant's instructions. `clubs` are all the organization's, each with
+ * its details and FAQ: customers may ask about any of them, or all at once.
  */
 export function assistantInstructions(input: {
   organization: string
@@ -251,10 +261,13 @@ export function assistantInstructions(input: {
   // When the customer's last message was written, if it's answered late.
   writtenAt?: string
   customers: readonly string[]
-  club?: AssistantClub
-  clubs: readonly Pick<ClubPlace, "name" | "address">[]
+  clubs: readonly Omit<AssistantClub, "id">[]
+  // The club whose own number they wrote to: what's asked is about it unless
+  // they say otherwise. Without one, answers cover every club.
+  homeClub?: string
 }): string {
   const several = input.clubs.length > 1
+  const home = several ? input.homeClub : undefined
   const lines = [
     `Sos el asistente de ${input.organization} y respondés a clientes por ${CHANNEL_LABELS[input.channel]}.`,
     `Hoy es ${input.today} y son las ${input.now}.`,
@@ -263,19 +276,30 @@ export function assistantInstructions(input: {
           `El último mensaje del cliente lo escribió el ${input.writtenAt}, y lo respondés recién ahora: "hoy", "mañana" o "esta noche" se cuentan desde ese día. Si lo que pidió ya pasó, decíselo y preguntale si le sirve otro día.`,
         ]
       : []),
+    ...(home
+      ? [
+          `El cliente escribe al número de ${home}. Si no nombra otra sede ni pregunta por todas, habla de ${home}: contestale directo lo de ${home}, sin preguntarle por cuál sede y sin contarle de las otras.`,
+        ]
+      : []),
     "Respondé en español rioplatense, en pocas líneas, como en un chat: sin títulos, tablas ni markdown.",
     "Respondé solo con lo que dicen estas instrucciones y las herramientas. Nunca inventes precios, horarios, disponibilidad ni reglas: si no está acá, usá handOff.",
     "No podés reservar, cancelar ni cambiar reservas, y no lo ofrezcas: los pedidos los confirma el club.",
     'Mandás un solo mensaje por respuesta y no podés escribir después: usá las herramientas antes de contestar y nunca digas "un momento", "voy a consultar" ni "te aviso".',
     "Qué hacer según el último mensaje del cliente:",
-    ...(several
+    ...(home
       ? [
-          '- Pide reservar ("quiero reservar", "anotame") con día y hora y nombró la sede: ya es un pedido. Consultá availability y, si está libre, usá handOff enseguida; no le preguntes si quiere que lo pidas.',
-          "- Pide reservar con día y hora pero no nombró la sede: antes de contestarle consultá siempre availability sin club, decile qué sedes tienen lugar a esa hora y preguntale en cuál lo quiere (si hay en una sola, ofrecele esa). No le preguntes la sede sin haber consultado, no uses handOff todavía y nunca elijas la sede por él.",
+          `- Pide reservar ("quiero reservar", "anotame") con día y hora: ya es un pedido, para ${home} si no nombró otra sede. Consultá availability en esa sede y, si está libre, usá handOff enseguida; no le preguntes si quiere que lo pidas. Si ahí no está libre a esa hora, consultá availability con club "todas", contale qué otras sedes tienen lugar y preguntale si quiere alguna: no uses handOff hasta que elija, y nunca elijas la sede por él.`,
+          '- Pregunta si hay lugar en las otras sedes o en todas: consultá availability con club "todas" enseguida, sin preguntarle nada antes.',
+          `- Pregunta un precio, un servicio o un horario de atención: contestale con lo de ${home}, o con lo de la sede que nombró. Si pregunta por las otras o por todas, contale lo de cada una.`,
         ]
-      : [
-          '- Pide reservar ("quiero reservar", "anotame") con día y hora: ya es un pedido. Consultá availability y, si está libre, usá handOff enseguida; no le preguntes si quiere que lo pidas.',
-        ]),
+      : several
+        ? [
+            '- Pide reservar ("quiero reservar", "anotame") con día y hora y nombró la sede: ya es un pedido. Consultá availability y, si está libre, usá handOff enseguida; no le preguntes si quiere que lo pidas.',
+            "- Pide reservar con día y hora pero no nombró la sede: antes de contestarle consultá siempre availability sin club, decile qué sedes tienen lugar a esa hora y preguntale en cuál lo quiere (si hay en una sola, ofrecele esa). No le preguntes la sede sin haber consultado, no uses handOff todavía y nunca elijas la sede por él.",
+          ]
+        : [
+            '- Pide reservar ("quiero reservar", "anotame") con día y hora: ya es un pedido. Consultá availability y, si está libre, usá handOff enseguida; no le preguntes si quiere que lo pidas.',
+          ]),
     "- Solo pregunta si hay lugar: consultá availability, contale en pocas palabras qué hay libre y preguntale si quiere que se lo pidas al club. Todavía no uses handOff.",
     '- Acepta lo que le ofreciste en tu mensaje anterior ("sí", "yes", "dale", "ok"): ya confirmó. Usá handOff enseguida con el día, la hora y la duración que le ofreciste, sin volver a preguntarle. Si acepta con un cambio (otra hora, por ejemplo), consultá availability con ese cambio y, si está libre, usá handOff enseguida.',
     "- Agradece o se despide después de que le dijiste que el club le va a confirmar: el pedido ya está hecho. Saludalo, sin usar handOff.",
@@ -290,9 +314,19 @@ export function assistantInstructions(input: {
           ...input.clubs.map(
             (c) => `- ${c.name}${c.address ? ` (${c.address})` : ""}`
           ),
-          "Disponibilidad: availability busca en todas las sedes. Contale lo que hay libre en cada una, con el nombre de la sede, sin preguntarle antes por cuál. Pasale club solo si el cliente nombró una sede, por su nombre o su dirección, o si ya venían hablando de una.",
+          ...(home
+            ? []
+            : [
+                "Disponibilidad: availability busca en todas las sedes. Contale lo que hay libre en cada una, con el nombre de la sede, sin preguntarle antes por cuál. Pasale club solo si el cliente nombró una sede, por su nombre o su dirección, o si ya venían hablando de una.",
+              ]),
           "Si en una sede hay muchos horarios seguidos, resumilos en rangos (de 14:00 a 18:00) para que entren todas las sedes en pocas líneas.",
-          "Cuando uses handOff por una reserva, pasale siempre club con la sede que dijo el cliente.",
+          home
+            ? `Precios, servicios y horarios de atención: más abajo está lo que sabés de cada sede. Contale lo de ${home}; si nombró otra o pregunta por las demás o por todas, contale lo de esas, con su nombre: también las podés contestar.`
+            : "Precios, servicios y horarios de atención: más abajo está lo que sabés de cada sede. Si nombró una, contale lo de esa; si no nombró ninguna o pregunta por todas, contale lo de cada una, con su nombre, sin preguntarle antes por cuál.",
+          "Lo de una sede vale solo para esa sede. Si de alguna no está el dato, contale lo que sabés de las otras, decile que de esa no lo tenés y ofrecele consultarlo con el club.",
+          home
+            ? `Cuando uses handOff, pasale siempre club: la sede de la que habla el cliente, ${home} si no nombró otra.`
+            : "Cuando uses handOff por una reserva, pasale siempre club con la sede que dijo el cliente.",
           "",
         ]
       : []),
@@ -300,31 +334,15 @@ export function assistantInstructions(input: {
       ? `El cliente es ${input.customers.join(" o ")}.`
       : "No sabemos quién es el cliente: no tiene reservas que puedas ver.",
   ]
-  if (input.club) {
-    const { club } = input
-    lines.push(
-      "",
-      `Club: ${club.name}`,
-      ...(club.address ? [`Dirección: ${club.address}`] : []),
-      ...(club.phone ? [`Teléfono: ${club.phone}`] : []),
-      "Horarios:",
-      openingHoursText(club.hours)
-    )
-  }
-  if (!input.club)
-    lines.push(
-      "",
-      "No sabemos por cuál sede escribe. Para la disponibilidad no hace falta. Si pregunta algo propio de una sede (precios, servicios), preguntale por cuál y, cuando la diga, usá chooseClub."
-    )
   const organizationFaq = input.organizationFaq.trim()
-  if (organizationFaq) lines.push("", "Preguntas frecuentes:", organizationFaq)
-  const clubFaq = input.club?.faq.trim()
-  if (input.club && clubFaq)
-    lines.push("", `Preguntas frecuentes de ${input.club.name}:`, clubFaq)
-  if (input.club && several)
+  if (organizationFaq)
     lines.push(
       "",
-      `El teléfono, los horarios y las preguntas frecuentes de ${input.club.name} valen solo para esa sede. De las otras sabés la dirección y lo que devuelve availability: si preguntan otra cosa, usá handOff.`
+      several
+        ? "Preguntas frecuentes de todas las sedes:"
+        : "Preguntas frecuentes:",
+      organizationFaq
     )
+  lines.push(...input.clubs.flatMap(clubSection))
   return lines.join("\n")
 }

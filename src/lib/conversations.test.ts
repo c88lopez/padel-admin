@@ -12,8 +12,8 @@ import {
 describe("resolveConversationClub", () => {
   const none = {
     replyToClubId: null,
-    senderClubId: null,
     currentClubId: null,
+    senderClubId: null,
     bookingClubIds: [],
     candidateClubIds: ["a", "b"],
   }
@@ -28,7 +28,7 @@ describe("resolveConversationClub", () => {
     ).toBe("b")
   })
 
-  it("ignores an answered club that no longer uses the number", () => {
+  it("ignores an answered club that is no longer active", () => {
     expect(
       resolveConversationClub({
         ...none,
@@ -38,17 +38,6 @@ describe("resolveConversationClub", () => {
     ).toBe("a")
   })
 
-  it("uses the club whose own number it is", () => {
-    expect(
-      resolveConversationClub({
-        ...none,
-        senderClubId: "c",
-        candidateClubIds: ["c"],
-        currentClubId: "a",
-      })
-    ).toBe("c")
-  })
-
   it("keeps the conversation's club, then the one club the customer books in", () => {
     expect(resolveConversationClub({ ...none, currentClubId: "a" })).toBe("a")
     expect(
@@ -56,7 +45,14 @@ describe("resolveConversationClub", () => {
     ).toBe("b")
   })
 
-  it("can't tell with bookings in several clubs, unless only one uses the number", () => {
+  it("starts with the club whose number they wrote to", () => {
+    const toA = { ...none, senderClubId: "a", bookingClubIds: ["b"] }
+    expect(resolveConversationClub(toA)).toBe("a")
+    expect(resolveConversationClub({ ...toA, currentClubId: "b" })).toBe("b")
+    expect(resolveConversationClub({ ...toA, senderClubId: "gone" })).toBe("b")
+  })
+
+  it("can't tell with bookings in several clubs, unless there is only one", () => {
     expect(
       resolveConversationClub({ ...none, bookingClubIds: ["a", "b"] })
     ).toBeNull()

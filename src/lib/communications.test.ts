@@ -1,34 +1,48 @@
 import { describe, expect, it } from "vitest"
 import {
-  communicationsActive,
-  resolveSender,
-  DEFAULT_CLUB_COMMUNICATIONS,
-  DEFAULT_ORGANIZATION_COMMUNICATIONS,
+  broadcastSender,
+  clubSender,
   latestConsent,
   receivesMarketing,
   receivesServiceMessages,
 } from "@/lib/communications"
 
-describe("communicationsActive", () => {
-  it("needs both the organization and the club on", () => {
-    expect(communicationsActive({ enabled: true }, { enabled: true })).toBe(
-      true
-    )
-    expect(communicationsActive({ enabled: true }, { enabled: false })).toBe(
-      false
-    )
-    expect(communicationsActive({ enabled: false }, { enabled: true })).toBe(
-      false
-    )
+const shared = { id: "all", clubId: null }
+const ofA = { id: "a1", clubId: "a" }
+const ofB = { id: "b1", clubId: "b" }
+
+describe("clubSender", () => {
+  it("prefers the club's own number, then the one for every club", () => {
+    expect(clubSender([shared, ofA], "a")).toBe(ofA)
+    expect(clubSender([shared, ofA], "b")).toBe(shared)
+    expect(clubSender([ofA], "b")).toBeNull()
+  })
+})
+
+describe("broadcastSender", () => {
+  const none = { clubId: null, senderId: null }
+
+  it("uses the only number, whichever club it's about", () => {
+    expect(broadcastSender([], none)).toBeNull()
+    expect(broadcastSender([ofA], { ...none, clubId: "b" })).toBe(ofA)
   })
 
-  it("is off by default", () => {
+  it("follows the club it's about over the one picked", () => {
     expect(
-      communicationsActive(
-        DEFAULT_ORGANIZATION_COMMUNICATIONS,
-        DEFAULT_CLUB_COMMUNICATIONS
-      )
-    ).toBe(false)
+      broadcastSender([shared, ofA, ofB], { clubId: "a", senderId: "b1" })
+    ).toBe(ofA)
+  })
+
+  it("else takes the one picked, or the one for every club", () => {
+    expect(broadcastSender([ofA, ofB], { ...none, senderId: "b1" })).toBe(ofB)
+    expect(broadcastSender([ofA, shared], none)).toBe(shared)
+    expect(broadcastSender([ofA, ofB], none)).toBeNull()
+    expect(broadcastSender([ofA, shared], { ...none, senderId: "x" })).toBe(
+      null
+    )
+    expect(broadcastSender([ofA, ofB], { clubId: "c", senderId: "a1" })).toBe(
+      ofA
+    )
   })
 })
 
@@ -66,26 +80,5 @@ describe("latestConsent", () => {
         { consent: "opted_out", consentChangedAt: at("2026-12-04T10:00:00Z") },
       ])
     ).toBe("opted_out")
-  })
-})
-
-describe("resolveSender", () => {
-  const senders = { organization: "shared", club: "own" }
-
-  it("uses the club's own number in club mode", () => {
-    expect(resolveSender("club", senders)).toBe("own")
-  })
-
-  it("uses the organization's number otherwise", () => {
-    expect(resolveSender("organization", senders)).toBe("shared")
-  })
-
-  it("has none when the chosen one isn't provisioned", () => {
-    expect(resolveSender("club", { organization: "shared", club: null })).toBe(
-      null
-    )
-    expect(
-      resolveSender("organization", { organization: null, club: "own" })
-    ).toBe(null)
   })
 })
