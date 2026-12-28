@@ -85,8 +85,8 @@ function Dashboard() {
   const available = Math.max(totalCourts - occupied, 0)
 
   const courtsChartData = [
-    { status: "Occupied", count: occupied, fill: "var(--chart-1)" },
-    { status: "Available", count: available, fill: "var(--chart-2)" },
+    { status: "occupied", count: occupied, fill: "var(--chart-1)" },
+    { status: "available", count: available, fill: "var(--chart-2)" },
   ].filter((slice) => slice.count > 0)
 
   return (
