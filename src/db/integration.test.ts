@@ -7,7 +7,16 @@ import { drizzle } from "drizzle-orm/node-postgres"
 import type { NodePgDatabase } from "drizzle-orm/node-postgres"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
 import { Pool } from "pg"
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 import * as schema from "@/db/schema"
 import {
   activity,
@@ -53,6 +62,9 @@ import type * as WhatsappInbound from "@/lib/whatsapp-inbound.server"
 // (the CI `integration` job provides one); otherwise the suite is skipped so the
 // default `bun run test` needs no database.
 const TEST_URL = process.env.DATABASE_URL_TEST
+
+// Every query crosses the LAN, and some reads visit each club the tests made.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 // The `*.server.ts` helpers exercised in the tenant-isolation block import the
 // app's shared `@/db`, which reads `DATABASE_URL`. Point it at the same
@@ -2189,8 +2201,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("creates an organization with its first Owner, apart from the others", async () => {
-      const { createOrganizationRecord, inOrganization } =
-        await import("@/lib/organizations.server")
+      const { createOrganizationRecord } =
+        await import("@/lib/organization-provisioning.server")
+      const { inOrganization } = await import("@/lib/organizations.server")
       const { listUserRecords } = await import("@/lib/users.server")
       const { listClubRecords, createClubRecord, getClubRecord } =
         await import("@/lib/clubs.server")
@@ -2239,7 +2252,9 @@ describe.skipIf(!TEST_URL)("database integration", () => {
     })
 
     it("refuses a taken slug, on create and on rename", async () => {
-      const { createOrganizationRecord, updateOrganizationRecord } =
+      const { createOrganizationRecord } =
+        await import("@/lib/organization-provisioning.server")
+      const { updateOrganizationRecord } =
         await import("@/lib/organizations.server")
       const owner = {
         name: "Owner",
@@ -5361,6 +5376,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         const { port } = server.address() as AddressInfo
         process.env.COMMUNICATIONS_URL = `http://127.0.0.1:${port}`
         process.env.COMMUNICATIONS_API_KEY = "test-key"
+        process.env.BETTER_AUTH_SECRET = "integration-secret"
         c = await import("@/lib/conversations.server")
         inbound = await import("@/lib/conversation-inbound.server")
         replies = await import("@/lib/conversation-replies.server")
@@ -6274,6 +6290,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
               customerIds: [],
               thread: [],
               now: new Date(),
+              message: { id: "m1", receivedAt: new Date() },
               onHandOff: () => {},
             })
             const result = await availability.execute(
@@ -6297,6 +6314,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             customerIds: [],
             thread: ["Quiero reservar a las 20"],
             now: new Date(),
+            message: { id: "m1", receivedAt: new Date() },
             onHandOff: ({ reason }) => handOffs.push(reason),
           })
           const options = { toolCallId: "t", messages: [], context: {} }
@@ -6329,6 +6347,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             customerIds: [ana],
             thread: [],
             now: new Date("2026-12-21T12:00:00Z"),
+            message: { id: "m1", receivedAt: new Date() },
             onHandOff: () => {},
           })
           const options = { toolCallId: "t", messages: [], context: {} }
@@ -6378,6 +6397,364 @@ describe.skipIf(!TEST_URL)("database integration", () => {
               }),
             ],
           })
+        })
+      })
+
+      describe("reservation confirmations (reservation-reminders, reservation-replies)", () => {
+        // 09:00 in the clubs' time zone (Buenos Aires).
+        const NOW = new Date("2027-03-02T12:00:00Z")
+        const loadModules = async () => ({
+          reminders: await import("@/lib/reservation-reminders.server"),
+          reservations: await import("@/lib/reservations.server"),
+        })
+        let r: Awaited<ReturnType<typeof loadModules>>
+        let ana: string
+
+        beforeAll(async () => {
+          r = await loadModules()
+        })
+        // Moving a booking checks the real clock (not past, not too far ahead).
+        beforeEach(() => {
+          vi.useFakeTimers({ toFake: ["Date"], now: NOW })
+        })
+        afterEach(() => {
+          vi.useRealTimers()
+        })
+        beforeEach(async () => {
+          await db.delete(reservation)
+          await sender()
+          await m.settings.updateOrganizationCommunicationsRecord({
+            enabled: true,
+            remindersEnabled: true,
+            reminderHoursBefore: 24,
+          })
+          const { updateAppSettingsRecord } =
+            await import("@/lib/app-settings.server")
+          await updateAppSettingsRecord(CLUB_ID, {
+            general: {
+              ...DEFAULT_APP_SETTINGS.general,
+              address: "Av. Córdoba 1200",
+            },
+          })
+          await db
+            .update(clubReservationSettings)
+            .set({ timezone: "America/Argentina/Buenos_Aires" })
+            .where(eq(clubReservationSettings.clubId, CLUB_ID))
+          await m.templates.ensureSystemTemplates()
+          await db
+            .update(schema.messageTemplate)
+            .set({ status: "approved", serviceTemplateId: "svc-1" })
+            .where(eq(schema.messageTemplate.purpose, "reservation_reminder"))
+          ana = await insertCustomer("Ana Confirma", "11 2222-3333")
+        })
+
+        const book = async (
+          fields: Partial<typeof reservation.$inferInsert> = {}
+        ) => {
+          const [row] = await db
+            .insert(reservation)
+            .values({
+              customerName: "Ana Confirma",
+              customerId: ana,
+              bookedBy: "Front Desk",
+              date: "2027-03-02",
+              startTime: "19:00",
+              durationMinutes: 90,
+              paymentStatus: "unpaid",
+              spaceId: COURT1_ID,
+              clubId: CLUB_ID,
+              ...fields,
+            })
+            .returning({ id: reservation.id })
+          return row.id
+        }
+        const bookingRow = async (id: string) =>
+          (await db.select().from(reservation).where(eq(reservation.id, id)))[0]
+        interface Batch {
+          templateId: string
+          recipients: {
+            to: string
+            variables: string[]
+            buttonPayloads: string[]
+            metadata: Record<string, string>
+            idempotencyKey: string
+          }[]
+        }
+        const batches = () =>
+          requests
+            .filter((q) => q.method === "POST")
+            .map((q) => q.body as Batch)
+            .filter((b) => "recipients" in b)
+        const press = (id: string, payload: string, fields = {}) =>
+          w.handleWhatsappMessage({
+            id,
+            channel: "whatsapp",
+            senderId: "own",
+            contactId: PHONE,
+            contactName: "Ana WhatsApp",
+            kind: "button_reply",
+            body: payload.startsWith("confirm") ? "Confirmar" : "Cancelar",
+            buttonPayload: payload,
+            receivedAt: new Date("2027-03-02T13:00:00Z"),
+            replyToClubId: null,
+            ...fields,
+          })
+        const ask = async () => {
+          const id = await book()
+          await r.reminders.sendDueReminders(NOW)
+          const [confirm, cancel] = batches()[0].recipients[0].buttonPayloads
+          requests.length = 0
+          return { id, confirm, cancel }
+        }
+
+        it("asks once about each booking that's near, even with overlapping runs", async () => {
+          const due = await book()
+          const others = [
+            await book({ startTime: "08:00" }),
+            await book({ date: "2027-03-03", startTime: "09:30" }),
+            await book({ customerId: null, startTime: "21:00" }),
+          ]
+          await Promise.all([
+            r.reminders.sendDueReminders(NOW),
+            r.reminders.sendDueReminders(NOW),
+          ])
+          await r.reminders.sendDueReminders(NOW)
+
+          expect(batches()).toHaveLength(1)
+          const [batch] = batches()
+          expect(batch.templateId).toBe("svc-1")
+          expect(batch.recipients[0]).toMatchObject({
+            to: PHONE,
+            metadata: {
+              purpose: "reminder",
+              clubId: CLUB_ID,
+              customerId: ana,
+              reservationId: due,
+            },
+          })
+          expect(batch.recipients[0].variables).toEqual(
+            expect.arrayContaining([
+              "Ana Confirma",
+              "Av. Córdoba 1200",
+              "martes 2 de marzo",
+              "19:00",
+              "Front Desk",
+            ])
+          )
+          expect(await bookingRow(due)).toMatchObject({
+            confirmationStatus: "pending",
+            confirmationRequestedAt: NOW,
+          })
+          for (const id of others)
+            expect((await bookingRow(id)).confirmationStatus).toBeNull()
+        })
+
+        it("asks nothing when off, opted out, unapproved or without the club's details", async () => {
+          const id = await book()
+          const run = () => r.reminders.sendDueReminders(NOW)
+          await m.settings.updateOrganizationCommunicationsRecord({
+            remindersEnabled: false,
+          })
+          expect(await run()).toEqual({ sent: 0, failed: 0, refused: {} })
+          await m.settings.updateOrganizationCommunicationsRecord({
+            remindersEnabled: true,
+          })
+
+          await m.contacts.setWhatsappConsent(
+            "11 2222-3333",
+            "opted_out",
+            "customer",
+            null
+          )
+          expect((await run()).refused).toEqual({ optedOut: 1 })
+          await db.delete(schema.whatsappContact)
+
+          await db
+            .update(schema.messageTemplate)
+            .set({ status: "pending" })
+            .where(eq(schema.messageTemplate.purpose, "reservation_reminder"))
+          expect((await run()).refused).toEqual({ notApproved: 1 })
+          expect((await r.reminders.reminderWarnings())[0]).toContain(
+            "todavía no aprobó"
+          )
+          await db
+            .update(schema.messageTemplate)
+            .set({ status: "approved" })
+            .where(eq(schema.messageTemplate.purpose, "reservation_reminder"))
+
+          await db
+            .update(clubSettings)
+            .set({ address: "" })
+            .where(eq(clubSettings.clubId, CLUB_ID))
+          expect((await run()).refused).toEqual({ missingValues: 1 })
+          expect(batches()).toEqual([])
+          expect((await bookingRow(id)).confirmationStatus).toBeNull()
+        })
+
+        it("goes out on Telegram with buttons when the chat is linked", async () => {
+          await db
+            .insert(schema.telegramBot)
+            .values({ id: "bot1", username: "padel_bot" })
+          await db
+            .insert(schema.telegramContact)
+            .values({ botId: "bot1", customerId: ana, chatId: "42" })
+          await book()
+          await r.reminders.sendDueReminders(NOW)
+          expect(posted()).toEqual([
+            expect.objectContaining({
+              senderId: "bot1",
+              to: "42",
+              text: expect.stringContaining("martes 2 de marzo a las 19:00"),
+              buttons: [
+                {
+                  label: "Confirmar",
+                  payload: expect.stringMatching(/^confirm:/),
+                },
+                {
+                  label: "Cancelar",
+                  payload: expect.stringMatching(/^cancel:/),
+                },
+              ],
+            }),
+          ])
+        })
+
+        it("saves Confirmar and answers, without flagging it", async () => {
+          const { id, confirm } = await ask()
+          await press("b1", confirm)
+          await press("b1", confirm)
+          expect(await bookingRow(id)).toMatchObject({
+            confirmationStatus: "confirmed",
+            confirmationResponse: "Confirmar",
+            confirmationMessageId: "b1",
+          })
+          expect(posted()[0]).toMatchObject({
+            text: expect.stringContaining("Te esperamos el martes 2 de marzo"),
+            idempotencyKey: "confirmation-reply:b1",
+          })
+          expect(await listed()).toEqual([
+            { clubId: CLUB_ID, customerId: ana, needsAttention: false },
+          ])
+        })
+
+        it("saves Cancelar, keeps the booking and flags it; the later answer stands", async () => {
+          const { id, confirm, cancel } = await ask()
+          await press("b1", cancel)
+          expect((await bookingRow(id)).confirmationStatus).toBe("declined")
+          expect(posted()[0].text).toContain("recibimos tu cancelación")
+          expect((await listed())[0].needsAttention).toBe(true)
+          // An older press delivered late changes nothing.
+          await press("b0", confirm, {
+            receivedAt: new Date("2027-03-02T12:30:00Z"),
+          })
+          expect((await bookingRow(id)).confirmationStatus).toBe("declined")
+          await press("b2", confirm, {
+            receivedAt: new Date("2027-03-02T13:05:00Z"),
+          })
+          expect((await bookingRow(id)).confirmationStatus).toBe("confirmed")
+        })
+
+        it("asks again once moved, and the old button no longer counts", async () => {
+          const { id, confirm } = await ask()
+          await press("b1", confirm)
+          const move = (fields: object) =>
+            r.reservations.updateReservationRecord(CLUB_ID, {
+              id,
+              spaceId: COURT1_ID,
+              customerName: "Ana Confirma",
+              date: "2027-03-02",
+              startTime: "19:00",
+              durationMinutes: 90,
+              ...fields,
+            })
+          // Another length isn't another booking to confirm.
+          await move({ durationMinutes: 60 })
+          expect((await bookingRow(id)).confirmationStatus).toBe("confirmed")
+          await move({ startTime: "20:00" })
+          expect(await bookingRow(id)).toMatchObject({
+            confirmationStatus: null,
+            confirmationResponse: null,
+          })
+
+          requests.length = 0
+          await press("b2", confirm, {
+            receivedAt: new Date("2027-03-02T13:10:00Z"),
+          })
+          expect((await bookingRow(id)).confirmationStatus).toBeNull()
+          expect(posted()[0].text).toContain("cambió o ya pasó")
+          expect((await listed())[0].needsAttention).toBe(true)
+
+          await r.reminders.sendDueReminders(NOW)
+          expect((await bookingRow(id)).confirmationStatus).toBe("pending")
+        })
+
+        it("asks again when staff want, unless it can't be asked", async () => {
+          const { id, cancel } = await ask()
+          await press("b1", cancel)
+          requests.length = 0
+          await r.reminders.requestConfirmation(CLUB_ID, id, "k1", NOW)
+          expect(batches()[0].recipients[0].idempotencyKey).toBe(
+            `reminder:${id}:staff:k1`
+          )
+          expect(await bookingRow(id)).toMatchObject({
+            confirmationStatus: "pending",
+            confirmationResponse: null,
+          })
+          const nobody = await book({ customerId: null, startTime: "21:00" })
+          expect(
+            await appErrorCode(
+              r.reminders.requestConfirmation(CLUB_ID, nobody, "k2", NOW)
+            )
+          ).toBe("errors.confirmation.noCustomer")
+          expect(
+            await appErrorCode(
+              r.reminders.requestConfirmation(
+                CLUB_ID,
+                id,
+                "k3",
+                new Date("2027-03-03T12:00:00Z")
+              )
+            )
+          ).toBe("errors.confirmation.notFound")
+        })
+
+        it("takes typed answers through the assistant's tools, for their own bookings", async () => {
+          const { buildCustomerTools } =
+            await import("@/lib/ai/customer-tools.server")
+          const id = await book()
+          const handOffs: { reason: string; clubId: string | null }[] = []
+          const tools = (customerIds: string[]) =>
+            buildCustomerTools({
+              clubs: [{ id: CLUB_ID, name: "Centro", address: "" }],
+              customerIds,
+              thread: ["No puedo, me lesioné"],
+              now: NOW,
+              message: { id: "m9", receivedAt: NOW },
+              onHandOff: (h) => handOffs.push(h),
+            })
+          const options = { toolCallId: "t", messages: [], context: {} }
+          const at = { date: "2027-03-02", time: "19:00" }
+          expect(
+            await tools([]).cancelBooking.execute(at, options)
+          ).toHaveProperty("error")
+          expect((await bookingRow(id)).confirmationStatus).toBeNull()
+
+          expect(
+            await tools([ana]).cancelBooking.execute(at, options)
+          ).toMatchObject({ ok: true })
+          expect(await bookingRow(id)).toMatchObject({
+            confirmationStatus: "declined",
+            confirmationResponse: "No puedo, me lesioné",
+            confirmationMessageId: "m9",
+          })
+          expect(handOffs).toEqual([
+            {
+              reason: expect.stringContaining("martes 2 de marzo a las 19:00"),
+              clubId: CLUB_ID,
+            },
+          ])
+          await tools([ana]).confirmBooking.execute(at, options)
+          expect((await bookingRow(id)).confirmationStatus).toBe("confirmed")
         })
       })
 

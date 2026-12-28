@@ -97,6 +97,8 @@ interface Props {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onSaved?: () => void
+  // Shown under the form's fields: the booking's confirmation.
+  details?: React.ReactNode
 }
 
 export function NewReservationDrawer({
@@ -108,6 +110,7 @@ export function NewReservationDrawer({
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
   onSaved,
+  details,
 }: Props) {
   const [internalOpen, setInternalOpen] = useState(false)
   const open = controlledOpen ?? internalOpen
@@ -505,6 +508,8 @@ export function NewReservationDrawer({
                 </p>
               )
             )}
+
+            {details}
 
             {recurrence.conflicts.length > 0 && (
               <SeriesConflictsAlert

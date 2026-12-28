@@ -5,6 +5,7 @@ import { optKeywordReply } from "@/lib/conversations"
 import { recordInboundMessage } from "@/lib/conversation-inbound.server"
 import type { InboundMessage } from "@/lib/conversation-inbound.server"
 import { optKeyword } from "@/lib/opt-keywords"
+import { handleReservationReply } from "@/lib/reservation-replies.server"
 import { organizationScope } from "@/lib/organization-scope.server"
 import { getOrganizationRecord } from "@/lib/organizations.server"
 import {
@@ -14,15 +15,18 @@ import {
 
 /**
  * A customer's WhatsApp message (no auth): BAJA and ALTA change the phone's
- * consent and get a fixed answer; anything else goes to the inbox, flagged
+ * consent and get a fixed answer; a reminder's buttons answer for their
+ * booking (reservation-replies.server.ts); anything else goes to the inbox, flagged
  * for staff until the assistant answers it. Runs again when the
  * service redelivers the event: consent is an upsert, the answer's key is
  * the message's, and the inbox counts a message once.
  */
 export async function handleWhatsappMessage(
-  message: InboundMessage & { kind: string }
+  message: InboundMessage & { kind: string; buttonPayload?: string | null }
 ): Promise<void> {
   const customers = await customersWithPhone(message.contactId)
+  const customerIds = customers.map((c) => c.id)
+  if (await handleReservationReply(message, customerIds)) return
   const keyword = message.kind === "text" ? optKeyword(message.body) : null
   if (keyword) {
     // Consent is kept by the phone's digits as typed on the customer, which
@@ -49,7 +53,7 @@ export async function handleWhatsappMessage(
     })
   }
   const filed = await recordInboundMessage(message, {
-    customerIds: customers.map((c) => c.id),
+    customerIds,
     needsAttention: !keyword,
   })
   if (filed?.isNew && !keyword && assistantAnswers(message))

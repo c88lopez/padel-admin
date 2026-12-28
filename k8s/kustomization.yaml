@@ -14,6 +14,7 @@ resources:
   - app/40-podmonitor.yaml
   - app/50-hpa.yaml
   - jobs/migrate.yaml # PreSync hook: runs before the rest
+  - jobs/send-reminders.yaml
   # Not dev/: those databases are for local runs, not part of a deploy.
 
 images:

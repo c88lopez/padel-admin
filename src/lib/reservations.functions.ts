@@ -26,6 +26,7 @@ import { isoDate, recurrenceRuleInput } from "@/lib/recurrence-input"
 import type { ReservationListItem } from "@/lib/reservations.server"
 import { assertBookingAllowed } from "@/lib/reservation-settings.server"
 import { AppError } from "@/lib/errors"
+import { requestConfirmation } from "@/lib/reservation-reminders.server"
 
 const reservationInput = z.object({
   spaceId: z.string().min(1),
@@ -136,4 +137,20 @@ export const deleteReservation = createServerFn({ method: "POST" })
       data.scope
     )
     return { id: data.id }
+  })
+
+/** Pedir confirmación: writes to the booking's customer now, or again. */
+export const requestReservationConfirmation = createServerFn({
+  method: "POST",
+})
+  .validator((data: unknown) =>
+    // The key is made once per click, so a retry sends nothing twice.
+    z.object({ id: z.string().min(1), key: z.uuid() }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    await requestConfirmation(
+      await requireClubId("reservations:manage"),
+      data.id,
+      data.key
+    )
   })

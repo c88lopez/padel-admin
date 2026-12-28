@@ -4,8 +4,6 @@ import { db } from "@/db"
 import { withOrganizationScope } from "@/db/tenant"
 import { organization } from "@/db/schema"
 import { ORGANIZATION_SLUG, TENANT_STATUSES } from "@/lib/organizations"
-import { createUserRecord } from "@/lib/users.server"
-import type { UserRecord } from "@/lib/users.server"
 
 // Data access for organizations. The organization table has no row-level
 // security, so these work before a request has a scope. Organizations are
@@ -70,7 +68,7 @@ export interface OrganizationRecord {
   createdAt: Date
 }
 
-const recordColumns = {
+export const recordColumns = {
   id: organization.id,
   slug: organization.slug,
   name: organization.name,
@@ -96,7 +94,7 @@ export async function getOrganizationRecord(
   return rows.at(0) ?? null
 }
 
-async function assertSlugFree(slug: string, exceptId?: string) {
+export async function assertSlugFree(slug: string, exceptId?: string) {
   const rows = await db
     .select({ id: organization.id })
     .from(organization)
@@ -105,30 +103,6 @@ async function assertSlugFree(slug: string, exceptId?: string) {
   const taken = rows.at(0)
   if (taken && taken.id !== exceptId) {
     throw new Error("An organization with this slug already exists.")
-  }
-}
-
-/**
- * Creates an organization and its first Owner. With no clubs yet, the Owner
- * reaches none until the first club is created (POST …/clubs).
- */
-export async function createOrganizationRecord(
-  data: OrganizationInput
-): Promise<{ organization: OrganizationRecord; owner: UserRecord }> {
-  await assertSlugFree(data.slug)
-  const [created] = await db
-    .insert(organization)
-    .values({ slug: data.slug, name: data.name })
-    .returning(recordColumns)
-  try {
-    const owner = await withOrganizationScope(created.id, () =>
-      createUserRecord({ ...data.owner, role: "Owner" })
-    )
-    return { organization: created, owner }
-  } catch (error) {
-    // No organization without a way in.
-    await db.delete(organization).where(eq(organization.id, created.id))
-    throw error
   }
 }
 

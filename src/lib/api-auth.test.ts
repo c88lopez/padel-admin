@@ -1,6 +1,7 @@
 import { DrizzleQueryError } from "drizzle-orm"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
+import { ApiError } from "@/lib/api-error"
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -20,13 +21,8 @@ vi.mock("@/lib/permissions", () => ({
   can: mocks.can,
 }))
 
-const {
-  ApiError,
-  apiErrorResponse,
-  readJsonBody,
-  requireApiAccess,
-  requirePlatformKey,
-} = await import("./api-auth")
+const { apiErrorResponse, readJsonBody, requireApiAccess, requirePlatformKey } =
+  await import("./api-auth")
 
 beforeEach(() => {
   vi.clearAllMocks()

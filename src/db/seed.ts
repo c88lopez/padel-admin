@@ -35,10 +35,8 @@ import { createClassSeriesRecord } from "@/lib/class-series.server"
 import type { ClassSeriesInput } from "@/lib/class-series.server"
 import { appErrorPayload } from "@/lib/errors"
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations"
-import {
-  createOrganizationRecord,
-  findActiveOrganizationBySlug,
-} from "@/lib/organizations.server"
+import { createOrganizationRecord } from "@/lib/organization-provisioning.server"
+import { findActiveOrganizationBySlug } from "@/lib/organizations.server"
 import { createClubRecord } from "@/lib/clubs.server"
 import { reachesEveryClub } from "@/lib/permissions"
 import { isoWeekday } from "@/lib/recurrence"

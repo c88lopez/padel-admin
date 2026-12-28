@@ -6,11 +6,11 @@ import {
   updateUserRecord,
 } from "@/lib/users.server"
 import {
-  ApiError,
   apiErrorResponse,
   readJsonBody,
   requireApiAccess,
 } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 
 type Ctx = { request: Request; params: { id: string } }
 

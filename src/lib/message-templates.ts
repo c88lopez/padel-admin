@@ -60,7 +60,7 @@ const CLUB_VARIABLES = [
 ] as const satisfies readonly TemplateVariable[]
 
 // Filled from a club's profile, so a message using one is about that club.
-const CLUB_DETAILS: readonly TemplateVariable[] = [
+export const CLUB_DETAILS: readonly TemplateVariable[] = [
   "club",
   "direccion",
   "telefono_club",

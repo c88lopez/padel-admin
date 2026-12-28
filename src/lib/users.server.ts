@@ -2,7 +2,7 @@ import { asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db"
 import { account, club, user } from "@/db/schema"
 import { auth } from "@/lib/auth"
-import { ApiError } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 import {
   listMemberClubIds,
   listMemberClubs,

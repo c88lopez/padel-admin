@@ -58,7 +58,8 @@ import { nowInZone } from "@/lib/tz"
 // read-only tools (free times in every club of the organization), or hands it
 // to staff. The message is flagged for staff when
 // it arrives; only a sent answer clears that, so a failure anywhere leaves it
-// in front of them. Doesn't create or change bookings.
+// in front of them. Doesn't create or move bookings: it can save that the
+// customer confirms one, or can't come, which staff then see.
 
 // `||` so an empty value falls back. Not the staff assistant's gpt-5-nano:
 // replaying a booking request, nano promised to pass it to the club without
@@ -200,7 +201,7 @@ interface Plan {
 async function planReply(
   row: Conversation,
   now: Date,
-  receivedAt: Date,
+  message: InboundRef,
   thread: readonly string[],
   onHandOff: (handOff: HandOff) => void
 ): Promise<Plan | "off" | "limited"> {
@@ -223,7 +224,7 @@ async function planReply(
       organizationFaq: settings.faq,
       channel: row.channel,
       customers: customers.map((c) => c.fullName),
-      ...todayText(await organizationTimeZone(), now, receivedAt),
+      ...todayText(await organizationTimeZone(), now, message.receivedAt),
     }),
     tools: buildCustomerTools({
       clubs,
@@ -231,6 +232,7 @@ async function planReply(
       customerIds: customers.map((c) => c.id),
       thread,
       now,
+      message,
       onHandOff,
     }),
   }
@@ -271,7 +273,7 @@ export async function answerConversation(
     const plan = await planReply(
       row,
       now,
-      message.receivedAt,
+      message,
       messages.map((m) => m.content),
       (handOff) => {
         state.handOff = handOff.reason

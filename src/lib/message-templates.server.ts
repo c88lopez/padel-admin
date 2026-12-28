@@ -157,6 +157,23 @@ export async function requireOrganizationTemplate(id: string) {
   return row
 }
 
+/** The organization's template for a system purpose, created if missing. */
+export async function requireSystemTemplate(
+  purpose: (typeof SYSTEM_PURPOSES)[number]
+) {
+  await ensureSystemTemplates()
+  const rows = await db
+    .select({ id: messageTemplate.id })
+    .from(messageTemplate)
+    .where(
+      and(
+        eq(messageTemplate.organizationId, organizationScope()),
+        eq(messageTemplate.purpose, purpose)
+      )
+    )
+  return requireOrganizationTemplate(rows.at(0)?.id ?? "")
+}
+
 /** A new broadcast template, as a draft. */
 export async function createMessageTemplateRecord(
   input: MessageTemplateInput

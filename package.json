@@ -7,6 +7,8 @@
     "dev:listen-all": "vite dev --host 0.0.0.0 --port 3003",
     "build": "vite build",
     "build:tracing": "bun build src/tracing.ts --target=node --external import-in-the-middle --outfile=.output/server/tracing.mjs && bun run scripts/copy-tracing-deps.ts",
+    "build:jobs": "bun build src/jobs/send-reminders.ts --target=node --outfile=dist/send-reminders.mjs",
+    "send-reminders": "bun run src/jobs/send-reminders.ts",
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

@@ -18,6 +18,7 @@ export type MessageStatus =
 export const MESSAGE_PURPOSES = [
   "broadcast",
   "reminder",
+  "confirmation",
   "assistant",
   "staff",
   "telegram_bot",
@@ -37,6 +38,7 @@ export const STATUS_LABELS: Record<MessageStatus, string> = {
 const PURPOSE_LABELS: Record<MessagePurpose, string> = {
   broadcast: "Envío",
   reminder: "Recordatorio",
+  confirmation: "Confirmación",
   assistant: "Asistente",
   staff: "Staff",
   telegram_bot: "Bot de Telegram",

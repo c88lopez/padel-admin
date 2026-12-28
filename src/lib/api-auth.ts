@@ -1,3 +1,4 @@
+import { ApiError } from "@/lib/api-error"
 import { DrizzleQueryError } from "drizzle-orm"
 import type { DatabaseError } from "pg"
 import { ZodError } from "zod"
@@ -13,15 +14,6 @@ import type { Permission } from "@/lib/permissions"
 //      API requests).
 //   2. A logged-in Better Auth session (browser cookies) whose role holds the
 //      required permission.
-
-export class ApiError extends Error {
-  status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-    this.name = "ApiError"
-  }
-}
 
 // Constant-time string compare so token checks don't leak length/contents via
 // timing. Both inputs are short, so the cost is negligible.

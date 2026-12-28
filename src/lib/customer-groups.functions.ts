@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
-import { requireCommunications } from "@/lib/communication-settings.server"
+import { requireCommunications } from "@/lib/communications-access.server"
 import {
   addCustomerGroupMembers,
   createCustomerGroupRecord,

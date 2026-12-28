@@ -1,0 +1,62 @@
+# Asks customers to confirm the bookings that are near (WhatsApp or Telegram),
+# in every organization with communications and reminders on. Bookings are
+# marked as they're asked, so a late, repeated or overlapping run sends
+# nothing twice. Its image tag comes from k8s/kustomization.yaml, like the
+# Deployment's.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: padel-admin-send-reminders
+  namespace: padel-admin
+  labels:
+    app: padel-admin
+    component: send-reminders
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  # A run missed while the cluster was off isn't made up: the next one asks.
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0 # the next run is the retry
+      activeDeadlineSeconds: 240
+      template:
+        metadata:
+          labels:
+            # Not app: padel-admin alone: the Service and the PodMonitor select
+            # by it, and this pod serves nothing.
+            app: padel-admin-send-reminders
+            component: send-reminders
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: send-reminders
+              image: ghcr.io/c88lopez/padel-admin # tag: newTag in k8s/kustomization.yaml
+              # The image's entrypoint is node: src/jobs/send-reminders.ts, bundled.
+              args: ["dist/send-reminders.mjs"]
+              envFrom:
+                - configMapRef:
+                    name: padel-admin-config
+                # DATABASE_URL, COMMUNICATIONS_API_KEY and BETTER_AUTH_SECRET,
+                # which signs the buttons.
+                - secretRef:
+                    name: padel-admin-deps
+              env:
+                - name: DB_POOL_MAX
+                  value: "3"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  cpu: 300m
+                  memory: 256Mi
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                runAsGroup: 65532
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
