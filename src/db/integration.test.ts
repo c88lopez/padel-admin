@@ -6401,6 +6401,7 @@ describe.skipIf(!TEST_URL)("database integration", () => {
           let ana: string
 
           beforeEach(() => {
+            minutes = 0
             vi.useFakeTimers({ toFake: ["Date"], now: NOW })
           })
           afterEach(() => {
@@ -6515,6 +6516,108 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             )
             expect(await bookings()).toEqual([])
             expect(posted()[1].text).toContain("a las 20:00")
+          })
+
+          it("takes the club from an offer only while it stands", async () => {
+            // The organization's number: the club has to be said.
+            await db.update(schema.whatsappSender).set({ clubId: null })
+            const inDefault = { ...wish, club: "Default Club" }
+            await answer(
+              await write("m1", "Mañana 19hs en Default Club"),
+              books(inDefault),
+              says("")
+            )
+            expect(posted()[0].text).toContain("¿Te lo reservo?")
+
+            // A day later it's a new request, which could be for any club.
+            minutes += 25 * 60
+            const { mock } = await answer(
+              await write("m2", "Quiero reservar hoy 19hs"),
+              books(),
+              says("¿En qué sede?")
+            )
+            expect(JSON.stringify(mock.doGenerateCalls[1].prompt)).toContain(
+              "El cliente no dijo en qué sede"
+            )
+            expect(posted()[1].text).toBe("¿En qué sede?")
+
+            // A recent one's club is what a bare "sí" is about.
+            await answer(
+              await write("m3", "En Default Club"),
+              books(inDefault),
+              says("")
+            )
+            await answer(await write("m4", "Sí"), books(), says(""))
+            expect(await bookings()).toMatchObject([{ clubId: CLUB_ID }])
+          })
+
+          it("forgets the offer once staff step in", async () => {
+            const { sendConversationReply } =
+              await import("@/lib/conversation-replies.server")
+            const { userId } = await insertStaff()
+            const service = await import("@/lib/communications-service.server")
+            const first = await write("m1", "Mañana 19hs")
+            const id = first.conversationId
+            const offer = async () =>
+              (await db.select().from(schema.conversation))[0].botOffer
+            const takenOver = (on: boolean) =>
+              c.setConversationTakenOver(userId, id, on)
+
+            await answer(first, books(), says(""))
+            expect(await offer()).not.toBeNull()
+            await sendConversationReply(userId, id, {
+              text: "A esa hora hay torneo. ¿Te sirve a las 21?",
+              key: "k1",
+            })
+            expect(await offer()).toBeNull()
+            await takenOver(false)
+            // This "sí" is to staff.
+            await answer(await write("m2", "Sí"), books(), says(""))
+            expect(await bookings()).toEqual([])
+
+            await takenOver(true)
+            expect(await offer()).toBeNull()
+            await takenOver(false)
+
+            // Taken while the offer was on its way: saved after.
+            const send = service.sendMessage
+            const spy = vi
+              .spyOn(service, "sendMessage")
+              .mockImplementationOnce(async (...args) => {
+                await takenOver(true)
+                return send(...args)
+              })
+            try {
+              await answer(await write("m3", "Mañana 19hs"), books(), says(""))
+            } finally {
+              spy.mockRestore()
+            }
+            await takenOver(false)
+            expect(await offer()).toBeNull()
+          })
+
+          it("doesn't book if staff take over while it thinks", async () => {
+            const { userId } = await insertStaff()
+            await answer(await write("m1", "Mañana 19hs"), books(), says(""))
+            const yes = await write("m2", "Sí")
+            const mock = await model(books(), says(""))
+            const generate = mock.doGenerate.bind(mock)
+            let step = 0
+            mock.doGenerate = async (options) => {
+              if (++step === 1)
+                await c.setConversationTakenOver(
+                  userId,
+                  yes.conversationId,
+                  true
+                )
+              return generate(options)
+            }
+            expect(
+              await a.answerConversation(yes.conversationId, yes, {
+                model: mock,
+              })
+            ).toBe("dropped")
+            expect(await bookings()).toEqual([])
           })
 
           it("doesn't take as accepted an offer that never went out", async () => {

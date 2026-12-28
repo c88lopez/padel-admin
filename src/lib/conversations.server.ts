@@ -261,8 +261,11 @@ export async function setConversationTakenOver(
   const row = await requireConversation(id)
   await db
     .update(conversation)
-    .set(
-      takenOver
+    .set({
+      // What the customer says next is to staff, or about what staff said.
+      // On handing back too: an offer can be on its way when staff take over.
+      botOffer: null,
+      ...(takenOver
         ? {
             takenOverAt: row.takenOverAt ?? new Date(),
             takenOverByUserId: row.takenOverAt ? row.takenOverByUserId : userId,
@@ -274,8 +277,8 @@ export async function setConversationTakenOver(
             needsAttention:
               row.lastMessageDirection === "in" && row.needsAttention,
             updatedAt: new Date(),
-          }
-    )
+          }),
+    })
     .where(eq(conversation.id, row.id))
   return row
 }

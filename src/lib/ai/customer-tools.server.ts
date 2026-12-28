@@ -13,6 +13,7 @@ import {
 import type { ClubPlace } from "@/lib/assistant"
 import { requestBooking } from "@/lib/ai/assistant-booking.server"
 import type { BookingResult } from "@/lib/ai/assistant-booking.server"
+import { offerStands } from "@/lib/assistant-booking"
 import type { BookingOffer } from "@/lib/assistant-booking"
 import { listActivityRecords } from "@/lib/activities.server"
 import { bookingDurations } from "@/lib/activities/config"
@@ -389,8 +390,14 @@ const createBookingTool = (
     execute: async ({ club, ...wish }) => {
       if (settled)
         return { error: "Una reserva por mensaje. No vuelvas a usarla ahora." }
-      const { offer } = booking
-      // A bare "sí" is about the club offered.
+      // A bare "sí" is about the club offered, while that offer stands.
+      const offer = offerStands(
+        booking.offer,
+        booking.customerId,
+        ctx.message.receivedAt
+      )
+        ? booking.offer
+        : null
       const offered =
         !club?.trim() &&
         offer?.date === wish.date &&
