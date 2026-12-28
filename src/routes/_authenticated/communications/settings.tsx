@@ -8,28 +8,24 @@ import {
 import { CostEstimate } from "@/components/cost-estimate"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { PageHeader } from "@/components/page-header"
 import { errorMessage } from "@/lib/errors"
 import {
   BOT_DAILY_LIMIT,
   FAQ_MAX_LENGTH,
   REMINDER_HOURS,
-  resolveSender,
+  senderLabel,
 } from "@/lib/communications"
-import type {
-  ClubCommunications,
-  SenderMode,
-  SenderSummary,
-} from "@/lib/communications"
+import type { OrganizationCommunications } from "@/lib/communications"
 import {
   getCommunicationsSettings,
-  updateClubCommunications,
-  updateOrganizationFaq,
+  updateClubFaq,
+  updateCommunicationsSettings,
 } from "@/lib/communications.functions"
 
-// The active club's communications settings, and the organization's FAQ.
+// The organization's communications settings, and each club's FAQ.
 // Each control saves on its own: switches on change, text and numbers on blur.
 export const Route = createFileRoute("/_authenticated/communications/settings")(
   {
@@ -83,42 +79,29 @@ function clamp(text: string, { min, max }: { min: number; max: number }) {
 
 function CommunicationsSettingsPage() {
   const router = useRouter()
-  const { organization, club, senders, reminderCost, botUsage } =
+  const { organization, clubs, senders, reminderCost, botUsage } =
     Route.useLoaderData()
-  const sender = resolveSender(club.senderMode, senders)
-  const [clubFaq, setClubFaq] = useSavedText(club.faq)
-  const [orgFaq, setOrgFaq] = useSavedText(organization.faq)
-  const [hours, setHours] = useSavedText(String(club.reminderHoursBefore))
-  const [limit, setLimit] = useSavedText(String(club.botDailyLimit))
+  const [hours, setHours] = useSavedText(
+    String(organization.reminderHoursBefore)
+  )
+  const [limit, setLimit] = useSavedText(String(organization.botDailyLimit))
 
-  async function saveClub(
-    patch: Partial<ClubCommunications>,
-    message = "Ajustes guardados"
-  ) {
+  async function save(action: () => Promise<unknown>, message: string) {
     try {
-      await updateClubCommunications({ data: patch })
-      await router.invalidate()
+      await action()
       toast.success(message)
     } catch (error) {
       toast.error("No se pudieron guardar los ajustes", {
         description: errorMessage(error, "Inténtalo de nuevo."),
       })
-      await router.invalidate()
     }
+    await router.invalidate()
   }
 
-  async function saveOrgFaq() {
-    if (orgFaq.trim() === organization.faq) return
-    try {
-      await updateOrganizationFaq({ data: { faq: orgFaq } })
-      await router.invalidate()
-      toast.success("Preguntas frecuentes guardadas")
-    } catch (error) {
-      toast.error("No se pudieron guardar las preguntas frecuentes", {
-        description: errorMessage(error, "Inténtalo de nuevo."),
-      })
-    }
-  }
+  const saveSettings = (
+    patch: Partial<OrganizationCommunications>,
+    message = "Ajustes guardados"
+  ) => save(() => updateCommunicationsSettings({ data: patch }), message)
 
   function saveNumber(
     text: string,
@@ -133,67 +116,59 @@ function CommunicationsSettingsPage() {
       return
     }
     reset(String(value))
-    void saveClub({ [field]: value })
+    void saveSettings({ [field]: value })
   }
 
   return (
     <div className="flex flex-col gap-6">
-      {!sender && (
+      <PageHeader
+        title="Ajustes de comunicaciones"
+        description="Los números, el asistente y los recordatorios: valen para todos los clubes de la organización."
+      />
+      {senders.length === 0 && (
         <div
           role="note"
           className="rounded-2xl border p-4 text-sm text-muted-foreground"
         >
-          Este club todavía no tiene un número de WhatsApp: no se envía nada
-          hasta que el equipo de la plataforma configure uno. Ya puedes preparar
-          las plantillas, los grupos y estos ajustes.
+          La organización todavía no tiene un número de WhatsApp: por ahí no se
+          envía nada hasta que el equipo de la plataforma configure uno. Ya
+          puedes preparar las plantillas, los grupos y estos ajustes.
         </div>
       )}
 
       <SettingsSectionList>
-        <SettingsSection
-          title="Este club"
-          description="Activa las comunicaciones del club. Sin esto no se envía nada desde él."
-        >
-          <ToggleRow
-            id="club-communications-enabled"
-            title="Comunicaciones del club"
-            description="Envíos, asistente y recordatorios por WhatsApp."
-            checked={club.enabled}
-            onChange={(enabled) =>
-              void saveClub(
-                { enabled },
-                enabled
-                  ? "Comunicaciones activadas en el club"
-                  : "Comunicaciones desactivadas en el club"
-              )
+        {senders.length > 0 && (
+          <SettingsSection
+            title={
+              senders.length === 1
+                ? "Número de WhatsApp"
+                : "Números de WhatsApp"
             }
-          />
-        </SettingsSection>
-
-        <SettingsSection
-          title="Número de WhatsApp"
-          description="Desde qué número escribe el club. El de la organización lo comparten todos los clubes que lo eligen."
-        >
-          <SenderChoice
-            mode={club.senderMode}
-            senders={senders}
-            onChange={(senderMode) =>
-              void saveClub({ senderMode }, "Número guardado")
-            }
-          />
-        </SettingsSection>
+            description="Desde dónde se escribe a los clientes. En el número de un club, el asistente contesta por ese club, y por los otros si le preguntan."
+          >
+            <ul className="flex flex-col gap-1 text-sm">
+              {senders.map((sender) => (
+                <li key={sender.id}>
+                  {[senderLabel(sender), sender.label]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </li>
+              ))}
+            </ul>
+          </SettingsSection>
+        )}
 
         <SettingsSection
           title="Asistente"
-          description="Responde solo las preguntas de los clientes con la información de abajo. Si no sabe, pasa la conversación al club."
+          description="Responde solo las preguntas de los clientes con la información de abajo. Si no sabe, pasa la conversación al equipo."
         >
           <div className="flex flex-col gap-4">
             <ToggleRow
-              id="club-bot-enabled"
+              id="bot-enabled"
               title="Respuestas automáticas"
               description="El asistente contesta disponibilidad, horarios, precios y preguntas generales."
-              checked={club.botEnabled}
-              onChange={(botEnabled) => void saveClub({ botEnabled })}
+              checked={organization.botEnabled}
+              onChange={(botEnabled) => void saveSettings({ botEnabled })}
             />
             <div className="flex flex-col gap-2">
               <Label htmlFor="bot-daily-limit">Respuestas por día</Label>
@@ -208,7 +183,7 @@ function CommunicationsSettingsPage() {
                   saveNumber(
                     limit,
                     BOT_DAILY_LIMIT,
-                    club.botDailyLimit,
+                    organization.botDailyLimit,
                     setLimit,
                     "botDailyLimit"
                   )
@@ -217,7 +192,7 @@ function CommunicationsSettingsPage() {
               />
               <p className="text-sm text-muted-foreground">
                 Al llegar al límite, el asistente deja las conversaciones para
-                el club hasta el día siguiente. Hoy respondió{" "}
+                el equipo hasta el día siguiente. Hoy respondió{" "}
                 {botUsage.replies === 1 ? "1 vez" : `${botUsage.replies} veces`}{" "}
                 de {botUsage.limit}.
               </p>
@@ -226,40 +201,36 @@ function CommunicationsSettingsPage() {
         </SettingsSection>
 
         <SettingsSection
-          title="Preguntas frecuentes del club"
-          description="Precios, horarios, cómo llegar, reglas del club: lo que el asistente puede responder sobre este club."
+          title="Preguntas frecuentes"
+          description="Lo que el asistente puede responder: lo general vale para todos los clubes, y cada uno suma lo suyo (precios, horarios, cómo llegar)."
         >
-          <Textarea
-            aria-label="Preguntas frecuentes del club"
-            rows={8}
-            maxLength={FAQ_MAX_LENGTH}
-            value={clubFaq}
-            onChange={(e) => setClubFaq(e.target.value)}
-            onBlur={() => {
-              if (clubFaq.trim() !== club.faq)
-                void saveClub(
-                  { faq: clubFaq },
-                  "Preguntas frecuentes guardadas"
-                )
-            }}
-            placeholder={
-              "¿Cuánto sale una hora de pista? $20.000 de lunes a viernes.\n¿Alquilan paletas? Sí, $3.000."
-            }
-          />
-        </SettingsSection>
-
-        <SettingsSection
-          title="Preguntas frecuentes de la organización"
-          description="Lo que vale para todos los clubes. El asistente lo usa junto con las de cada club."
-        >
-          <Textarea
-            aria-label="Preguntas frecuentes de la organización"
-            rows={6}
-            maxLength={FAQ_MAX_LENGTH}
-            value={orgFaq}
-            onChange={(e) => setOrgFaq(e.target.value)}
-            onBlur={() => void saveOrgFaq()}
-          />
+          <div className="flex flex-col gap-6">
+            <FaqField
+              id="faq-organization"
+              label="Toda la organización"
+              saved={organization.faq}
+              onSave={(faq) =>
+                void saveSettings({ faq }, "Preguntas frecuentes guardadas")
+              }
+            />
+            {clubs.map((club) => (
+              <FaqField
+                key={club.id}
+                id={`faq-${club.id}`}
+                label={club.name}
+                saved={club.faq}
+                placeholder={
+                  "¿Cuánto sale una hora de pista? $20.000 de lunes a viernes.\n¿Alquilan paletas? Sí, $3.000."
+                }
+                onSave={(faq) =>
+                  void save(
+                    () => updateClubFaq({ data: { clubId: club.id, faq } }),
+                    "Preguntas frecuentes guardadas"
+                  )
+                }
+              />
+            ))}
+          </div>
         </SettingsSection>
 
         <SettingsSection
@@ -268,12 +239,12 @@ function CommunicationsSettingsPage() {
         >
           <div className="flex flex-col gap-4">
             <ToggleRow
-              id="club-reminders-enabled"
+              id="reminders-enabled"
               title="Enviar recordatorios"
               description="Solo a reservas con un cliente que tenga teléfono."
-              checked={club.remindersEnabled}
+              checked={organization.remindersEnabled}
               onChange={(remindersEnabled) =>
-                void saveClub({ remindersEnabled })
+                void saveSettings({ remindersEnabled })
               }
             />
             <div className="flex flex-col gap-2">
@@ -284,13 +255,13 @@ function CommunicationsSettingsPage() {
                 min={REMINDER_HOURS.min}
                 max={REMINDER_HOURS.max}
                 value={hours}
-                disabled={!club.remindersEnabled}
+                disabled={!organization.remindersEnabled}
                 onChange={(e) => setHours(e.target.value)}
                 onBlur={() =>
                   saveNumber(
                     hours,
                     REMINDER_HOURS,
-                    club.reminderHoursBefore,
+                    organization.reminderHoursBefore,
                     setHours,
                     "reminderHoursBefore"
                   )
@@ -317,58 +288,35 @@ function CommunicationsSettingsPage() {
   )
 }
 
-function SenderChoice({
-  mode,
-  senders,
-  onChange,
+/** One FAQ text, saved on blur when it changed. */
+function FaqField({
+  id,
+  label,
+  saved,
+  placeholder,
+  onSave,
 }: {
-  mode: SenderMode
-  senders: { organization: SenderSummary | null; club: SenderSummary | null }
-  onChange: (mode: SenderMode) => void
+  id: string
+  label: string
+  saved: string
+  placeholder?: string
+  onSave: (faq: string) => void
 }) {
-  const options: {
-    mode: SenderMode
-    title: string
-    sender: SenderSummary | null
-  }[] = [
-    {
-      mode: "organization",
-      title: "El número de la organización",
-      sender: senders.organization,
-    },
-    { mode: "club", title: "Un número propio del club", sender: senders.club },
-  ]
-
+  const [value, setValue] = useSavedText(saved)
   return (
-    <RadioGroup
-      value={mode}
-      onValueChange={(value) => onChange(value as SenderMode)}
-      className="flex flex-col gap-3"
-    >
-      {options.map((option) => (
-        <div key={option.mode} className="flex items-start gap-3">
-          <RadioGroupItem
-            id={`sender-${option.mode}`}
-            value={option.mode}
-            className="mt-0.5"
-          />
-          <div>
-            <Label
-              htmlFor={`sender-${option.mode}`}
-              className="text-sm font-medium"
-            >
-              {option.title}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {option.sender
-                ? [option.sender.displayPhone, option.sender.label]
-                    .filter(Boolean)
-                    .join(" · ")
-                : "Sin configurar"}
-            </p>
-          </div>
-        </div>
-      ))}
-    </RadioGroup>
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        id={id}
+        rows={6}
+        maxLength={FAQ_MAX_LENGTH}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={() => {
+          if (value.trim() !== saved) onSave(value.trim())
+        }}
+      />
+    </div>
   )
 }

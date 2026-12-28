@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
-import { requireClubId } from "@/lib/auth.server"
 import { requireCommunications } from "@/lib/communication-settings.server"
 import { MAX_CAMPAIGN_RECIPIENTS } from "@/lib/campaign-recipients"
 import {
@@ -15,7 +14,7 @@ export type {
   CampaignRecord,
 } from "@/lib/message-campaigns.server"
 
-// Broadcasts from the active club (Comunicaciones → Envíos).
+// The organization's broadcasts (Comunicaciones → Envíos).
 
 const ids = z.array(z.string().min(1)).max(MAX_CAMPAIGN_RECIPIENTS)
 const campaignRequest = z
@@ -23,6 +22,8 @@ const campaignRequest = z
     templateId: z.string().min(1),
     groupIds: ids,
     customerIds: ids,
+    clubId: z.string().min(1).nullish(),
+    senderId: z.string().min(1).nullish(),
   })
   .refine((r) => r.groupIds.length + r.customerIds.length > 0, {
     message: "Elegí al menos un grupo o un cliente.",
@@ -31,7 +32,7 @@ const campaignRequest = z
 export const listCampaigns = createServerFn({ method: "GET" }).handler(
   async () => {
     await requireCommunications()
-    return listCampaignRecords(await requireClubId("communications:manage"))
+    return listCampaignRecords()
   }
 )
 
@@ -39,10 +40,7 @@ export const previewCampaign = createServerFn({ method: "POST" })
   .validator((data: unknown) => campaignRequest.parse(data))
   .handler(async ({ data }) => {
     await requireCommunications()
-    return previewCampaignRecord(
-      await requireClubId("communications:manage"),
-      data
-    )
+    return previewCampaignRecord(data)
   })
 
 export const sendCampaign = createServerFn({ method: "POST" })
@@ -51,20 +49,12 @@ export const sendCampaign = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: { id, ...request } }) => {
     const session = await requireCommunications()
-    return sendCampaignRecord(
-      id,
-      await requireClubId("communications:manage"),
-      session.user.id,
-      request
-    )
+    return sendCampaignRecord(id, session.user.id, request)
   })
 
 export const getCampaignDelivery = createServerFn({ method: "GET" })
   .validator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
   .handler(async ({ data }) => {
     await requireCommunications()
-    return campaignDeliveryCounts(
-      await requireClubId("communications:manage"),
-      data.id
-    )
+    return campaignDeliveryCounts(data.id)
   })

@@ -1,10 +1,10 @@
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm"
 import { db } from "@/db"
 import { botUsage, conversation } from "@/db/schema"
-import { withClubScope } from "@/db/tenant"
 import { BOT_REPLIES_PER_HOUR } from "@/lib/assistant"
-import { getClubCommunicationsRecord } from "@/lib/communication-settings.server"
-import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
+import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
+import { organizationTimeZone } from "@/lib/organization-clubs.server"
+import { organizationScope } from "@/lib/organization-scope.server"
 import { todayInZone } from "@/lib/tz"
 
 // The assistant's limits, counted in Postgres: the app runs several replicas,
@@ -44,48 +44,49 @@ export async function claimConversationReply(
   return rows.length > 0
 }
 
-/** The club's calendar day, which the daily cap counts. */
-async function clubDay(clubId: string, now: Date): Promise<string> {
-  const { timezone } = await getReservationSettingsRecord(clubId)
-  return todayInZone(timezone, now)
+/** The organization's calendar day, which the daily cap counts. */
+async function usageDay(now: Date): Promise<string> {
+  return todayInZone(await organizationTimeZone(), now)
 }
 
-/** Counts one reply in the club's day, or false when it's at its limit. */
-export async function claimClubReply(
-  clubId: string,
+/** Counts one reply in the organization's day, or false at its limit. */
+export async function claimDailyReply(
   limit: number,
   now = new Date()
 ): Promise<boolean> {
-  return withClubScope(clubId, async () => {
-    const rows = await db
-      .insert(botUsage)
-      .values({ clubId, day: await clubDay(clubId, now), replies: 1 })
-      .onConflictDoUpdate({
-        target: [botUsage.clubId, botUsage.day],
-        set: { replies: sql`${botUsage.replies} + 1` },
-        setWhere: lt(botUsage.replies, limit),
-      })
-      .returning({ replies: botUsage.replies })
-    return rows.length > 0
-  })
+  const rows = await db
+    .insert(botUsage)
+    .values({
+      organizationId: organizationScope(),
+      day: await usageDay(now),
+      replies: 1,
+    })
+    .onConflictDoUpdate({
+      target: [botUsage.organizationId, botUsage.day],
+      set: { replies: sql`${botUsage.replies} + 1` },
+      setWhere: lt(botUsage.replies, limit),
+    })
+    .returning({ replies: botUsage.replies })
+  return rows.length > 0
 }
 
-/** Adds a reply's tokens to the club's day. */
+/** Adds a reply's tokens to the organization's day. */
 export async function addBotTokens(
-  clubId: string,
   tokens: number,
   now = new Date()
 ): Promise<void> {
   if (tokens <= 0) return
-  await withClubScope(clubId, async () => {
-    await db
-      .insert(botUsage)
-      .values({ clubId, day: await clubDay(clubId, now), tokens })
-      .onConflictDoUpdate({
-        target: [botUsage.clubId, botUsage.day],
-        set: { tokens: sql`${botUsage.tokens} + ${tokens}` },
-      })
-  })
+  await db
+    .insert(botUsage)
+    .values({
+      organizationId: organizationScope(),
+      day: await usageDay(now),
+      tokens,
+    })
+    .onConflictDoUpdate({
+      target: [botUsage.organizationId, botUsage.day],
+      set: { tokens: sql`${botUsage.tokens} + ${tokens}` },
+    })
 }
 
 export interface BotUsageToday {
@@ -93,15 +94,20 @@ export interface BotUsageToday {
   limit: number
 }
 
-/** The assistant's replies today in the club, against its daily limit. */
-export async function botUsageToday(clubId: string): Promise<BotUsageToday> {
+/** The assistant's replies today, against its daily limit. */
+export async function botUsageToday(): Promise<BotUsageToday> {
   const [day, settings] = await Promise.all([
-    clubDay(clubId, new Date()),
-    getClubCommunicationsRecord(clubId),
+    usageDay(new Date()),
+    getOrganizationCommunicationsRecord(),
   ])
   const rows = await db
     .select({ replies: botUsage.replies })
     .from(botUsage)
-    .where(and(eq(botUsage.clubId, clubId), eq(botUsage.day, day)))
+    .where(
+      and(
+        eq(botUsage.organizationId, organizationScope()),
+        eq(botUsage.day, day)
+      )
+    )
   return { replies: rows.at(0)?.replies ?? 0, limit: settings.botDailyLimit }
 }

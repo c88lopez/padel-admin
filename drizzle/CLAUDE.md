@@ -16,14 +16,16 @@ The tables scoped to the organization instead of a club:
 | `product` | The catalog is shared by the organization's clubs; each club's price and stock are in `club_product`. |
 | `coach`, `coach_activity` | Shared by the organization's clubs: the same person teaches in several. A coach is unique per organization by phone digits (`phone_key`), and teaches templates (`padel`), not a club's activity rows. Their classes stay club-scoped. |
 | `customer`, `customer_activity_profile` | Shared by the organization's clubs: the same person plays or takes classes in several. A customer is unique per organization by phone digits plus normalized name (`phone_key`, `name_key`; a family can share a phone), and is in templates (`padel`), with one level per template. Their bookings and class sign-ups stay club-scoped. |
-| `organization_communications` | The organization's switch for WhatsApp communications and the FAQ its assistant uses in every club. Each club's own side is `club_communications`. |
+| `organization_communications` | The organization's communications: the switch, the assistant, the reminders and the FAQ used in every club. Each club's own FAQ is in `club_communications`. |
+| `message_campaign` | Broadcasts go out from the organization's numbers and bot. `club_id` (whose details fill the template, null when it uses none) is data, not the tenant key. |
+| `bot_usage` | The assistant's daily cap is the organization's. |
 | `message_template` | WhatsApp templates are reviewed by Meta per business account, which the organization's clubs share. |
 | `customer_group`, `customer_group_member` | Groups of the organization's customers, who are shared by its clubs. |
 | `whatsapp_contact` | WhatsApp consent belongs to a phone (`phone_key`), which may be several customers' (a family) or nobody's yet, across every club. |
 | `telegram_bot` | The organization's Telegram bot, shared by its clubs (one per organization). |
 | `telegram_contact` | A customer's linked Telegram chat and that chat's consent. Customers are the organization's, and a family's chat links several of them. |
-| `conversation` | A customer's chat with one of the organization's senders, for the inbox. A shared number spans clubs, so `club_id` (the club it's about, null until known) is data, not the tenant key: the inbox filters by it in its query. |
-| `whatsapp_sender` | The organization's WhatsApp numbers. One without a club is the number its clubs share; `club_id`, when set, is the club whose own number it is, as data rather than the tenant key. |
+| `conversation` | A customer's chat with one of the organization's numbers or its bot, for its one inbox. `club_id` (the club it's about, null until known) is data, not the tenant key. |
+| `whatsapp_sender` | The organization's WhatsApp numbers. `club_id`, when set, is the club whose own number it is, as data: any club's chats are in the one inbox. |
 
 `organization` itself is the only table with neither: the request's host picks it by slug, before anything is scoped.
 
@@ -80,3 +82,4 @@ What RLS protects against: a query that forgets its `club_id` filter, or a join 
 - **Data migrations (UPDATE/INSERT/DELETE on club tables):** `migrate.ts` connects with `app.bypass_rls=on`, so they see every club's rows. Tests and `make dev-reset` run migrations the same way.
 - Inserts into club-scoped tables must set `club_id` to the scoped club, or the policy's `WITH CHECK` rejects them.
 - A comment alone between `--> statement-breakpoint` markers becomes an empty statement. Put comments on the line above a statement, without a breakpoint between them.
+- **Moving a table from one tenant level to the other:** create the new policy before the backfill. Between dropping the old one and creating the new one the table has no policy at all, and forced RLS then hides every row, so an `UPDATE` changes nothing without an error, even with `app.bypass_rls=on` (see `0051_communications_organization.sql`).

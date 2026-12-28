@@ -128,6 +128,7 @@ function GroupsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        title="Grupos"
         description={
           <>
             Grupos de clientes para enviarles mensajes. Son de la organización:

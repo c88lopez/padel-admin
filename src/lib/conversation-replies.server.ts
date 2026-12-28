@@ -3,7 +3,6 @@ import { db } from "@/db"
 import { conversation } from "@/db/schema"
 import type { Conversation } from "@/db/schema"
 import { broadcastValues, consentReason } from "@/lib/campaign-recipients"
-import { requireClubCommunicationsOn } from "@/lib/communication-settings.server"
 import * as service from "@/lib/communications-service.server"
 import {
   conversationMetadata,
@@ -13,13 +12,10 @@ import {
 import {
   conversationError as fail,
   phoneConsent,
-  requireClubConversation,
+  requireConversation,
 } from "@/lib/conversations.server"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
-import {
-  assertClubValues,
-  loadBroadcastClub,
-} from "@/lib/message-campaigns.server"
+import { loadTemplateClub } from "@/lib/message-campaigns.server"
 import { isSendable, renderTemplate, toMetaBody } from "@/lib/message-templates"
 import { requireOrganizationTemplate } from "@/lib/message-templates.server"
 import { organizationScope } from "@/lib/organization-scope.server"
@@ -28,11 +24,11 @@ import { organizationScope } from "@/lib/organization-scope.server"
 // template once WhatsApp's 24-hour window is closed. Writing takes the
 // conversation over.
 
-// What a staff message changes: the club writing becomes the conversation's,
-// it's taken over (the assistant stays out) and nobody needs to look at it.
+// What a staff message changes: it's taken over (the assistant stays out) and
+// nobody needs to look at it. A template about a club sets the conversation's.
 async function recordStaffMessage(
   row: Conversation,
-  clubId: string,
+  clubId: string | null,
   userId: string,
   text: string
 ): Promise<void> {
@@ -58,13 +54,11 @@ async function recordStaffMessage(
  * per message typed, so a retry doesn't send it twice.
  */
 export async function sendConversationReply(
-  clubId: string,
   userId: string,
   id: string,
   input: { text: string; key: string }
 ): Promise<void> {
-  await requireClubCommunicationsOn(clubId)
-  const row = await requireClubConversation(clubId, id)
+  const row = await requireConversation(id)
   if (!replyWindow(row.channel, row.lastInboundAt).open)
     throw fail(
       "windowClosed",
@@ -75,7 +69,7 @@ export async function sendConversationReply(
       senderId: row.senderId,
       to: row.contactId,
       text: input.text,
-      metadata: conversationMetadata(row, "staff", clubId),
+      metadata: conversationMetadata(row, "staff", row.clubId),
       idempotencyKey: `staff:${input.key}`,
     })
   } catch (error) {
@@ -86,21 +80,20 @@ export async function sendConversationReply(
       )
     throw error
   }
-  await recordStaffMessage(row, clubId, userId, input.text)
+  await recordStaffMessage(row, row.clubId, userId, input.text)
 }
 
 /**
  * An approved broadcast template to one WhatsApp conversation, for when the
- * 24-hour window is closed.
+ * 24-hour window is closed. `clubId` fills a template that uses a club's
+ * details; without one, the conversation's club does.
  */
 export async function sendConversationTemplate(
-  clubId: string,
   userId: string,
   id: string,
-  input: { templateId: string; key: string }
+  input: { templateId: string; key: string; clubId?: string | null }
 ): Promise<void> {
-  await requireClubCommunicationsOn(clubId)
-  const row = await requireClubConversation(clubId, id)
+  const row = await requireConversation(id)
   if (row.channel !== "whatsapp")
     throw fail("notWhatsapp", "Por Telegram se puede escribir texto libre.")
   const template = await requireOrganizationTemplate(input.templateId)
@@ -124,14 +117,14 @@ export async function sendConversationTemplate(
       "noConsent",
       "Esa plantilla es de promociones y este teléfono no aceptó recibirlas: elegí una de servicio."
     )
-  const clubValues = await loadBroadcastClub(clubId)
+  const club = await loadTemplateClub(template.body, input.clubId ?? row.clubId)
+  const clubId = club?.id ?? row.clubId
   const { variables } = toMetaBody(template.body)
-  assertClubValues(variables, clubValues)
   const name =
     (row.customerId
       ? (await requireOrganizationCustomer(row.customerId)).fullName
       : row.contactName) || "cliente"
-  const values = broadcastValues(clubValues, name)
+  const values = broadcastValues(club, name)
   try {
     await service.sendBatch(organizationScope(), {
       senderId: row.senderId,

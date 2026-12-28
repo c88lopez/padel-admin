@@ -26,7 +26,7 @@ export interface GeneralSettings {
 
 export interface NotificationSettings {
   // Customer messages on WhatsApp and Telegram, reminders included, are set
-  // in Comunicaciones → Ajustes (club_communications).
+  // in Comunicaciones → Ajustes (organization_communications).
   channels: { email: boolean }
   events: { confirmations: boolean; cancellations: boolean }
   inApp: {

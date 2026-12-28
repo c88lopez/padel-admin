@@ -13,6 +13,7 @@ import {
   TEMPLATE_BODY_MAX_LENGTH,
   toMetaBody,
   variablesFor,
+  usesClubDetails,
 } from "@/lib/message-templates"
 
 describe("templateVariables", () => {
@@ -102,6 +103,15 @@ describe("renderTemplate", () => {
 
   it("previews with the example values", () => {
     expect(previewTemplate("Hola {cliente}.")).toBe("Hola Lucía Gómez.")
+  })
+})
+
+describe("usesClubDetails", () => {
+  it("is true only for a body with a club's variable", () => {
+    expect(
+      usesClubDetails("Hola {cliente}, estamos en { direccion } hoy")
+    ).toBe(true)
+    expect(usesClubDetails("Hola {cliente}, hay novedades")).toBe(false)
   })
 })
 

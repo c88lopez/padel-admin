@@ -19,10 +19,11 @@ type Ctx = {
 
 // Hidden platform API (app owners only, PLATFORM_API_KEY):
 //   PUT    /api/platform/organizations/:organizationId/whatsapp-senders/:phoneNumberId
-//          { wabaId, displayPhone, label?, clubId: string | null }
+//          { wabaId, displayPhone, label?, clubId?: string | null }
 //          registers a number (Meta's phone number id) in the communications
-//          service, as the organization's shared number (clubId null) or a
-//          club's own; 201 when new
+//          service, as a club's own number (clubId) or the one for every
+//          club (null, the default); 201 when new, 409 when there already is
+//          one or it's in another WhatsApp Business Account
 //   DELETE …/:phoneNumberId  removes it (409 once it has messages)
 export const Route = createFileRoute(
   "/api/platform/organizations/$organizationId/whatsapp-senders/$phoneNumberId"

@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { PHONE_COUNTRIES } from "@/lib/communications"
+import { PHONE_COUNTRIES, senderLabel } from "@/lib/communications"
 import type { PhoneCountry } from "@/lib/communications"
 import { errorMessage } from "@/lib/errors"
 import {
@@ -121,7 +121,7 @@ function OrganizationSettingsPage() {
         </SettingsSection>
         <SettingsSection
           title="Comunicaciones"
-          description="Mensajes de WhatsApp a los clientes: envíos, asistente y recordatorios de reservas. Después, cada club las activa en Comunicaciones → Ajustes."
+          description="Mensajes de WhatsApp a los clientes: envíos, asistente y recordatorios de reservas, para todos los clubes. Se configuran en Comunicaciones → Ajustes."
         >
           <div className="flex items-center gap-3">
             <Switch
@@ -134,9 +134,9 @@ function OrganizationSettingsPage() {
             </Label>
           </div>
           <p className="mt-3 text-sm text-muted-foreground">
-            {communications.sharedSender
-              ? `Número compartido por los clubes: ${communications.sharedSender.displayPhone}.`
-              : "La organización todavía no tiene un número compartido. Los números los configura el equipo de la plataforma."}
+            {communications.senders.length > 0
+              ? `${communications.senders.length === 1 ? "Número" : "Números"} de WhatsApp: ${communications.senders.map(senderLabel).join(", ")}.`
+              : "La organización todavía no tiene un número de WhatsApp. Lo configura el equipo de la plataforma."}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {communications.telegramBot

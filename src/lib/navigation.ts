@@ -13,12 +13,16 @@ import {
   IconDashboard,
   IconLayoutGrid,
   IconMapPin,
-  IconMessageCircle,
+  IconMessages,
   IconPalette,
   IconReceipt,
   IconSchool,
+  IconSend,
+  IconSettings,
+  IconTemplate,
   IconTrophy,
   IconUsers,
+  IconUsersGroup,
   IconUserStar,
 } from "@tabler/icons-react"
 import type { Icon } from "@tabler/icons-react"
@@ -35,7 +39,13 @@ import type { Permission } from "@/lib/permissions"
 // activity that provides their block, labelled with the activity's name.
 // "customers" entries are repeated in the Customers group once per active
 // activity, labelled with what it calls its customers (Jugadores, Alumnos…).
-export type SidebarGroup = "general" | "activity" | "inventory" | "customers"
+// "communications" is the organization's, whichever club is active.
+export type SidebarGroup =
+  | "general"
+  | "activity"
+  | "inventory"
+  | "customers"
+  | "communications"
 
 // Modules an organization turns on; their entries show only then.
 export type NavFeature = "communications"
@@ -80,9 +90,15 @@ export interface NavEntry {
   permission?: Permission
   // Only shown when the organization has this module on.
   feature?: NavFeature
-  // The page has sub-pages (tabs), which keep the entry highlighted.
-  matchNested?: boolean
 }
+
+// What every page of the organization's communications shares.
+const COMMUNICATIONS = {
+  permission: "communications:manage",
+  feature: "communications",
+  sidebarGroup: "communications",
+  commandGroup: "Comunicaciones",
+} as const satisfies Partial<NavEntry>
 
 export const NAV_ENTRIES: NavEntry[] = [
   {
@@ -92,18 +108,6 @@ export const NAV_ENTRIES: NavEntry[] = [
     sidebarLabel: "Panel",
     commandGroup: "Pistas",
     commandLabel: "Panel",
-  },
-  {
-    to: "/communications",
-    icon: IconMessageCircle,
-    permission: "communications:manage",
-    feature: "communications",
-    matchNested: true,
-    sidebarGroup: "general",
-    sidebarLabel: "Comunicaciones",
-    commandGroup: "Comunicaciones",
-    commandLabel: "Comunicaciones",
-    keywords: "whatsapp mensajes plantillas grupos messages templates groups",
   },
   {
     to: "/reservations",
@@ -175,6 +179,47 @@ export const NAV_ENTRIES: NavEntry[] = [
     sidebarLabel: "Torneos",
     commandGroup: "Torneos",
     commandLabel: "Torneos",
+  },
+  {
+    ...COMMUNICATIONS,
+    to: "/communications/conversations",
+    icon: IconMessages,
+    sidebarLabel: "Conversaciones",
+    commandLabel: "Conversaciones",
+    keywords: "whatsapp telegram mensajes inbox messages chat",
+  },
+  {
+    ...COMMUNICATIONS,
+    to: "/communications/campaigns",
+    icon: IconSend,
+    sidebarLabel: "Envíos",
+    commandLabel: "Envíos",
+    keywords: "whatsapp telegram promociones mensajes broadcasts campaigns",
+  },
+  {
+    ...COMMUNICATIONS,
+    to: "/communications/templates",
+    icon: IconTemplate,
+    sidebarLabel: "Plantillas",
+    commandLabel: "Plantillas",
+    keywords: "whatsapp mensajes templates",
+  },
+  {
+    ...COMMUNICATIONS,
+    to: "/communications/groups",
+    icon: IconUsersGroup,
+    sidebarLabel: "Grupos",
+    commandLabel: "Grupos",
+    keywords: "clientes groups",
+  },
+  {
+    ...COMMUNICATIONS,
+    to: "/communications/settings",
+    icon: IconSettings,
+    sidebarLabel: "Ajustes",
+    commandLabel: "Ajustes de comunicaciones",
+    keywords:
+      "whatsapp asistente recordatorios preguntas frecuentes assistant reminders faq settings",
   },
   // Settings sub-pages: command palette only (the sidebar exposes a single
   // "Settings" entry in its footer).
@@ -249,7 +294,6 @@ export interface SidebarNavItem {
   icon: Icon
   label: string
   search?: { activity: string }
-  matchNested?: boolean
 }
 
 export interface SidebarNavGroup {
@@ -276,7 +320,6 @@ function toSidebarItem(entry: NavEntry, activityId?: string): SidebarNavItem {
     to: entry.to,
     icon: entry.icon,
     label: entry.sidebarLabel as string,
-    ...(entry.matchNested ? { matchNested: true } : {}),
     ...(activityId && entry.activityFilter
       ? { search: { activity: activityId } }
       : {}),
@@ -285,7 +328,7 @@ function toSidebarItem(entry: NavEntry, activityId?: string): SidebarNavItem {
 
 // Entries for a shared sidebar group, in declaration order.
 export function sidebarItemsForGroup(
-  group: "general" | "inventory",
+  group: "general" | "inventory" | "communications",
   blocks: ReadonlySet<BlockKey>,
   access?: NavAccess
 ): SidebarNavItem[] {
@@ -325,8 +368,10 @@ export function sidebarCustomerItems(
 }
 
 /**
- * The sidebar, in display order: the dashboard, one group per active activity
- * (named after it), then the club-wide sections. Empty groups are dropped.
+ * The sidebar, in display order: the dashboard, the organization's
+ * communications (high up, so its count of conversations to attend shows
+ * without scrolling), one group per active activity (named after it), then
+ * the club-wide sections. Empty groups are dropped.
  */
 export function sidebarGroups(
   activities: readonly ActivitySummary[],
@@ -336,6 +381,11 @@ export function sidebarGroups(
   const blocks = enabledBlocks(activities)
   const groups: SidebarNavGroup[] = [
     { key: "general", items: sidebarItemsForGroup("general", blocks, access) },
+    {
+      key: "communications",
+      label: "Comunicaciones",
+      items: sidebarItemsForGroup("communications", blocks, access),
+    },
     ...activities
       .filter((a) => a.active)
       .map((a) => ({
@@ -362,20 +412,19 @@ export function sidebarGroups(
  * it. Paths match exactly, since some items' paths are prefixes of others
  * (Stock is /inventory). An item repeated per activity matches on the URL's
  * `activity`; without one, the first matches, as the pages default to the
- * first active activity and the groups are in that order. With no exact
- * match, an item with sub-pages matches them.
+ * first active activity and the groups are in that order.
  */
 export function activeSidebarItem(
   groups: readonly SidebarNavGroup[],
   pathname: string,
   activity: unknown
 ): SidebarNavItem | undefined {
-  const items = groups.flatMap((g) => g.items)
-  const candidates = items.filter((item) => item.to === pathname)
+  const candidates = groups
+    .flatMap((g) => g.items)
+    .filter((item) => item.to === pathname)
   return (
     candidates.find((item) => item.search?.activity === activity) ??
-    candidates.at(0) ??
-    items.find((item) => item.matchNested && pathname.startsWith(`${item.to}/`))
+    candidates.at(0)
   )
 }
 

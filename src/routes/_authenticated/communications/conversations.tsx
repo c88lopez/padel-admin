@@ -4,7 +4,9 @@ import { format, isToday, parseISO } from "date-fns"
 import { es } from "date-fns/locale"
 import { toast } from "sonner"
 import { z } from "zod"
+import { ClubSelect, useMessageClubs } from "@/components/club-select"
 import { NewCustomerDrawer } from "@/components/new-customer-drawer"
+import { PageHeader } from "@/components/page-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,12 +53,12 @@ import {
   metadataString,
 } from "@/lib/message-log"
 import { consentReason } from "@/lib/campaign-recipients"
-import { isSendable } from "@/lib/message-templates"
+import { isSendable, usesClubDetails } from "@/lib/message-templates"
 import { listMessageTemplates } from "@/lib/message-templates.functions"
 import type { MessageTemplateRecord } from "@/lib/message-templates.functions"
 import { cn } from "@/lib/utils"
 
-// The active club's inbox: what customers write on WhatsApp and Telegram,
+// The organization's inbox: what customers of every club write on WhatsApp and Telegram,
 // the ones needing attention first. Staff answer here; outside WhatsApp's
 // 24-hour window, only with an approved template.
 export const Route = createFileRoute(
@@ -100,60 +102,71 @@ function ConversationsPage() {
     return () => clearInterval(timer)
   }, [router])
 
-  if (conversations.length === 0)
-    return (
-      <p className="rounded-2xl border p-6 text-sm text-muted-foreground">
-        Todavía no hay conversaciones. Cuando un cliente escriba al WhatsApp o
-        al bot de Telegram del club, aparece acá.
-      </p>
-    )
-
   return (
-    <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
-      <nav aria-label="Conversaciones" className="flex flex-col gap-2">
-        {conversations.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => void navigate({ search: { id: c.id } })}
-            aria-current={c.id === id ? "true" : undefined}
-            className={cn(
-              "flex flex-col gap-1 rounded-2xl border bg-card p-3 text-left text-sm transition-colors hover:bg-muted",
-              c.id === id && "border-primary"
-            )}
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium">
-                {conversationName(c)}
-              </span>
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {when(c.lastMessageAt)}
-              </span>
-            </span>
-            <span className="truncate text-muted-foreground">
-              {c.lastMessageDirection === "out" && "Vos: "}
-              {c.lastMessageText}
-            </span>
-            <span className="flex flex-wrap gap-1">
-              <Badge variant="outline">{CHANNEL_LABELS[c.channel]}</Badge>
-              {c.needsAttention && <Badge>Necesita atención</Badge>}
-              {!c.customerId && <Badge variant="secondary">Sin cliente</Badge>}
-            </span>
-          </button>
-        ))}
-      </nav>
-      {id ? (
-        <ConversationPane
-          key={id}
-          id={id}
-          templates={templates}
-          activities={activities}
-          onChanged={() => void router.invalidate()}
-        />
-      ) : (
-        <p className="hidden items-center justify-center rounded-2xl border p-6 text-sm text-muted-foreground lg:flex">
-          Elegí una conversación.
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Conversaciones"
+        description="Lo que escriben los clientes de todos los clubes por WhatsApp y Telegram."
+      />
+      {conversations.length === 0 ? (
+        <p className="rounded-2xl border p-6 text-sm text-muted-foreground">
+          Todavía no hay conversaciones. Cuando un cliente escriba al WhatsApp o
+          al bot de Telegram de la organización, aparece acá.
         </p>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
+          <nav aria-label="Conversaciones" className="flex flex-col gap-2">
+            {conversations.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => void navigate({ search: { id: c.id } })}
+                aria-current={c.id === id ? "true" : undefined}
+                className={cn(
+                  "flex flex-col gap-1 rounded-2xl border bg-card p-3 text-left text-sm transition-colors hover:bg-muted",
+                  c.id === id && "border-primary"
+                )}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">
+                    {conversationName(c)}
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {when(c.lastMessageAt)}
+                  </span>
+                </span>
+                <span className="truncate text-muted-foreground">
+                  {c.lastMessageDirection === "out" && "Vos: "}
+                  {c.lastMessageText}
+                </span>
+                <span className="flex flex-wrap gap-1">
+                  <Badge variant="outline">{CHANNEL_LABELS[c.channel]}</Badge>
+                  {c.clubName && <Badge variant="outline">{c.clubName}</Badge>}
+                  {c.senderPhone && (
+                    <Badge variant="outline">Al {c.senderPhone}</Badge>
+                  )}
+                  {c.needsAttention && <Badge>Necesita atención</Badge>}
+                  {!c.customerId && (
+                    <Badge variant="secondary">Sin cliente</Badge>
+                  )}
+                </span>
+              </button>
+            ))}
+          </nav>
+          {id ? (
+            <ConversationPane
+              key={id}
+              id={id}
+              templates={templates}
+              activities={activities}
+              onChanged={() => void router.invalidate()}
+            />
+          ) : (
+            <p className="hidden items-center justify-center rounded-2xl border p-6 text-sm text-muted-foreground lg:flex">
+              Elegí una conversación.
+            </p>
+          )}
+        </div>
       )}
     </div>
   )
@@ -233,6 +246,8 @@ function ConversationPane({
           <h2 className="font-medium">{conversationName(detail)}</h2>
           <p className="text-sm text-muted-foreground">
             {CHANNEL_LABELS[detail.channel]} · {contactLabel(detail)}
+            {detail.senderPhone ? ` · escribe al ${detail.senderPhone}` : ""}
+            {detail.clubName ? ` · ${detail.clubName}` : ""}
             {detail.customerId && detail.contactName
               ? ` · ${detail.contactName}`
               : ""}
@@ -240,7 +255,7 @@ function ConversationPane({
           <div className="mt-1 flex flex-wrap gap-1">
             {detail.needsAttention && <Badge>Necesita atención</Badge>}
             {detail.takenOver && (
-              <Badge variant="secondary">La atiende el club</Badge>
+              <Badge variant="secondary">La atiende el equipo</Badge>
             )}
             {detail.customerId && (
               <Link
@@ -318,7 +333,7 @@ function ConversationPane({
             <p className="whitespace-pre-wrap">{m.body}</p>
             {metadataString(m.metadata, "handOffReason") && (
               <p className="mt-1 text-xs text-muted-foreground">
-                Pasó al club: {metadataString(m.metadata, "handOffReason")}
+                Pasó al equipo: {metadataString(m.metadata, "handOffReason")}
               </p>
             )}
             <p
@@ -527,6 +542,9 @@ function Composer({
   const [key, setKey] = useState(() => crypto.randomUUID())
   const [text, setText] = useState("")
   const [templateId, setTemplateId] = useState("")
+  const { clubs, onlyClubId } = useMessageClubs()
+  // Only set once picked: until then, the conversation's club.
+  const [pickedClubId, setPickedClubId] = useState("")
   const [busy, setBusy] = useState(false)
 
   async function send(action: () => Promise<unknown>) {
@@ -545,6 +563,10 @@ function Composer({
       setBusy(false)
     }
   }
+
+  const template = templates.find((t) => t.id === templateId)
+  const needsClub = template !== undefined && usesClubDetails(template.body)
+  const clubId = pickedClubId || detail.clubId || onlyClubId
 
   // Only what the phone's consent allows: promotions need a yes.
   const allowed = templates.filter(
@@ -582,12 +604,25 @@ function Composer({
                 ))}
               </SelectContent>
             </Select>
+            {needsClub && clubs.length > 1 && (
+              <ClubSelect
+                clubs={clubs}
+                value={clubId}
+                onChange={setPickedClubId}
+                className="sm:w-56"
+              />
+            )}
             <Button
-              disabled={busy || !templateId}
+              disabled={busy || !templateId || (needsClub && !clubId)}
               onClick={() =>
                 void send(() =>
                   sendTemplateToConversation({
-                    data: { id: detail.id, key, templateId },
+                    data: {
+                      id: detail.id,
+                      key,
+                      templateId,
+                      clubId: needsClub ? clubId : null,
+                    },
                   })
                 )
               }

@@ -1,12 +1,12 @@
 import { createServerFn } from "@tanstack/react-start"
 import { botUsageToday } from "@/lib/bot-usage.server"
 import { z } from "zod"
-import { requireClubId, requirePermission } from "@/lib/auth.server"
+import { requirePermission } from "@/lib/auth.server"
 import {
-  getClubCommunicationsRecord,
+  getClubFaqRecord,
   getOrganizationCommunicationsRecord,
   requireCommunications,
-  updateClubCommunicationsRecord,
+  updateClubFaqRecord,
   updateOrganizationCommunicationsRecord,
 } from "@/lib/communication-settings.server"
 import {
@@ -14,9 +14,12 @@ import {
   FAQ_MAX_LENGTH,
   PHONE_COUNTRY_CODES,
   REMINDER_HOURS,
-  SENDER_MODES,
 } from "@/lib/communications"
-import { getClubSenders, getSharedSender } from "@/lib/whatsapp-senders.server"
+import { listSenders } from "@/lib/whatsapp-senders.server"
+import {
+  listActiveClubs,
+  requireActiveClub,
+} from "@/lib/organization-clubs.server"
 import { estimateReminderCost } from "@/lib/reminder-cost.server"
 import { listCustomerMessageRecords } from "@/lib/customer-messages.server"
 import { AppError } from "@/lib/errors"
@@ -28,11 +31,11 @@ export type {
   CustomerMessagePage,
 } from "@/lib/customer-messages.server"
 
-// The communications switches and settings: the organization's (Settings →
-// Organización, and its FAQ in Comunicaciones → Ajustes) and the active
-// club's (Comunicaciones → Ajustes). Owner and Admin only.
+// The organization's communications settings: the switch and the phones'
+// country (Settings → Organización), and the rest, with each club's FAQ
+// (Comunicaciones → Ajustes). Owner and Admin only.
 
-const faq = z.string().max(FAQ_MAX_LENGTH)
+const faq = z.string().trim().max(FAQ_MAX_LENGTH)
 
 export const getOrganizationCommunications = createServerFn({
   method: "GET",
@@ -40,7 +43,7 @@ export const getOrganizationCommunications = createServerFn({
   await requirePermission("communications:manage")
   return {
     ...(await getOrganizationCommunicationsRecord()),
-    sharedSender: await getSharedSender(),
+    senders: await listSenders(),
     telegramBot: (await getTelegramBot())?.username ?? null,
   }
 })
@@ -67,51 +70,62 @@ export const getCommunicationsSettings = createServerFn({
   method: "GET",
 }).handler(async () => {
   await requireCommunications()
-  const clubId = await requireClubId("communications:manage")
+  const clubs = await listActiveClubs()
   return {
     organization: await getOrganizationCommunicationsRecord(),
-    club: await getClubCommunicationsRecord(clubId),
-    senders: await getClubSenders(clubId),
-    reminderCost: await estimateReminderCost(clubId),
-    botUsage: await botUsageToday(clubId),
+    clubs: await Promise.all(
+      clubs.map(async (club) => ({
+        ...club,
+        faq: await getClubFaqRecord(club.id),
+      }))
+    ),
+    senders: await listSenders(),
+    reminderCost: await estimateReminderCost(),
+    botUsage: await botUsageToday(),
   }
 })
 
-export const updateOrganizationFaq = createServerFn({ method: "POST" })
-  .validator((data: unknown) => z.object({ faq }).parse(data))
-  .handler(async ({ data }) => {
+/** The numbers a broadcast can go out from. */
+export const listWhatsappSenders = createServerFn({ method: "GET" }).handler(
+  async () => {
     await requireCommunications()
-    return updateOrganizationCommunicationsRecord({ faq: data.faq.trim() })
-  })
+    return listSenders()
+  }
+)
 
-const clubPatch = z
+const settingsPatch = z
   .object({
-    enabled: z.boolean(),
-    senderMode: z.enum(SENDER_MODES),
+    faq,
     botEnabled: z.boolean(),
-    faq: faq.transform((s) => s.trim()),
+    botDailyLimit: z
+      .number()
+      .int()
+      .min(BOT_DAILY_LIMIT.min)
+      .max(BOT_DAILY_LIMIT.max),
     remindersEnabled: z.boolean(),
     reminderHoursBefore: z
       .number()
       .int()
       .min(REMINDER_HOURS.min)
       .max(REMINDER_HOURS.max),
-    botDailyLimit: z
-      .number()
-      .int()
-      .min(BOT_DAILY_LIMIT.min)
-      .max(BOT_DAILY_LIMIT.max),
   })
   .partial()
 
-export const updateClubCommunications = createServerFn({ method: "POST" })
-  .validator((data: unknown) => clubPatch.parse(data))
+export const updateCommunicationsSettings = createServerFn({ method: "POST" })
+  .validator((data: unknown) => settingsPatch.parse(data))
   .handler(async ({ data }) => {
     await requireCommunications()
-    return updateClubCommunicationsRecord(
-      await requireClubId("communications:manage"),
-      data
-    )
+    return updateOrganizationCommunicationsRecord(data)
+  })
+
+export const updateClubFaq = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z.object({ clubId: z.string().min(1), faq }).parse(data)
+  )
+  .handler(async ({ data }) => {
+    await requireCommunications()
+    await requireActiveClub(data.clubId)
+    await updateClubFaqRecord(data.clubId, data.faq)
   })
 
 // A customer's WhatsApp log, in every club: Owner, Admin and Manager

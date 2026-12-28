@@ -33,7 +33,7 @@ export interface CampaignCandidate {
 
 export type Channel = "whatsapp" | "telegram"
 
-// Whether the club can send the template on WhatsApp: a number and Meta's
+// Whether the organization can send the template on WhatsApp: a number and Meta's
 // approval. Telegram needs neither.
 export type WhatsappAvailability = "ok" | "noNumber" | "notApproved"
 
@@ -52,7 +52,7 @@ export const SKIP_LABELS: Record<SkipReason, string> = {
   optedOut: "Se dio de baja",
   noConsent: "No aceptó promociones",
   samePhone: "Comparte el teléfono o el chat con otro destinatario",
-  noNumber: "Sin Telegram, y el club no tiene número de WhatsApp",
+  noNumber: "Sin Telegram, y la organización no tiene número de WhatsApp",
   notApproved: "Sin Telegram, y WhatsApp todavía no aprobó la plantilla",
 }
 
@@ -162,17 +162,21 @@ export interface BroadcastClub {
   phone: string
 }
 
-// What a broadcast's variables are filled with: the recipient's name and the
-// sending club's profile.
+// What a broadcast's variables are filled with: the recipient's name and, for
+// a template about a club, its profile.
 export function broadcastValues(
-  club: BroadcastClub,
+  club: BroadcastClub | null,
   customerName: string
 ): Partial<Record<TemplateVariable, string>> {
   return {
     cliente: customerName.trim(),
-    club: club.name.trim(),
-    direccion: club.address.trim(),
-    telefono_club: club.phone.trim(),
+    ...(club
+      ? {
+          club: club.name.trim(),
+          direccion: club.address.trim(),
+          telefono_club: club.phone.trim(),
+        }
+      : {}),
   }
 }
 

@@ -200,7 +200,7 @@ export function AppSidebar({
   user: SidebarUser
   // Which permission- and module-gated entries to show.
   access: NavAccess
-  // Inbox conversations needing staff, counted on the Comunicaciones entry.
+  // Inbox conversations needing staff, counted on the Conversaciones entry.
   attentionCount: number
 }) {
   const router = useRouter()
@@ -220,7 +220,7 @@ export function AppSidebar({
   })
   const activeItem = activeSidebarItem(groups, pathname, activity)
   const badges = useMemo(
-    () => ({ "/communications": attentionCount }),
+    () => ({ "/communications/conversations": attentionCount }),
     [attentionCount]
   )
 

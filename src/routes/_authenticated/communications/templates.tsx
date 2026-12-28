@@ -143,6 +143,7 @@ function TemplatesPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
+        title="Plantillas"
         description={
           <>
             Los mensajes que se envían a tus clientes. Las comparten todos los

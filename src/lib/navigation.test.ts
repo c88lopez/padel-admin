@@ -215,22 +215,6 @@ describe("activeSidebarItem", () => {
   it("returns undefined for pages outside the sidebar", () => {
     expect(activeSidebarItem(groups, "/profile", undefined)).toBeUndefined()
   })
-
-  it("matches a section's sub-pages only for items that have them", () => {
-    const communications = {
-      to: "/communications",
-      icon,
-      label: "Comunicaciones",
-      matchNested: true,
-    }
-    const withSections = [...groups, { key: "more", items: [communications] }]
-    expect(
-      activeSidebarItem(withSections, "/communications/templates", undefined)
-    ).toBe(communications)
-    expect(
-      activeSidebarItem(withSections, "/inventory/other", undefined)
-    ).toBeUndefined()
-  })
 })
 
 describe("permission and module gating", () => {
@@ -238,29 +222,34 @@ describe("permission and module gating", () => {
     role: "Owner",
     features: new Set(["communications"]),
   }
+  const PAGES = [
+    "/communications/conversations",
+    "/communications/campaigns",
+    "/communications/templates",
+    "/communications/groups",
+    "/communications/settings",
+  ]
   const routes = (access?: NavAccess) =>
-    routesOf(sidebarItemsForGroup("general", NO_BLOCKS, access))
+    routesOf(sidebarItemsForGroup("communications", NO_BLOCKS, access))
 
-  it("shows Comunicaciones to Owner and Admin when the module is on", () => {
-    expect(routes(on)).toContain("/communications")
-    expect(routes({ ...on, role: "Admin" })).toContain("/communications")
-    expect(commandItems(NO_BLOCKS, on).map((i) => i.to)).toContain(
-      "/communications"
+  it("shows the Comunicaciones pages to Owner and Admin when the module is on", () => {
+    expect(routes(on)).toEqual(PAGES)
+    expect(routes({ ...on, role: "Admin" })).toEqual(PAGES)
+    expect(commandItems(NO_BLOCKS, on).map((i) => i.to)).toEqual(
+      expect.arrayContaining(PAGES)
     )
   })
 
-  it("hides it from other roles, with the module off, or without access", () => {
-    expect(routes({ ...on, role: "Manager" })).not.toContain("/communications")
-    expect(routes({ ...on, features: new Set() })).not.toContain(
-      "/communications"
-    )
-    expect(routes()).not.toContain("/communications")
+  it("hides them from other roles, with the module off, or without access", () => {
+    expect(routes({ ...on, role: "Manager" })).toEqual([])
+    expect(routes({ ...on, features: new Set() })).toEqual([])
+    expect(routes()).toEqual([])
   })
 
-  it("passes access through to the sidebar groups", () => {
-    const general = sidebarGroups([], nameOf, on).find(
-      (g) => g.key === "general"
-    )
-    expect(general?.items.map((i) => i.to)).toEqual(["/", "/communications"])
+  it("puts them in their own group, after the dashboard", () => {
+    expect(sidebarGroups([padel], nameOf, on)[1]).toMatchObject({
+      key: "communications",
+      label: "Comunicaciones",
+    })
   })
 })

@@ -1,9 +1,9 @@
 /**
- * WhatsApp communications: the settings' shape, limits and defaults, the
- * on/off rules and the consent rules. Pure, so client and server share it.
- * The organization turns the module on (Settings → Organización), then each
- * club (Comunicaciones → Ajustes); a club's messages go out only when both are
- * on. See communications.plan.md at the workspace root.
+ * Communications: the settings' shape, limits and defaults, and the consent
+ * rules. Pure, so client and server share it. They belong to the
+ * organization, which turns them on in Settings → Organización and sets them
+ * up in Comunicaciones → Ajustes; only the FAQ also has a part per club. See
+ * communications.plan.md at the workspace root.
  */
 
 export const REMINDER_HOURS = { min: 1, max: 72, default: 24 } as const
@@ -37,46 +37,20 @@ export interface OrganizationCommunications {
   defaultCountry: PhoneCountry
   // What the assistant knows for every club: general rules, policies.
   faq: string
-}
-
-// Which WhatsApp number a club sends from: the organization's shared one, or
-// its own.
-export const SENDER_MODES = ["organization", "club"] as const
-export type SenderMode = (typeof SENDER_MODES)[number]
-
-export interface ClubCommunications {
-  enabled: boolean
-  senderMode: SenderMode
   botEnabled: boolean
-  // The club's own answers: prices, schedules, how to get there.
-  faq: string
+  botDailyLimit: number
   remindersEnabled: boolean
   reminderHoursBefore: number
-  botDailyLimit: number
 }
 
 export const DEFAULT_ORGANIZATION_COMMUNICATIONS: OrganizationCommunications = {
   enabled: false,
   defaultCountry: "AR",
   faq: "",
-}
-
-export const DEFAULT_CLUB_COMMUNICATIONS: ClubCommunications = {
-  enabled: false,
-  senderMode: "organization",
   botEnabled: true,
-  faq: "",
+  botDailyLimit: BOT_DAILY_LIMIT.default,
   remindersEnabled: true,
   reminderHoursBefore: REMINDER_HOURS.default,
-  botDailyLimit: BOT_DAILY_LIMIT.default,
-}
-
-/** True when the club's messages, assistant and reminders may run. */
-export function communicationsActive(
-  organization: Pick<OrganizationCommunications, "enabled">,
-  club: Pick<ClubCommunications, "enabled">
-): boolean {
-  return organization.enabled && club.enabled
 }
 
 /** A WhatsApp number as the app shows it and sends from it. */
@@ -84,18 +58,44 @@ export interface SenderSummary {
   id: string
   displayPhone: string
   label: string
+  // The club whose own number it is, or null when it's for every club.
+  clubId: string | null
+  clubName: string | null
+}
+
+/** The number a club writes from: its own, else the one for every club. */
+export function clubSender<T extends Pick<SenderSummary, "clubId">>(
+  senders: readonly T[],
+  clubId: string
+): T | null {
+  return (
+    senders.find((s) => s.clubId === clubId) ??
+    senders.find((s) => s.clubId === null) ??
+    null
+  )
 }
 
 /**
- * The number a club sends from: its own in "club" mode, the organization's
- * shared one otherwise. Null when the chosen one isn't provisioned, so
- * nothing can be sent.
+ * The number a broadcast goes out from: the only one, the club's when it's
+ * about a club, else the one picked or, with none picked, the one for every
+ * club. Null when it has to be picked (or there's none).
  */
-export function resolveSender<T>(
-  mode: SenderMode,
-  senders: { organization: T | null; club: T | null }
+export function broadcastSender<T extends Pick<SenderSummary, "id" | "clubId">>(
+  senders: readonly T[],
+  { clubId, senderId }: { clubId: string | null; senderId: string | null }
 ): T | null {
-  return mode === "club" ? senders.club : senders.organization
+  if (senders.length <= 1) return senders.at(0) ?? null
+  const ofClub = clubId ? clubSender(senders, clubId) : null
+  if (ofClub) return ofClub
+  return (
+    senders.find((s) => (senderId ? s.id === senderId : s.clubId === null)) ??
+    null
+  )
+}
+
+/** "+54 9 11 5555 0000 · X4": a number and whose it is. */
+export function senderLabel(sender: SenderSummary): string {
+  return `${sender.displayPhone} · ${sender.clubName ?? "Todos los clubes"}`
 }
 
 // Consent belongs to a phone, not a customer: a family can share one, and a

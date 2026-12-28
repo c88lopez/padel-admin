@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { CostEstimate } from "@/components/cost-estimate"
+import { ClubSelect, useMessageClubs } from "@/components/club-select"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -24,13 +25,19 @@ import { SKIP_LABELS, SKIP_REASONS } from "@/lib/campaign-recipients"
 import { listCustomers } from "@/lib/customers.functions"
 import type { CustomerListRecord } from "@/lib/customers.functions"
 import type { CustomerGroupRecord } from "@/lib/customer-groups.functions"
+import { broadcastSender, clubSender, senderLabel } from "@/lib/communications"
+import type { SenderSummary } from "@/lib/communications"
 import { errorMessage } from "@/lib/errors"
 import {
   previewCampaign,
   sendCampaign,
 } from "@/lib/message-campaigns.functions"
 import type { CampaignPreview } from "@/lib/message-campaigns.functions"
-import { CATEGORY_LABELS, isSendable } from "@/lib/message-templates"
+import {
+  CATEGORY_LABELS,
+  isSendable,
+  usesClubDetails,
+} from "@/lib/message-templates"
 import type { MessageTemplateRecord } from "@/lib/message-templates.functions"
 
 // Customers shown at once while searching; the search narrows it down.
@@ -43,6 +50,8 @@ interface Props {
   // Telegram bot the rest too.
   templates: MessageTemplateRecord[]
   groups: CustomerGroupRecord[]
+  // The WhatsApp numbers it can go out from.
+  senders: SenderSummary[]
   onSent: () => void
 }
 
@@ -54,8 +63,10 @@ function toggle(set: Set<string>, id: string, on: boolean): Set<string> {
 }
 
 /**
- * Nuevo envío: an approved template to groups and customers, from the active
- * club's number. Revisar shows who gets it and who doesn't, and why, before
+ * Nuevo envío: an approved template to groups and customers, from the
+ * organization's numbers and bot. A template that uses a club's details asks
+ * which club's, and goes out from its number; with several numbers and no
+ * club to say which, it asks for the number. Revisar shows who gets it and who doesn't, and why, before
  * anything is sent.
  */
 export function CampaignDrawer({
@@ -63,12 +74,16 @@ export function CampaignDrawer({
   onOpenChange,
   templates,
   groups,
+  senders,
   onSent,
 }: Props) {
   // One id per dialog: sending twice is the same campaign, and the service's
   // idempotency keys come from it.
   const campaignId = useMemo(() => (open ? crypto.randomUUID() : ""), [open])
   const [templateId, setTemplateId] = useState("")
+  const { clubs, onlyClubId } = useMessageClubs()
+  const [clubId, setClubId] = useState("")
+  const [senderId, setSenderId] = useState("")
   const [groupIds, setGroupIds] = useState<Set<string>>(new Set())
   const [customerIds, setCustomerIds] = useState<Set<string>>(new Set())
   const [customers, setCustomers] = useState<CustomerListRecord[]>([])
@@ -79,6 +94,10 @@ export function CampaignDrawer({
   useEffect(() => {
     if (!open) return
     setTemplateId(templates.at(0)?.id ?? "")
+    setClubId(onlyClubId)
+    setSenderId(
+      broadcastSender(senders, { clubId: null, senderId: null })?.id ?? ""
+    )
     setGroupIds(new Set())
     setCustomerIds(new Set())
     setSearch("")
@@ -86,10 +105,13 @@ export function CampaignDrawer({
     listCustomers({ data: {} })
       .then(setCustomers)
       .catch(() => setCustomers([]))
-  }, [open, templates])
+  }, [open, templates, senders, onlyClubId])
 
   // Any change to what's picked needs a new review.
-  useEffect(() => setPreview(null), [templateId, groupIds, customerIds])
+  useEffect(
+    () => setPreview(null),
+    [templateId, clubId, senderId, groupIds, customerIds]
+  )
 
   const matches = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -101,8 +123,16 @@ export function CampaignDrawer({
       .slice(0, MAX_SHOWN)
   }, [customers, search])
   const picked = customers.filter((c) => customerIds.has(c.id))
+  const template = templates.find((t) => t.id === templateId)
+  const needsClub = template !== undefined && usesClubDetails(template.body)
+  // Asked once the club is known, in case its number settles it.
+  const needsSender =
+    senders.length > 1 &&
+    (needsClub ? clubId !== "" && !clubSender(senders, clubId) : true)
   const request = {
     templateId,
+    clubId: needsClub ? clubId : null,
+    senderId: needsSender ? senderId : null,
     groupIds: [...groupIds],
     customerIds: [...customerIds],
   }
@@ -147,9 +177,9 @@ export function CampaignDrawer({
         <DrawerHeader>
           <DrawerTitle>Nuevo envío</DrawerTitle>
           <DrawerDescription>
-            Una plantilla, por Telegram a quienes lo vincularon y por el
-            WhatsApp del club (una vez aprobada) al resto. Revisá a quiénes
-            llega antes de enviarlo.
+            Una plantilla, por Telegram a quienes lo vincularon y por WhatsApp
+            (una vez aprobada) al resto. Revisá a quiénes llega antes de
+            enviarlo.
           </DrawerDescription>
         </DrawerHeader>
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-4 py-2">
@@ -172,6 +202,40 @@ export function CampaignDrawer({
                       {isSendable(t.status)
                         ? ""
                         : " · solo Telegram hasta que WhatsApp la apruebe"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {needsClub && clubs.length > 1 && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="campaign-club">Club</Label>
+              <ClubSelect
+                id="campaign-club"
+                clubs={clubs}
+                value={clubId}
+                onChange={setClubId}
+              />
+              <p className="text-sm text-muted-foreground">
+                La plantilla usa el nombre, la dirección o el teléfono de un
+                club: elegí de cuál.
+              </p>
+            </div>
+          )}
+
+          {needsSender && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="campaign-sender">Número de WhatsApp</Label>
+              <Select value={senderId} onValueChange={setSenderId}>
+                <SelectTrigger id="campaign-sender">
+                  <SelectValue placeholder="Elegí el número" />
+                </SelectTrigger>
+                <SelectContent>
+                  {senders.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {senderLabel(s)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -253,7 +317,13 @@ export function CampaignDrawer({
           ) : (
             <Button
               onClick={() => void review()}
-              disabled={busy || !templateId || nothingPicked}
+              disabled={
+                busy ||
+                !templateId ||
+                nothingPicked ||
+                (needsClub && !clubId) ||
+                (needsSender && !senderId)
+              }
             >
               Revisar
             </Button>

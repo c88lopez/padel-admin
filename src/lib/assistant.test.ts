@@ -143,24 +143,19 @@ describe("assistantInstructions", () => {
     today: "lunes 21/12/2026",
     now: "18:30",
     customers: ["Ana Gómez"],
-    clubs: [{ name: "Sede Centro", address: "Av. Siempre Viva 123" }],
-  }
-  const clubs = [
-    { name: "Sede Centro", address: "" },
-    { name: "Sede Norte", address: "Ruta 8" },
-  ]
-
-  it("describes the club and both FAQs", () => {
-    const text = assistantInstructions({
-      ...base,
-      club: {
+    clubs: [
+      {
         name: "Sede Centro",
         address: "Av. Siempre Viva 123",
         phone: "",
         hours: defaultHours(),
         faq: "Una hora cuesta $20.000.",
       },
-    })
+    ],
+  }
+
+  it("describes the club and both FAQs", () => {
+    const text = assistantInstructions(base)
     expect(text).toContain("por WhatsApp")
     expect(text).toContain("Club: Sede Centro")
     expect(text).toContain("Dirección: Av. Siempre Viva 123")
@@ -182,32 +177,77 @@ describe("assistantInstructions", () => {
     )
   })
 
-  it("looks in every club, and keeps the FAQ to the conversation's", () => {
+  it("knows every club's details, and keeps each to its club", () => {
     const text = assistantInstructions({
       ...base,
-      clubs,
-      club: {
-        name: "Sede Centro",
-        address: "",
-        phone: "",
-        hours: defaultHours(),
-        faq: "Una hora cuesta $20.000.",
-      },
+      customers: [],
+      clubs: [
+        ...base.clubs,
+        {
+          name: "Sede Norte",
+          address: "Ruta 8",
+          phone: "11 5555",
+          hours: defaultHours(),
+          faq: "Una hora cuesta $25.000.",
+        },
+        {
+          name: "Sede Sur",
+          address: "",
+          phone: "",
+          hours: defaultHours(),
+          faq: " ",
+        },
+      ],
     })
     expect(text).toContain("availability busca en todas las sedes")
     expect(text).toContain("- Sede Norte (Ruta 8)")
     expect(text).toContain("nunca elijas la sede por él")
-    expect(text).toContain("Preguntas frecuentes de Sede Centro:")
-    expect(text).toContain("valen solo para esa sede")
-    expect(text).not.toContain("chooseClub")
+    expect(text).toContain(
+      "Preguntas frecuentes de Sede Centro:\nUna hora cuesta $20.000."
+    )
+    expect(text).toContain(
+      "Preguntas frecuentes de Sede Norte:\nUna hora cuesta $25.000."
+    )
+    expect(text).toContain("Club: Sede Sur")
+    expect(text).not.toContain("Preguntas frecuentes de Sede Sur")
+    expect(text).toContain("vale solo para esa sede")
+    expect(text).toContain("No sabemos quién es el cliente")
+  })
+})
+
+describe("assistantInstructions on a club's own number", () => {
+  const club = (name: string, faq: string) => ({
+    name,
+    address: "",
+    phone: "",
+    hours: defaultHours(),
+    faq,
+  })
+  const input = {
+    organization: "Padel Norte",
+    organizationFaq: "",
+    channel: "whatsapp" as const,
+    today: "lunes 21/12/2026",
+    now: "18:30",
+    customers: [],
+    homeClub: "Sede Centro",
+  }
+
+  it("answers for that club, and still knows the others", () => {
+    const text = assistantInstructions({
+      ...input,
+      clubs: [club("Sede Centro", "$20.000"), club("Sede Norte", "$25.000")],
+    })
+    expect(text).toContain("escribe al número de Sede Centro")
+    expect(text).toContain("para Sede Centro si no nombró otra sede")
+    expect(text).not.toContain("availability busca en todas las sedes")
+    expect(text).toContain("$25.000")
   })
 
-  it("asks which club only when it matters on a shared number", () => {
-    const text = assistantInstructions({ ...base, customers: [], clubs })
-    expect(text).toContain("Para la disponibilidad no hace falta")
-    expect(text).toContain("chooseClub")
-    expect(text).toContain("- Sede Norte (Ruta 8)")
-    expect(text).toContain("No sabemos quién es el cliente")
+  it("says nothing of it with a single club", () => {
+    expect(
+      assistantInstructions({ ...input, clubs: [club("Sede Centro", "")] })
+    ).not.toContain("escribe al número")
   })
 })
 
