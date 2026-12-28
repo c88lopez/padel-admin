@@ -7,19 +7,10 @@ import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { db } from "@/db"
 import { withClubScope, withOrganizationScope } from "@/db/tenant"
-import {
-  space,
-  customerActivityProfile,
-  customer,
-  reservation,
-} from "@/db/schema"
+import { space, customerActivityProfile, customer } from "@/db/schema"
 import { can } from "@/lib/permissions"
-import {
-  activityIdsProviding,
-  assertSpaceBookable,
-  findSpaceConflict,
-} from "@/lib/spaces.server"
-import { assertBookingAllowed } from "@/lib/reservation-settings.server"
+import { activityIdsProviding } from "@/lib/spaces.server"
+import { createReservationRecord } from "@/lib/reservations.server"
 import {
   createCustomerRecord,
   addCustomerToActivity,
@@ -49,8 +40,15 @@ export const WRITE_TOOL_NAMES = [
   "bulkLoadStockItems",
 ] as const
 
+const CONFLICTS = new Set([
+  "errors.reservation.conflict",
+  "errors.space.classConflict",
+])
+
 function readableError(error: unknown): string {
-  if (error instanceof AppError) return error.code
+  // A conflict's message says with whom and when.
+  if (error instanceof AppError)
+    return CONFLICTS.has(error.code) ? error.message : error.code
   return error instanceof Error ? error.message : "Unknown error"
 }
 
@@ -252,45 +250,17 @@ export function buildAiTools(ctx: AiToolContext) {
             }
             const courtRow = courtRows[0]
 
-            await assertSpaceBookable(ctx.clubId, courtRow.id, "bookings")
-            await assertBookingAllowed(ctx.clubId, {
-              date,
-              startTime,
-              durationMinutes,
-            })
-
-            // Another reservation or a class there at that time.
-            const conflict = await findSpaceConflict(ctx.clubId, {
+            const created = await createReservationRecord(ctx.clubId, {
               spaceId: courtRow.id,
+              customerName,
+              customerId: await findCustomerIdByName(customerName),
+              bookedBy: ctx.userName,
+              bookedByUserId: ctx.userId,
               date,
               startTime,
               durationMinutes,
+              paymentStatus,
             })
-            if (conflict) {
-              return {
-                ok: false as const,
-                error:
-                  conflict.kind === "reservation"
-                    ? `Conflicts with ${conflict.who} at ${conflict.startTime}`
-                    : `Conflicts with a class at ${conflict.startTime}`,
-              }
-            }
-
-            const [created] = await db
-              .insert(reservation)
-              .values({
-                spaceId: courtRow.id,
-                customerName,
-                customerId: await findCustomerIdByName(customerName),
-                bookedBy: ctx.userName,
-                bookedByUserId: ctx.userId,
-                date,
-                startTime,
-                durationMinutes,
-                paymentStatus,
-                clubId: ctx.clubId,
-              })
-              .returning()
 
             return {
               ok: true as const,

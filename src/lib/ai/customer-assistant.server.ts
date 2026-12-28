@@ -21,7 +21,12 @@ import {
 } from "@/lib/assistant"
 import type { AssistantClub } from "@/lib/assistant"
 import { buildCustomerTools } from "@/lib/ai/customer-tools.server"
-import type { HandOff } from "@/lib/ai/customer-tools.server"
+import type { AssistantBooking, HandOff } from "@/lib/ai/customer-tools.server"
+import {
+  bookedText,
+  offerText,
+  untoldBookingText,
+} from "@/lib/assistant-booking"
 import { ownSender } from "@/lib/conversation-inbound.server"
 import {
   addBotTokens,
@@ -58,8 +63,9 @@ import { nowInZone } from "@/lib/tz"
 // read-only tools (free times in every club of the organization), or hands it
 // to staff. The message is flagged for staff when
 // it arrives; only a sent answer clears that, so a failure anywhere leaves it
-// in front of them. Doesn't create or move bookings: it can save that the
-// customer confirms one, or can't come, which staff then see.
+// in front of them. Doesn't move or delete bookings: it can save that the
+// customer confirms one, or can't come, which staff then see. It makes new
+// ones only when the organization lets it (assistant-booking.server.ts).
 
 // `||` so an empty value falls back. Not the staff assistant's gpt-5-nano:
 // replaying a booking request, nano promised to pass it to the club without
@@ -74,6 +80,8 @@ export type AssistantOutcome =
   | "off"
   | "limited"
   | "answered"
+  // It made the customer's booking.
+  | "booked"
   | "handedOff"
   | "failed"
   // A newer message or staff came while it thought: the answer isn't sent.
@@ -177,10 +185,11 @@ async function organizationClubs(): Promise<AssistantClub[]> {
 }
 
 /**
- * Moves a conversation to the club its hand-off is for, unless staff took it
+ * Moves a conversation to the club its hand-off or booking is for, unless
+ * staff took it
  * meanwhile. Returns the club it's in.
  */
-async function moveToHandOffClub(
+async function moveToClub(
   row: Conversation,
   clubId: string
 ): Promise<string | null> {
@@ -193,6 +202,27 @@ async function moveToHandOffClub(
   return moved.length > 0 ? clubId : null
 }
 
+/**
+ * Leaves a booking its customer wasn't told about in front of staff, named in
+ * the inbox: the thread has no message about it.
+ */
+async function flagUntoldBooking(
+  conversationId: string,
+  text: string
+): Promise<void> {
+  const now = new Date()
+  await db
+    .update(conversation)
+    .set({
+      needsAttention: true,
+      lastMessageText: messagePreview(text),
+      lastMessageDirection: null,
+      lastMessageAt: now,
+      updatedAt: now,
+    })
+    .where(eq(conversation.id, conversationId))
+}
+
 interface Plan {
   system: string
   tools: ReturnType<typeof buildCustomerTools>
@@ -203,7 +233,8 @@ async function planReply(
   now: Date,
   message: InboundRef,
   thread: readonly string[],
-  onHandOff: (handOff: HandOff) => void
+  onHandOff: (handOff: HandOff) => void,
+  onBooking: AssistantBooking["onResult"]
 ): Promise<Plan | "off" | "limited"> {
   const settings = await getOrganizationCommunicationsRecord()
   if (!settings.botEnabled) return "off"
@@ -216,8 +247,11 @@ async function planReply(
   const clubs = await organizationClubs()
   const sender = await ownSender(row.channel, row.senderId)
   const home = clubs.find((c) => c.id === sender?.clubId)
+  // With nobody, or a family's phone, staff book.
+  const canBook = settings.botCanBook && customers.length === 1
   return {
     system: assistantInstructions({
+      canBook,
       clubs,
       homeClub: home?.name,
       organization,
@@ -234,6 +268,14 @@ async function planReply(
       now,
       message,
       onHandOff,
+      booking: canBook
+        ? {
+            conversationId: row.id,
+            customerId: customers[0].id,
+            offer: row.botOffer,
+            onResult: onBooking,
+          }
+        : undefined,
     }),
   }
 }
@@ -259,6 +301,7 @@ export async function answerConversation(
     handOff: null as string | null,
     handOffClubId: null as string | null,
     tokens: 0,
+    booking: null as Parameters<AssistantBooking["onResult"]>[0] | null,
   }
   const run = async (): Promise<AssistantOutcome> => {
     // Before any limit is counted: nothing to answer costs nothing.
@@ -278,6 +321,9 @@ export async function answerConversation(
       (handOff) => {
         state.handOff = handOff.reason
         state.handOffClubId = handOff.clubId
+      },
+      (result) => {
+        state.booking = result
       }
     )
     if (plan === "off" || plan === "limited") return plan
@@ -300,6 +346,8 @@ export async function answerConversation(
       if (isRefusal(text)) {
         logger.warn({ conversationId, text }, "customer assistant refused")
         text = ""
+      } else if (state.booking) {
+        // The server writes that answer (below).
       } else if (!text)
         logger.warn(
           {
@@ -319,16 +367,27 @@ export async function answerConversation(
     } finally {
       await addBotTokens(state.tokens, now)
     }
+    // An offer or a booking is told in the server's words, whatever the model
+    // wrote, or if it failed after it.
+    const { booking } = state
+    const booked = booking && "booked" in booking ? booking : null
+    const offered = booking && "offered" in booking ? booking : null
+    if (booked) text = bookedText(booked.text)
+    else if (offered) text = offerText(offered.text)
     // Without an answer it still hands off, so the customer isn't left
     // waiting in silence: told staff will write, and left flagged for them.
     const handedOff = state.handOff !== null || !text
     const reply = text || HANDOFF_REPLY
-    if (!(await stillCurrent(conversationId, message))) return "dropped"
+    // A booking is always told, even if they wrote again meanwhile.
+    if (!booked && !(await stillCurrent(conversationId, message)))
+      return "dropped"
 
-    const clubId =
-      (state.handOffClubId &&
-        (await moveToHandOffClub(row, state.handOffClubId))) ||
-      row.clubId
+    const movesTo =
+      state.handOffClubId ??
+      booked?.booked.clubId ??
+      offered?.offered.clubId ??
+      null
+    const clubId = (movesTo && (await moveToClub(row, movesTo))) || row.clubId
     try {
       await service.sendMessage(organizationScope(), {
         senderId: row.senderId,
@@ -339,11 +398,14 @@ export async function answerConversation(
           ...(handedOff
             ? { handOffReason: state.handOff ?? "No pudo responder" }
             : {}),
+          ...(booked ? { reservationId: booked.booked.id } : {}),
         },
         idempotencyKey: `assistant:${message.id}`,
       })
     } catch (err) {
       logger.warn({ err, conversationId }, "customer assistant reply refused")
+      if (booked)
+        await flagUntoldBooking(conversationId, untoldBookingText(booked.text))
       return "failed"
     }
     const sentAt = new Date()
@@ -351,6 +413,15 @@ export async function answerConversation(
       .update(conversation)
       .set({
         needsAttention: handedOff,
+        // Only an offer they were sent can be accepted.
+        ...(offered
+          ? {
+              botOffer: {
+                ...offered.offered,
+                offeredAt: sentAt.toISOString(),
+              },
+            }
+          : {}),
         lastMessageAt: sentAt,
         lastMessageText: messagePreview(reply),
         lastMessageDirection: "out",
@@ -367,7 +438,8 @@ export async function answerConversation(
       "customer assistant answered"
     )
     if (!text && state.handOff === null) return "failed"
-    return handedOff ? "handedOff" : "answered"
+    if (handedOff) return "handedOff"
+    return booked ? "booked" : "answered"
   }
 
   const outcome = await run()

@@ -46,18 +46,19 @@ export async function createClassSeriesRecord(
   const generatedUntil = seriesHorizon(today ?? (await clubToday(clubId)))
   const dates = occurrences(rule, rule.startDate, generatedUntil)
   assertSeriesSize("class", dates)
-  const conflicts = await findSpaceConflicts(
-    clubId,
-    fields.spaceId,
-    dates,
-    fields
-  )
-  if (conflicts.length > 0) throw seriesConflictsError("class", conflicts)
   const capacity =
     fields.capacity === undefined
       ? (activity.config.sessions?.defaultCapacity ?? null)
       : fields.capacity
   return db.transaction(async (tx) => {
+    const conflicts = await findSpaceConflicts(
+      tx,
+      clubId,
+      fields.spaceId,
+      dates,
+      fields
+    )
+    if (conflicts.length > 0) throw seriesConflictsError("class", conflicts)
     await assertCoachFree(
       tx,
       fields.coachId,
@@ -105,6 +106,7 @@ export async function fillSeriesAhead(
     horizon: seriesHorizon(today ?? (await clubToday(clubId))),
     skipped: async (tx, series, dates) => {
       const spaceTaken = await findSpaceConflicts(
+        tx,
         clubId,
         series.spaceId,
         dates,

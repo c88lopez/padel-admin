@@ -153,23 +153,24 @@ export async function updateClassSeriesRecord(
   const values = { ...fields, activityId: activity.id }
 
   if (shift === 0 && !newExdates && sameRecurrence(rule, seriesRule(series))) {
-    const conflicts = await findSpaceConflicts(
-      clubId,
-      fields.spaceId,
-      scoped.map((c) => c.date),
-      fields,
-      { seriesId: series.id }
-    )
-    if (conflicts.length > 0) {
-      const byDate = new Map(scoped.map((c) => [c.date, c.seriesDate]))
-      throw seriesConflictsError(
-        "class",
-        conflicts.map((d) => byDate.get(d) ?? d)
-      )
-    }
     const ids = scoped.map((c) => c.id)
     await db.transaction(async (tx) => {
       await lockSeries(tx, series.id)
+      const conflicts = await findSpaceConflicts(
+        tx,
+        clubId,
+        fields.spaceId,
+        scoped.map((c) => c.date),
+        fields,
+        { seriesId: series.id }
+      )
+      if (conflicts.length > 0) {
+        const byDate = new Map(scoped.map((c) => [c.date, c.seriesDate]))
+        throw seriesConflictsError(
+          "class",
+          conflicts.map((d) => byDate.get(d) ?? d)
+        )
+      }
       await assertCapacityFits(tx, ids, fields.capacity)
       await assertCoachFree(
         tx,
@@ -201,24 +202,24 @@ export async function updateClassSeriesRecord(
     ...plan.keep.map((k) => [k.date, k.seriesDate] as const),
     ...plan.add.map((d) => [d, d] as const),
   ])
-  const conflicts = await findSpaceConflicts(
-    clubId,
-    fields.spaceId,
-    [...seriesDateOf.keys()],
-    fields,
-    { seriesId: series.id }
-  )
-  if (conflicts.length > 0) {
-    throw seriesConflictsError(
-      "class",
-      conflicts.map((d) => seriesDateOf.get(d) ?? d)
-    )
-  }
   // Split unless the scope starts at the series' first class.
   const split = classes.some((c) => c.seriesDate < from)
   const ruleValues = { ...ruleColumns(rule), generatedUntil: horizon }
   await db.transaction(async (tx) => {
     await lockSeries(tx, series.id)
+    const conflicts = await findSpaceConflicts(
+      tx,
+      clubId,
+      fields.spaceId,
+      [...seriesDateOf.keys()],
+      fields,
+      { seriesId: series.id }
+    )
+    if (conflicts.length > 0)
+      throw seriesConflictsError(
+        "class",
+        conflicts.map((d) => seriesDateOf.get(d) ?? d)
+      )
     await assertCapacityFits(
       tx,
       plan.keep.map((k) => k.id),

@@ -11,6 +11,9 @@ import {
   sameName,
 } from "@/lib/assistant"
 import type { ClubPlace } from "@/lib/assistant"
+import { requestBooking } from "@/lib/ai/assistant-booking.server"
+import type { BookingResult } from "@/lib/ai/assistant-booking.server"
+import type { BookingOffer } from "@/lib/assistant-booking"
 import { listActivityRecords } from "@/lib/activities.server"
 import { bookingDurations } from "@/lib/activities/config"
 import { spaceDisplayName } from "@/lib/activities/spaces"
@@ -25,6 +28,7 @@ import {
 } from "@/lib/reservation-confirmation"
 import type { ConfirmationAnswer } from "@/lib/reservation-confirmation"
 import { recordConfirmationAnswer } from "@/lib/reservation-confirmation-store.server"
+import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
 import { timeToMin } from "@/lib/reservation-overlap"
 import { weekdayKey, weekdayLabel } from "@/lib/reservation-settings"
 import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
@@ -38,7 +42,8 @@ import {
 
 // The customer assistant's tools (none of the staff ones): reads about the
 // organization's clubs and the conversation's own customers, saving whether
-// they come to a booking, and handing off to staff. Customers belong to the organization, so free times and
+// they come to a booking, booking when the organization lets it, and handing
+// off to staff. Customers belong to the organization, so free times and
 // bookings are read in every club, each in its own scope (row-level security
 // shows one club at a time). Answers are data for the model, in Spanish.
 
@@ -319,11 +324,120 @@ export interface HandOff {
   clubId: string | null
 }
 
-const handOffTool = (
-  { clubs, homeClubId, thread, onHandOff }: CustomerToolContext,
+/**
+ * The club a new booking is for, or why it can't be told. The model tends to
+ * fill in the first club when the customer named none, so it has to be one
+ * the conversation mentions; on a club's own number it's that club's, unless
+ * another one came up: then the model has to say which.
+ */
+function bookingClub(
+  { clubs, homeClubId, thread }: CustomerToolContext,
+  club: string | undefined,
   // Whether this answer looked in every club: it's to offer them, not to book.
+  lookedEverywhere: boolean
+): ClubPlace | "sayWhich" | "notSaid" {
+  if (clubs.length === 1) return clubs[0]
+  const home = clubs.find((c) => c.id === homeClubId)
+  const named = club?.trim()
+  const found = named ? matchClubs(clubs, named) : []
+  const match = found.length === 1 ? found[0] : null
+  if (
+    home &&
+    !named &&
+    clubs.some((c) => c !== home && mentionsClub(clubs, c, thread))
+  )
+    return "sayWhich"
+  if (home && (!named || match === home) && !lookedEverywhere) return home
+  return match && mentionsClub(clubs, match, thread) ? match : "notSaid"
+}
+
+const createBookingTool = (
+  ctx: CustomerToolContext,
+  booking: AssistantBooking,
   lookedEverywhere: () => boolean
 ) => {
+  // One offer or booking per answer: the message that goes out is about it.
+  let settled = false
+  return tool({
+    description:
+      "Reserva un horario nuevo para el cliente. La primera vez no reserva: el sistema le manda los datos y le pregunta si lo confirma. Cuando el cliente acepta en su mensaje siguiente, volvé a usarla con los mismos datos y ahí queda reservado.",
+    inputSchema: z.object({
+      date: z.iso.date().describe("YYYY-MM-DD"),
+      time: z
+        .string()
+        .regex(TIME_OF_DAY_RE)
+        .describe("La hora de inicio, HH:MM"),
+      durationMinutes: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Si la dijo o ya venían hablando de una."),
+      activity: z
+        .string()
+        .max(200)
+        .optional()
+        .describe("El nombre de la actividad, si el cliente la dijo."),
+      club: z
+        .string()
+        .max(200)
+        .optional()
+        .describe(
+          "La sede, si hay varias y el cliente dijo cuál. Si no la dijo, no la completes."
+        ),
+    }),
+    execute: async ({ club, ...wish }) => {
+      if (settled)
+        return { error: "Una reserva por mensaje. No vuelvas a usarla ahora." }
+      const { offer } = booking
+      // A bare "sí" is about the club offered.
+      const offered =
+        !club?.trim() &&
+        offer?.date === wish.date &&
+        offer.startTime === wish.time
+          ? ctx.clubs.find((c) => c.id === offer.clubId)
+          : undefined
+      const place = offered ?? bookingClub(ctx, club, lookedEverywhere())
+      if (typeof place === "string")
+        return {
+          error:
+            place === "sayWhich"
+              ? "Falta la sede: volvé a usar createBooking con club, la que eligió el cliente."
+              : "El cliente no dijo en qué sede. Decile en cuáles hay lugar a esa hora y preguntale en cuál lo quiere.",
+        }
+      // Before waiting, since the model can call it twice at once.
+      settled = true
+      const result = await requestBooking(
+        {
+          conversationId: booking.conversationId,
+          clubs: ctx.clubs,
+          customerId: booking.customerId,
+          offer: booking.offer,
+          message: ctx.message,
+          now: ctx.now,
+        },
+        { ...wish, club: place }
+      )
+      if ("error" in result) {
+        settled = false
+        return result
+      }
+      booking.onResult(result)
+      return "booked" in result
+        ? { ok: true, tell: "Reservado. El sistema le manda la confirmación." }
+        : {
+            ok: false,
+            tell: "Todavía no está reservado. El sistema le manda los datos y le pregunta si lo confirma.",
+          }
+    },
+  })
+}
+
+const handOffTool = (
+  ctx: CustomerToolContext,
+  lookedEverywhere: () => boolean
+) => {
+  const { clubs, homeClubId, onHandOff } = ctx
   const home = clubs.find((c) => c.id === homeClubId)
   return tool({
     description:
@@ -350,26 +464,14 @@ const handOffTool = (
       const named = clubs.length > 1 ? club?.trim() : undefined
       const found = named ? matchClubs(clubs, named) : []
       const match = found.length === 1 ? found[0] : null
-      // On a club's own number, a booking that names no club is that club's,
-      // unless another one came up: then the model has to say which.
-      if (
-        booking &&
-        home &&
-        !named &&
-        clubs.some((c) => c !== home && mentionsClub(clubs, c, thread))
-      )
+      // Anything but a booking always reaches staff, with the club as written
+      // if it can't be placed.
+      const place = booking ? bookingClub(ctx, club, lookedEverywhere()) : null
+      if (place === "sayWhich")
         return {
-          error: `No se pasó: falta la sede. Volvé a usar handOff con club: la que eligió el cliente, ${home.name} si no eligió otra.`,
+          error: `No se pasó: falta la sede. Volvé a usar handOff con club: la que eligió el cliente, ${home?.name ?? ""} si no eligió otra.`,
         }
-      // The model tends to fill in the first club when the customer named
-      // none, so a booking needs one the conversation mentions. Anything else
-      // always reaches staff, with the club as written if it can't be placed.
-      if (
-        booking &&
-        clubs.length > 1 &&
-        !(home && (!named || match === home) && !lookedEverywhere()) &&
-        !(match && mentionsClub(clubs, match, thread))
-      )
+      if (place === "notSaid")
         return {
           error:
             "No se pasó: el cliente no dijo en qué sede. Decile en cuáles hay lugar a esa hora y preguntale en cuál lo quiere.",
@@ -386,6 +488,15 @@ const handOffTool = (
   })
 }
 
+/** What the assistant needs to book by itself. */
+export interface AssistantBooking {
+  conversationId: string
+  // The only customer it can be: with none or several, staff book.
+  customerId: string
+  offer: BookingOffer | null
+  onResult: (result: Exclude<BookingResult, { error: string }>) => void
+}
+
 export interface CustomerToolContext {
   // The organization's active clubs.
   clubs: readonly ClubPlace[]
@@ -399,6 +510,8 @@ export interface CustomerToolContext {
   // The customer's message being answered.
   message: { id: string; receivedAt: Date }
   onHandOff: (handOff: HandOff) => void
+  // Only when the organization lets the assistant book.
+  booking?: AssistantBooking
 }
 
 export function buildCustomerTools(ctx: CustomerToolContext) {
@@ -444,6 +557,15 @@ export function buildCustomerTools(ctx: CustomerToolContext) {
     }),
     confirmBooking: answerTool(ctx, "confirm"),
     cancelBooking: answerTool(ctx, "decline"),
+    ...(ctx.booking
+      ? {
+          createBooking: createBookingTool(
+            ctx,
+            ctx.booking,
+            () => lookedEverywhere
+          ),
+        }
+      : {}),
     handOff: handOffTool(ctx, () => lookedEverywhere),
   }
 }

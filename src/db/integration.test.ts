@@ -2672,23 +2672,18 @@ describe.skipIf(!TEST_URL)("database integration", () => {
         startTime: "12:30",
         durationMinutes: 90,
       }
-      expect(await spaces.findSpaceConflict(clubId, slot)).toMatchObject({
-        kind: "class",
-        startTime: "12:00",
-        who: "Class Coach",
-      })
-      await expect(spaces.assertSpaceFree(clubId, slot)).rejects.toThrow(
-        "errors.space.classConflict"
-      )
+      const isFree = (at: typeof slot) =>
+        db.transaction((tx) => spaces.assertSpaceFree(tx, clubId, at))
+      await expect(isFree(slot)).rejects.toThrow("errors.space.classConflict")
       // Another space, or another day, is free.
       const [otherCourt] = (await spaces.listSpaceRecords(clubId)).filter(
         (s) => s.activityId === court.activityId && s.id !== court.id
       )
       await expect(
-        spaces.assertSpaceFree(clubId, { ...slot, spaceId: otherCourt.id })
+        isFree({ ...slot, spaceId: otherCourt.id })
       ).resolves.toBeUndefined()
       await expect(
-        spaces.assertSpaceFree(clubId, { ...slot, date: "2026-03-03" })
+        isFree({ ...slot, date: "2026-03-03" })
       ).resolves.toBeUndefined()
       await db.delete(club).where(eq(club.id, clubId))
     })
@@ -6396,6 +6391,278 @@ describe.skipIf(!TEST_URL)("database integration", () => {
                 name: "Ana",
               }),
             ],
+          })
+        })
+
+        describe("booking by itself (assistant-booking.server)", () => {
+          // 09:00 in the clubs' time zone (Buenos Aires).
+          const NOW = new Date("2027-03-02T12:00:00Z")
+          const wish = { date: "2027-03-03", time: "19:00" }
+          let ana: string
+
+          beforeEach(() => {
+            vi.useFakeTimers({ toFake: ["Date"], now: NOW })
+          })
+          afterEach(() => {
+            vi.useRealTimers()
+          })
+          beforeEach(async () => {
+            await sender("own", CLUB_ID)
+            await m.settings.updateOrganizationCommunicationsRecord({
+              botCanBook: true,
+            })
+            await db
+              .update(clubReservationSettings)
+              .set({
+                ...DEFAULT_RESERVATION_SETTINGS,
+                timezone: "America/Argentina/Buenos_Aires",
+              })
+              .where(eq(clubReservationSettings.clubId, CLUB_ID))
+            ana = await insertCustomer("Ana Reserva", "11 2222-3333")
+          })
+
+          let minutes = 0
+          // Each message a minute after the one before.
+          const write = async (id: string, body: string) => {
+            vi.setSystemTime(new Date(NOW.getTime() + ++minutes * 60_000))
+            const receivedAt = new Date()
+            const filed = await inbound.recordInboundMessage(
+              {
+                id,
+                channel: "whatsapp",
+                senderId: "own",
+                contactId: PHONE,
+                contactName: "Ana WhatsApp",
+                body,
+                receivedAt,
+                replyToClubId: null,
+              },
+              {
+                customerIds: (
+                  await db.select({ id: customer.id }).from(customer)
+                ).map((x) => x.id),
+                needsAttention: true,
+              }
+            )
+            thread = [{ direction: "in", body }]
+            vi.setSystemTime(new Date(receivedAt.getTime() + 5_000))
+            return { conversationId: filed!.conversationId, id, receivedAt }
+          }
+          const answer = async (
+            msg: Awaited<ReturnType<typeof write>>,
+            ...results: Parameters<typeof model>
+          ) => {
+            const mock = await model(...results)
+            const outcome = await a.answerConversation(
+              msg.conversationId,
+              msg,
+              {
+                model: mock,
+              }
+            )
+            return { outcome, mock }
+          }
+          const books = (input: object = wish) => calls("createBooking", input)
+          const bookings = () => db.select().from(reservation)
+
+          it("offers first, and books once the next message accepts", async () => {
+            const first = await write("m1", "Quiero reservar mañana 19hs")
+            // Asking twice in one answer is still only an offer.
+            expect(
+              (await answer(first, books(), books(), says("¡Reservado!")))
+                .outcome
+            ).toBe("answered")
+            expect(await bookings()).toEqual([])
+            expect(posted()[0].text).toMatch(
+              /^Hay lugar: .*miércoles 3 de marzo a las 19:00.*¿Te lo reservo\?/
+            )
+            expect((await listed())[0].needsAttention).toBe(false)
+
+            const second = await write("m2", "Sí")
+            expect((await answer(second, books(), says("Listo"))).outcome).toBe(
+              "booked"
+            )
+            const [made, ...rest] = await bookings()
+            expect(rest).toEqual([])
+            expect(made).toMatchObject({
+              clubId: CLUB_ID,
+              customerId: ana,
+              customerName: "Ana Reserva",
+              bookedBy: "Asistente",
+              bookedByUserId: null,
+              paymentStatus: "unpaid",
+              date: wish.date,
+              startTime: wish.time,
+              sourceMessageId: "m2",
+            })
+            expect(posted()[1]).toMatchObject({
+              text: expect.stringContaining("Te reservé"),
+              metadata: { reservationId: made.id, clubId: CLUB_ID },
+            })
+
+            // The same yes again: that booking exists already.
+            const third = await write("m3", "Sí, dale")
+            await answer(third, books(), says("Ya la tenés."))
+            expect(await bookings()).toHaveLength(1)
+          })
+
+          it("books what was offered, not other details", async () => {
+            await answer(await write("m1", "Mañana 19hs"), books(), says(""))
+            await answer(
+              await write("m2", "Mejor a las 20"),
+              books({ ...wish, time: "20:00" }),
+              says("")
+            )
+            expect(await bookings()).toEqual([])
+            expect(posted()[1].text).toContain("a las 20:00")
+          })
+
+          it("doesn't take as accepted an offer that never went out", async () => {
+            const first = await write("m1", "Mañana 19hs")
+            // They write again while it thinks, so the offer is dropped.
+            const mock = await model(books(), says(""))
+            const generate = mock.doGenerate.bind(mock)
+            let step = 0
+            let next: typeof first | undefined
+            mock.doGenerate = async (options) => {
+              const result = await generate(options)
+              if (++step === 2) next = await write("m2", "Dale")
+              return result
+            }
+            expect(
+              await a.answerConversation(first.conversationId, first, {
+                model: mock,
+              })
+            ).toBe("dropped")
+            await answer(next!, books(), says(""))
+            expect(await bookings()).toEqual([])
+            expect(posted()).toHaveLength(1)
+            expect(posted()[0].text).toContain("¿Te lo reservo?")
+          })
+
+          it("tells them it's booked even if they wrote again, or the model failed", async () => {
+            await answer(await write("m1", "Mañana 19hs"), books(), says(""))
+            const yes = await write("m2", "Sí")
+            const mock = await model(books())
+            const generate = mock.doGenerate.bind(mock)
+            let step = 0
+            mock.doGenerate = async (options) => {
+              if (++step === 2) {
+                await write("m3", "¿Hay estacionamiento?")
+                throw new Error("gateway timeout")
+              }
+              return generate(options)
+            }
+            expect(
+              await a.answerConversation(yes.conversationId, yes, {
+                model: mock,
+              })
+            ).toBe("booked")
+            expect(posted()[1].text).toContain("Te reservé")
+            // The new question is still there to answer.
+            expect((await listed())[0].needsAttention).toBe(true)
+          })
+
+          it("leaves a booking it couldn't tell them about to staff", async () => {
+            await answer(await write("m1", "Mañana 19hs"), books(), says(""))
+            const yes = await write("m2", "Sí")
+            const service = await import("@/lib/communications-service.server")
+            const send = vi
+              .spyOn(service, "sendMessage")
+              .mockRejectedValueOnce(new Error("down"))
+            try {
+              expect((await answer(yes, books(), says(""))).outcome).toBe(
+                "failed"
+              )
+            } finally {
+              send.mockRestore()
+            }
+            expect(await bookings()).toHaveLength(1)
+            const [row] = await db.select().from(schema.conversation)
+            expect(row.needsAttention).toBe(true)
+            expect(row.lastMessageText).toContain("sin avisarle al cliente")
+          })
+
+          it("has no booking tool when off, or without one known customer", async () => {
+            const toolsOf = async (id: string) => {
+              const { mock } = await answer(
+                await write(id, "Mañana 19hs"),
+                says("Hola")
+              )
+              return mock.doGenerateCalls[0].tools?.map((t) => t.name)
+            }
+            expect(await toolsOf("m1")).toContain("createBooking")
+            await insertCustomer("Beto Reserva", "11 2222-3333")
+            await db.update(schema.conversation).set({ customerId: null })
+            expect(await toolsOf("m2")).not.toContain("createBooking")
+            await db.delete(customer).where(eq(customer.id, ana))
+            await m.settings.updateOrganizationCommunicationsRecord({
+              botCanBook: false,
+            })
+            expect(await toolsOf("m3")).not.toContain("createBooking")
+          })
+
+          it("follows the club's rules and the customer's limit", async () => {
+            const errorFor = async (id: string, input: object) => {
+              const { mock } = await answer(
+                await write(id, "Quiero reservar"),
+                books(input),
+                says("No se puede.")
+              )
+              return JSON.stringify(mock.doGenerateCalls[1].prompt)
+            }
+            expect(
+              await errorFor("m1", { ...wish, date: "2027-06-01" })
+            ).toContain("días de antelación")
+            expect(await errorFor("m2", { ...wish, time: "19:07" })).toContain(
+              "no está libre"
+            )
+            expect(
+              await errorFor("m3", { ...wish, durationMinutes: 47 })
+            ).toContain("Esa duración no se puede")
+
+            await db.insert(reservation).values(
+              ["10:00", "12:00"].map((startTime, i) => ({
+                spaceId: COURT1_ID,
+                clubId: CLUB_ID,
+                customerName: "Ana Reserva",
+                customerId: ana,
+                bookedBy: "Asistente",
+                date: "2027-03-04",
+                startTime,
+                durationMinutes: 60,
+                paymentStatus: "unpaid" as const,
+                sourceMessageId: `old-${i}`,
+              }))
+            )
+            expect(await errorFor("m4", wish)).toContain("Usá handOff")
+            expect(await bookings()).toHaveLength(2)
+          })
+
+          it("doesn't put two bookings at once on a space, whoever makes them", async () => {
+            const { createReservationRecord } =
+              await import("@/lib/reservations.server")
+            const slot = {
+              spaceId: COURT1_ID,
+              customerName: "Alguien",
+              bookedBy: "Front Desk",
+              date: wish.date,
+              startTime: wish.time,
+              durationMinutes: 60,
+              paymentStatus: "unpaid" as const,
+            }
+            const results = await Promise.allSettled(
+              [0, 30, 0, 30, 0].map((late) =>
+                createReservationRecord(CLUB_ID, {
+                  ...slot,
+                  startTime: `19:${String(late).padStart(2, "0")}`,
+                })
+              )
+            )
+            expect(
+              results.filter((x) => x.status === "fulfilled")
+            ).toHaveLength(1)
+            expect(await bookings()).toHaveLength(1)
           })
         })
       })

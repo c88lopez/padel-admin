@@ -105,13 +105,6 @@ export async function createReservationSeriesRecord(
     now
   )
   if (tooEarlyOrLate) throw bookingRuleError(tooEarlyOrLate)
-  const conflicts = await findSpaceConflicts(
-    clubId,
-    fields.spaceId,
-    dates,
-    fields
-  )
-  if (conflicts.length > 0) throw seriesConflictsError("reservation", conflicts)
   const shared = {
     ...fields,
     customerId: await findCustomerIdByName(fields.customerName),
@@ -120,6 +113,15 @@ export async function createReservationSeriesRecord(
     clubId,
   }
   return db.transaction(async (tx) => {
+    const conflicts = await findSpaceConflicts(
+      tx,
+      clubId,
+      fields.spaceId,
+      dates,
+      fields
+    )
+    if (conflicts.length > 0)
+      throw seriesConflictsError("reservation", conflicts)
     const [created] = await tx
       .insert(reservationSeries)
       .values({ ...shared, ...ruleColumns(rule), generatedUntil })
@@ -152,9 +154,10 @@ export async function fillReservationSeriesAhead(
     kind: "reservation",
     clubId,
     horizon: seriesHorizon(todayInZone(settings.timezone, now)),
-    skipped: async (_tx, series, dates) => {
+    skipped: async (tx, series, dates) => {
       const closed = datesOutsideHours(settings, dates, series)
       const taken = await findSpaceConflicts(
+        tx,
         clubId,
         series.spaceId,
         dates,
@@ -359,18 +362,18 @@ async function editSeries(
     const seriesDateOf = (d: string) => byDate.get(d) ?? d
     const dates = scoped.map((r) => r.date)
     assertSeriesOpen(settings, dates, fields, seriesDateOf)
-    const conflicts = await findSpaceConflicts(
-      clubId,
-      fields.spaceId,
-      dates,
-      fields,
-      { seriesId: series.id }
-    )
-    if (conflicts.length > 0) {
-      throw seriesConflictsError("reservation", conflicts.map(seriesDateOf))
-    }
     await db.transaction(async (tx) => {
       await lockSeriesRow(tx, "reservation", series.id, reservationNotFound)
+      const conflicts = await findSpaceConflicts(
+        tx,
+        clubId,
+        fields.spaceId,
+        dates,
+        fields,
+        { seriesId: series.id }
+      )
+      if (conflicts.length > 0)
+        throw seriesConflictsError("reservation", conflicts.map(seriesDateOf))
       await clearOutdatedConfirmations(
         tx,
         scoped.map((r) => r.id),
@@ -412,21 +415,21 @@ async function editSeries(
   const nameOf = (d: string) => seriesDateOf.get(d) ?? d
   const dates = [...seriesDateOf.keys()]
   assertSeriesOpen(settings, dates, fields, nameOf)
-  const conflicts = await findSpaceConflicts(
-    clubId,
-    fields.spaceId,
-    dates,
-    fields,
-    { seriesId: series.id }
-  )
-  if (conflicts.length > 0) {
-    throw seriesConflictsError("reservation", conflicts.map(nameOf))
-  }
   // Split unless the scope starts at the series' first booking.
   const split = bookings.some((r) => r.seriesDate < from)
   const ruleValues = { ...ruleColumns(rule), generatedUntil: horizon }
   await db.transaction(async (tx) => {
     await lockSeriesRow(tx, "reservation", series.id, reservationNotFound)
+    const conflicts = await findSpaceConflicts(
+      tx,
+      clubId,
+      fields.spaceId,
+      dates,
+      fields,
+      { seriesId: series.id }
+    )
+    if (conflicts.length > 0)
+      throw seriesConflictsError("reservation", conflicts.map(nameOf))
     let targetId = series.id
     if (split) {
       await endSeriesRow(tx, "reservation", series.id, addDays(from, -1))

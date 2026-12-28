@@ -39,6 +39,8 @@ export interface OrganizationCommunications {
   faq: string
   botEnabled: boolean
   botDailyLimit: number
+  // Whether the assistant books by itself once the customer accepts.
+  botCanBook: boolean
   remindersEnabled: boolean
   reminderHoursBefore: number
 }
@@ -49,6 +51,7 @@ export const DEFAULT_ORGANIZATION_COMMUNICATIONS: OrganizationCommunications = {
   faq: "",
   botEnabled: true,
   botDailyLimit: BOT_DAILY_LIMIT.default,
+  botCanBook: false,
   remindersEnabled: true,
   reminderHoursBefore: REMINDER_HOURS.default,
 }

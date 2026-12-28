@@ -38,6 +38,8 @@ export const organizationCommunications = pgTable(
     botDailyLimit: integer("bot_daily_limit")
       .notNull()
       .default(BOT_DAILY_LIMIT.default),
+    // Whether the assistant books by itself, without staff.
+    botCanBook: boolean("bot_can_book").notNull().default(false),
     remindersEnabled: boolean("reminders_enabled").notNull().default(true),
     reminderHoursBefore: integer("reminder_hours_before")
       .notNull()

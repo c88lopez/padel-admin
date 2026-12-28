@@ -1,5 +1,6 @@
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db } from "@/db"
+import type { Tx } from "@/db"
 import { coach, coachClass, reservation, space } from "@/db/schema"
 import { AppError } from "@/lib/errors"
 import {
@@ -294,13 +295,27 @@ export interface SpaceConflict {
   who: string | null
 }
 
+/**
+ * Serializes the bookings and classes written on a space until the
+ * transaction ends, so two at once can't both find it free. One lock for
+ * every date: a series would need hundreds. Transaction-scoped, so safe
+ * behind PgBouncer's transaction mode. Taken after a series' row and before
+ * a class's row or a coach's lock, always, so writes can't deadlock.
+ */
+async function lockSpace(tx: Tx, spaceId: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${"space:" + spaceId}))`
+  )
+}
+
 // Reservations and classes on the spaces on the given dates.
 async function spaceOccupants(
+  on: Tx | typeof db,
   clubId: string,
   spaceIds: string[],
   dates: string[]
 ) {
-  const reservations = await db
+  const reservations = await on
     .select({
       id: reservation.id,
       spaceId: reservation.spaceId,
@@ -318,7 +333,7 @@ async function spaceOccupants(
         inArray(reservation.date, dates)
       )
     )
-  const classes = await db
+  const classes = await on
     .select({
       id: coachClass.id,
       spaceId: coachClass.spaceId,
@@ -345,12 +360,14 @@ async function spaceOccupants(
  * a class. A space holds one thing at a time, whichever kind. `ignore` is the
  * row being edited.
  */
-export async function findSpaceConflict(
+async function findSpaceConflict(
+  tx: Tx,
   clubId: string,
   slot: SpaceSlot,
   ignore: { reservationId?: string; classId?: string } = {}
 ): Promise<SpaceConflict | undefined> {
   const { reservations, classes } = await spaceOccupants(
+    tx,
     clubId,
     [slot.spaceId],
     [slot.date]
@@ -363,11 +380,12 @@ export async function findSpaceConflict(
 }
 
 /**
- * The dates on which the space is taken at that time (see findSpaceConflict),
- * in one pair of queries for a whole series. `ignore.seriesId` leaves out the
+ * Locks the space, then returns the dates on which it's taken at that time
+ * (see findSpaceConflict), in one pair of queries for a whole series. `ignore.seriesId` leaves out the
  * series' own classes or bookings, for edits that move them.
  */
 export async function findSpaceConflicts(
+  tx: Tx,
   clubId: string,
   spaceId: string,
   dates: string[],
@@ -375,7 +393,9 @@ export async function findSpaceConflicts(
   ignore: { seriesId?: string } = {}
 ): Promise<string[]> {
   if (dates.length === 0) return []
+  await lockSpace(tx, spaceId)
   const { reservations, classes } = await spaceOccupants(
+    tx,
     clubId,
     [spaceId],
     dates
@@ -399,7 +419,7 @@ export async function occupiedSlots(
 ): Promise<Map<string, TimeSlot[]>> {
   const busy = new Map<string, TimeSlot[]>(spaceIds.map((id) => [id, []]))
   if (spaceIds.length === 0) return busy
-  const { reservations, classes } = await spaceOccupants(clubId, spaceIds, [
+  const { reservations, classes } = await spaceOccupants(db, clubId, spaceIds, [
     date,
   ])
   for (const o of [...reservations, ...classes])
@@ -407,13 +427,18 @@ export async function occupiedSlots(
   return busy
 }
 
-/** Throws when the space is taken at that time (see findSpaceConflict). */
+/**
+ * Locks the space and throws when it's taken at that time (see
+ * findSpaceConflict). Goes in the transaction that then writes there.
+ */
 export async function assertSpaceFree(
+  tx: Tx,
   clubId: string,
   slot: SpaceSlot,
   ignore: { reservationId?: string; classId?: string } = {}
 ): Promise<void> {
-  const conflict = await findSpaceConflict(clubId, slot, ignore)
+  await lockSpace(tx, slot.spaceId)
+  const conflict = await findSpaceConflict(tx, clubId, slot, ignore)
   if (!conflict) return
   const start = conflict.startTime
   const end = endTime(conflict.startTime, conflict.durationMinutes)
