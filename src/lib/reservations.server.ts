@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db } from "@/db"
 import {
   conversation,
@@ -83,7 +83,9 @@ export async function listReservationRecords(
       asc(space.sortOrder),
       asc(reservation.startTime)
     )
-  const conversations = await latestConversations()
+  const conversations = await latestConversations([
+    ...new Set(rows.flatMap((r) => r.customerId ?? [])),
+  ])
   return rows.map(({ series, customerId, ...row }) => ({
     ...row,
     hasCustomer: customerId !== null,
@@ -92,8 +94,11 @@ export async function listReservationRecords(
   }))
 }
 
-// Each customer's conversation with the latest message.
-async function latestConversations(): Promise<Map<string, string>> {
+// Each of the customers' conversation with the latest message.
+async function latestConversations(
+  customerIds: string[]
+): Promise<Map<string, string>> {
+  if (customerIds.length === 0) return new Map()
   const rows = await db
     .selectDistinctOn([conversation.customerId], {
       customerId: conversation.customerId,
@@ -102,7 +107,7 @@ async function latestConversations(): Promise<Map<string, string>> {
     .from(conversation)
     .where(
       and(
-        isNotNull(conversation.customerId),
+        inArray(conversation.customerId, customerIds),
         isNotNull(conversation.lastMessageAt)
       )
     )

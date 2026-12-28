@@ -1,14 +1,8 @@
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { activity, reservation, space, user } from "@/db/schema"
+import { reservation } from "@/db/schema"
 import { withClubScope } from "@/db/tenant"
-import { spaceDisplayName } from "@/lib/activities/spaces"
-import { activityDisplayName } from "@/lib/activities/templates"
-import {
-  broadcastValues,
-  missingClubValues,
-  planRecipients,
-} from "@/lib/campaign-recipients"
+import { missingClubValues, planRecipients } from "@/lib/campaign-recipients"
 import type {
   BroadcastClub,
   CampaignCandidate,
@@ -19,7 +13,6 @@ import type { SenderSummary } from "@/lib/communications"
 import * as service from "@/lib/communications-service.server"
 import { confirmationPayload } from "@/lib/confirmation-payload.server"
 import { noteOutboundClub } from "@/lib/conversation-club.server"
-import { durationLabel } from "@/lib/duration-label"
 import { AppError } from "@/lib/errors"
 import { logger } from "@/lib/logger.server"
 import {
@@ -34,15 +27,19 @@ import {
   toMetaBody,
   VARIABLE_LABELS,
 } from "@/lib/message-templates"
-import type { TemplateVariable } from "@/lib/message-templates"
 import { requireSystemTemplate } from "@/lib/message-templates.server"
 import { listActiveClubs } from "@/lib/organization-clubs.server"
 import { organizationScope } from "@/lib/organization-scope.server"
-import { bookingDateText, refusalLabel } from "@/lib/reservation-confirmation"
+import { refusalLabel } from "@/lib/reservation-confirmation"
 import type {
   ConfirmationAnswer,
   ReminderRefusal,
 } from "@/lib/reservation-confirmation"
+import {
+  bookingValues,
+  selectBookings,
+} from "@/lib/reservation-messages.server"
+import type { MessageBooking } from "@/lib/reservation-messages.server"
 import { confirmationSecret } from "@/lib/reservation-replies.server"
 import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
 import { getTelegramBot } from "@/lib/telegram.server"
@@ -75,29 +72,6 @@ async function reminderContext(clubId: string): Promise<ReminderContext> {
   }
 }
 
-const bookingColumns = {
-  id: reservation.id,
-  date: reservation.date,
-  startTime: reservation.startTime,
-  durationMinutes: reservation.durationMinutes,
-  customerId: reservation.customerId,
-  customerName: reservation.customerName,
-  bookedBy: sql<string>`coalesce(${user.name}, ${reservation.bookedBy})`,
-  spaceName: space.name,
-  spaceType: space.type,
-  activity,
-}
-
-const selectBookings = () =>
-  db
-    .select(bookingColumns)
-    .from(reservation)
-    .innerJoin(space, eq(space.id, reservation.spaceId))
-    .leftJoin(activity, eq(activity.id, space.activityId))
-    .leftJoin(user, eq(user.id, reservation.bookedByUserId))
-
-type Booking = Awaited<ReturnType<typeof selectBookings>>[number]
-
 // A booking's start, in its club's wall-clock time.
 const startsAt = sql`(${reservation.date} + ${reservation.startTime})`
 
@@ -105,24 +79,6 @@ async function clubNowText(clubId: string, now: Date): Promise<string> {
   const { timezone } = await getReservationSettingsRecord(clubId)
   const { date, time } = nowInZone(timezone, now)
   return `${date} ${time}`
-}
-
-function bookingValues(
-  booking: Booking,
-  club: BroadcastClub
-): Partial<Record<TemplateVariable, string>> {
-  return {
-    ...broadcastValues(club, booking.customerName),
-    fecha: bookingDateText(booking.date),
-    hora: booking.startTime,
-    duracion: durationLabel(booking.durationMinutes),
-    espacio: spaceDisplayName({
-      name: booking.spaceName,
-      type: booking.spaceType,
-    }),
-    actividad: booking.activity ? activityDisplayName(booking.activity) : "",
-    reservado_por: booking.bookedBy.trim(),
-  }
 }
 
 /**
@@ -134,7 +90,7 @@ function bookingValues(
  */
 async function askToConfirm(
   context: ReminderContext,
-  booking: Booking,
+  booking: MessageBooking,
   candidate: CampaignCandidate | undefined,
   options: { key: string; onlyUnasked: boolean; now: Date }
 ): Promise<"sent" | "skipped" | { refused: ReminderRefusal }> {

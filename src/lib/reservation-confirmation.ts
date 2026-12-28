@@ -4,6 +4,7 @@
  * deletes the booking: staff decide. See "Reservation confirmation" in the
  * workspace's communications.plan.md.
  */
+import { classStatus } from "@/lib/classes"
 import { format, parseISO } from "date-fns"
 import { es } from "date-fns/locale"
 import { SKIP_LABELS } from "@/lib/campaign-recipients"
@@ -70,6 +71,27 @@ export function confirmedReply(booking: {
 // A button of a booking that was moved, deleted or already started.
 export const STALE_REPLY =
   "Esa reserva cambió o ya pasó, así que no pudimos tomar tu respuesta. Le avisamos al club, que te va a responder por acá."
+
+/** Whether staff can ask about it: a customer to write to, and not started. */
+export function canAskToConfirm(
+  booking: {
+    hasCustomer: boolean
+    date: string
+    startTime: string
+    durationMinutes: number
+  },
+  now?: Date
+): boolean {
+  return (
+    booking.hasCustomer &&
+    classStatus(
+      booking.date,
+      booking.startTime,
+      booking.durationMinutes,
+      now
+    ) === "Upcoming"
+  )
+}
 
 // Why a booking can't be asked about.
 export type ReminderRefusal = SkipReason | "missingValues"

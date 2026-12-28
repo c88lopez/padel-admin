@@ -6,7 +6,7 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import type { NodePgDatabase } from "drizzle-orm/node-postgres"
 import { migrate } from "drizzle-orm/node-postgres/migrator"
-import { Pool } from "pg"
+import { Client, Pool } from "pg"
 import {
   afterAll,
   afterEach,
@@ -6652,6 +6652,76 @@ describe.skipIf(!TEST_URL)("database integration", () => {
             receivedAt: new Date("2027-03-02T13:05:00Z"),
           })
           expect((await bookingRow(id)).confirmationStatus).toBe("confirmed")
+        })
+
+        it("fills in every variable of an edited cancellation answer", async () => {
+          await db
+            .update(schema.messageTemplate)
+            .set({
+              body: "{cliente}: {fecha} {hora}, {duracion}, {espacio}, {actividad}, {reservado_por}, {club}, {direccion}",
+            })
+            .where(
+              eq(schema.messageTemplate.purpose, "reservation_cancelled_ack")
+            )
+          const { cancel } = await ask()
+          await press("b1", cancel)
+          const { text } = posted()[0]
+          expect(text).toContain("martes 2 de marzo 19:00")
+          expect(text).toContain("Front Desk")
+          expect(text).not.toMatch(/[{}]/)
+          // Nor left blank.
+          expect(text).not.toMatch(/, ,/)
+        })
+
+        it("takes a button only from the booking's own customer", async () => {
+          const { id, confirm } = await ask()
+          const eva = await insertCustomer("Eva Otra", "11 4444-5555")
+          await press("b1", confirm, { contactId: "5491144445555" })
+          expect((await bookingRow(id)).confirmationStatus).toBe("pending")
+          expect(posted()[0].text).toContain("cambió o ya pasó")
+          // Eva's conversation stays Eva's, for staff to look at.
+          expect(await listed()).toEqual([
+            expect.objectContaining({ customerId: eva, needsAttention: true }),
+          ])
+        })
+
+        it("lists each booking with its own customer's conversation, looking up only those", async () => {
+          const conversationReads = async () => {
+            const query = vi.spyOn(Client.prototype, "query")
+            try {
+              const list = await r.reservations.listReservationRecords(CLUB_ID)
+              const reads = query.mock.calls
+                .map(
+                  ([q]) => q as unknown as { text?: string; values?: unknown[] }
+                )
+                .filter((q) => q.text?.includes('from "conversation"'))
+              return { list, reads }
+            } finally {
+              query.mockRestore()
+            }
+          }
+          await insertCustomer("Eva Otra", "11 4444-5555")
+          await press("b1", "hola", { contactId: "5491144445555" })
+          await book({ customerId: null })
+          expect((await conversationReads()).reads).toEqual([])
+
+          const { id, confirm } = await ask()
+          await press("b2", confirm)
+          const { list, reads } = await conversationReads()
+          const own = (await c.listConversationRecords()).find(
+            (x) => x.customerId === ana
+          )
+          expect(own).toBeDefined()
+          expect(
+            list.map((x) => [x.id === id, x.hasCustomer, x.conversationId])
+          ).toEqual(
+            expect.arrayContaining([
+              [true, true, own?.id],
+              [false, false, null],
+            ])
+          )
+          expect(reads).toHaveLength(1)
+          expect(reads[0].values).toEqual([ana])
         })
 
         it("asks again once moved, and the old button no longer counts", async () => {

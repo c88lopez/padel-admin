@@ -42,6 +42,7 @@ import { getReservationSettings } from "@/lib/reservation-settings.functions"
 import { useCommunicationsEnabled } from "@/hooks/use-communications"
 import { useCan } from "@/hooks/use-permissions"
 import {
+  canAskToConfirm,
   CONFIRMATION_FILTERS,
   confirmationLabel,
   matchesConfirmation,
@@ -195,9 +196,7 @@ function ReservationActions({
       />
       <RowActions
         extraItems={
-          communicationsEnabled &&
-          reservation.hasCustomer &&
-          !isOver(reservation)
+          communicationsEnabled && canAskToConfirm(reservation)
             ? [
                 {
                   label: reservation.confirmation.requestedAt
