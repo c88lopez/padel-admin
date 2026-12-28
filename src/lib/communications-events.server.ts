@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { z } from "zod"
-import { ApiError } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 import { applyTemplateStatus } from "@/lib/message-templates.server"
 import { logger } from "@/lib/logger.server"
 import { TEMPLATE_CATEGORIES } from "@/lib/message-templates"
@@ -14,6 +14,7 @@ import {
   receivedTelegramMessage,
   unlinkBlockedChat,
 } from "@/lib/telegram.server"
+import { handleReservationReply } from "@/lib/reservation-replies.server"
 import { handleWhatsappMessage } from "@/lib/whatsapp-inbound.server"
 
 // The events the communications service posts to /api/communications/events
@@ -113,6 +114,7 @@ export const receivedMessage = z.object({
   contactName: z.string().nullable().optional(),
   kind: z.string(),
   body: z.string(),
+  buttonPayload: z.string().nullable().optional(),
 })
 
 /** The inbox's view of a received message, timed by the event. */
@@ -120,7 +122,7 @@ export function inboundMessage(
   message: z.output<typeof receivedMessage>,
   replyTo: { metadata?: Record<string, unknown> | null } | null | undefined,
   receivedAt: Date
-): InboundMessage & { kind: string } {
+): InboundMessage & { kind: string; buttonPayload: string | null } {
   const clubId = replyTo?.metadata?.clubId
   return {
     id: message.id,
@@ -130,6 +132,7 @@ export function inboundMessage(
     contactName: message.contactName ?? null,
     kind: message.kind,
     body: message.body,
+    buttonPayload: message.buttonPayload ?? null,
     receivedAt,
     replyToClubId: typeof clubId === "string" ? clubId : null,
   }
@@ -171,6 +174,7 @@ export async function handleServiceEvent(event: ServiceEvent): Promise<void> {
     if (!telegram.success) return
     const customerIds = await handleTelegramMessage(telegram.data)
     if (!customerIds) return
+    if (await handleReservationReply(message, customerIds)) return
     const filed = await recordInboundMessage(message, {
       customerIds,
       needsAttention: true,

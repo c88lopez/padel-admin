@@ -5,10 +5,10 @@ import { requirePermission } from "@/lib/auth.server"
 import {
   getClubFaqRecord,
   getOrganizationCommunicationsRecord,
-  requireCommunications,
   updateClubFaqRecord,
   updateOrganizationCommunicationsRecord,
 } from "@/lib/communication-settings.server"
+import { requireCommunications } from "@/lib/communications-access.server"
 import {
   BOT_DAILY_LIMIT,
   FAQ_MAX_LENGTH,
@@ -20,6 +20,7 @@ import {
   listActiveClubs,
   requireActiveClub,
 } from "@/lib/organization-clubs.server"
+import { reminderWarnings } from "@/lib/reservation-reminders.server"
 import { estimateReminderCost } from "@/lib/reminder-cost.server"
 import { listCustomerMessageRecords } from "@/lib/customer-messages.server"
 import { AppError } from "@/lib/errors"
@@ -81,6 +82,7 @@ export const getCommunicationsSettings = createServerFn({
     ),
     senders: await listSenders(),
     reminderCost: await estimateReminderCost(),
+    reminderWarnings: await reminderWarnings(),
     botUsage: await botUsageToday(),
   }
 })

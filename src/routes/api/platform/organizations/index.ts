@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
+import { createOrganizationRecord } from "@/lib/organization-provisioning.server"
 import {
-  createOrganizationRecord,
   listOrganizationRecords,
   organizationInput,
 } from "@/lib/organizations.server"

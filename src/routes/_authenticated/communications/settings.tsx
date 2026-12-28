@@ -79,8 +79,14 @@ function clamp(text: string, { min, max }: { min: number; max: number }) {
 
 function CommunicationsSettingsPage() {
   const router = useRouter()
-  const { organization, clubs, senders, reminderCost, botUsage } =
-    Route.useLoaderData()
+  const {
+    organization,
+    clubs,
+    senders,
+    reminderCost,
+    reminderWarnings,
+    botUsage,
+  } = Route.useLoaderData()
   const [hours, setHours] = useSavedText(
     String(organization.reminderHoursBefore)
   )
@@ -247,6 +253,16 @@ function CommunicationsSettingsPage() {
                 void saveSettings({ remindersEnabled })
               }
             />
+            {organization.remindersEnabled && reminderWarnings.length > 0 && (
+              <ul
+                role="note"
+                className="flex flex-col gap-1 rounded-2xl border p-4 text-sm text-muted-foreground"
+              >
+                {reminderWarnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
             <div className="flex flex-col gap-2">
               <Label htmlFor="reminder-hours">Horas antes de la reserva</Label>
               <Input

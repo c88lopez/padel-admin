@@ -2,10 +2,8 @@ import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { startAssistantOnHandBack } from "@/lib/ai/customer-assistant.server"
 import { requireSession } from "@/lib/auth.server"
-import {
-  getOrganizationCommunicationsRecord,
-  requireCommunications,
-} from "@/lib/communication-settings.server"
+import { getOrganizationCommunicationsRecord } from "@/lib/communication-settings.server"
+import { requireCommunications } from "@/lib/communications-access.server"
 import { REPLY_MAX_LENGTH } from "@/lib/conversations"
 import { can } from "@/lib/permissions"
 import {

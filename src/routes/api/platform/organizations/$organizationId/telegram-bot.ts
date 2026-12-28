@@ -7,11 +7,11 @@ import {
   putTelegramBotRecord,
 } from "@/lib/telegram.server"
 import {
-  ApiError,
   apiErrorResponse,
   readJsonBody,
   requirePlatformKey,
 } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 
 type Ctx = { request: Request; params: { organizationId: string } }
 

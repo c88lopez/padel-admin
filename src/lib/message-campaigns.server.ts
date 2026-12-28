@@ -99,7 +99,8 @@ export interface CampaignRecord {
   createdAt: Date
 }
 
-async function loadCandidates(
+/** The customers as recipients: phone, consent and linked chat. */
+export async function loadCandidates(
   groupIds: string[],
   customerIds: string[]
 ): Promise<CampaignCandidate[]> {

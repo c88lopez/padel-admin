@@ -7,11 +7,11 @@ import { setActivityEnabled } from "@/lib/activities.server"
 import { seedActivitySpaces } from "@/lib/spaces.server"
 import type { SetActivityEnabledResult } from "@/lib/activities.server"
 import {
-  ApiError,
   apiErrorResponse,
   readJsonBody,
   requirePlatformKey,
 } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 
 type Ctx = {
   request: Request

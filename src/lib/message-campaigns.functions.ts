@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
-import { requireCommunications } from "@/lib/communication-settings.server"
+import { requireCommunications } from "@/lib/communications-access.server"
 import { MAX_CAMPAIGN_RECIPIENTS } from "@/lib/campaign-recipients"
 import {
   campaignDeliveryCounts,

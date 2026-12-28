@@ -4,7 +4,8 @@ import { inOrganization } from "@/lib/organizations.server"
 import { getClubRecord } from "@/lib/clubs.server"
 import { listActivityRecords } from "@/lib/activities.server"
 import { ACTIVITY_TEMPLATES } from "@/lib/activities/templates"
-import { ApiError, apiErrorResponse, requirePlatformKey } from "@/lib/api-auth"
+import { apiErrorResponse, requirePlatformKey } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 
 type Ctx = {
   request: Request

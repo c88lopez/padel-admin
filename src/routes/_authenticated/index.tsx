@@ -1,6 +1,6 @@
 import { useMemo } from "react"
-import { createFileRoute } from "@tanstack/react-router"
-import { IconCalendar, IconChartBar } from "@tabler/icons-react"
+import { createFileRoute, Link } from "@tanstack/react-router"
+import { IconCalendar, IconCalendarX, IconChartBar } from "@tabler/icons-react"
 import {
   Area,
   AreaChart,
@@ -34,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
+import { useCommunicationsEnabled } from "@/hooks/use-communications"
 import { getOverviewStats } from "@/lib/stats.functions"
 
 export const Route = createFileRoute("/_authenticated/")({
@@ -71,6 +72,7 @@ function buildSubscribersChartConfig(): ChartConfig {
 
 function Dashboard() {
   const { stats } = Route.useLoaderData()
+  const communicationsEnabled = useCommunicationsEnabled()
   const courtsChartConfig = useMemo(() => buildCourtsChartConfig(), [])
   const weeklyChartConfig = useMemo(() => buildWeeklyChartConfig(), [])
   const subscribersChartConfig = useMemo(
@@ -170,6 +172,33 @@ function Dashboard() {
           </CardContent>
         </Card>
       </div>
+
+      {communicationsEnabled && stats.declinedUpcoming > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-sm font-medium">
+              Rechazadas sin resolver
+            </CardTitle>
+            <CardDescription>
+              Próximas reservas cuyo cliente avisó que no va
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex items-center gap-4 pt-2">
+            <div className="flex size-12 items-center justify-center rounded-lg bg-muted">
+              <IconCalendarX className="size-6 text-muted-foreground" />
+            </div>
+            <div>
+              <p className="text-4xl font-bold">{stats.declinedUpcoming}</p>
+              <Link
+                to="/reservations"
+                className="text-sm text-muted-foreground underline underline-offset-4"
+              >
+                Ver reservas
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Timeline bar chart */}
       <Card>

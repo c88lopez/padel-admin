@@ -19,15 +19,26 @@ import {
   activityProvides,
   getTemplate,
 } from "@/lib/activities/templates"
+import {
+  bookingDateText,
+  confirmationLabel,
+} from "@/lib/reservation-confirmation"
+import type { ConfirmationAnswer } from "@/lib/reservation-confirmation"
+import { recordConfirmationAnswer } from "@/lib/reservation-confirmation-store.server"
 import { timeToMin } from "@/lib/reservation-overlap"
 import { weekdayKey, weekdayLabel } from "@/lib/reservation-settings"
 import { getReservationSettingsRecord } from "@/lib/reservation-settings.server"
 import { listSpaceRecords, occupiedSlots } from "@/lib/spaces.server"
-import { calendarDaysBetween, nowInZone, todayInZone } from "@/lib/tz"
+import {
+  calendarDaysBetween,
+  nowInZone,
+  todayInZone,
+  zonedWallTimeToUtcMs,
+} from "@/lib/tz"
 
-// The customer assistant's tools (none of the staff ones): read-only, about
-// the organization's clubs and the conversation's own customers, plus handing
-// off to staff. Customers belong to the organization, so free times and
+// The customer assistant's tools (none of the staff ones): reads about the
+// organization's clubs and the conversation's own customers, saving whether
+// they come to a booking, and handing off to staff. Customers belong to the organization, so free times and
 // bookings are read in every club, each in its own scope (row-level security
 // shows one club at a time). Answers are data for the model, in Spanish.
 
@@ -160,6 +171,7 @@ async function clubBookings(
       startTime: reservation.startTime,
       durationMinutes: reservation.durationMinutes,
       customerName: reservation.customerName,
+      confirmation: reservation.confirmationStatus,
       spaceName: space.name,
       spaceType: space.type,
     })
@@ -181,6 +193,7 @@ async function clubBookings(
     durationMinutes: r.durationMinutes,
     space: spaceDisplayName({ name: r.spaceName, type: r.spaceType }),
     name: r.customerName,
+    confirmation: confirmationLabel(r.confirmation),
   }))
 }
 
@@ -209,6 +222,97 @@ async function upcomingBookings(
   }
 }
 
+const TIME_RE = /^\d{2}:\d{2}$/
+
+/** The customers' bookings at a date and time, not started, in the clubs. */
+async function bookingsAt(
+  clubs: readonly ClubPlace[],
+  customerIds: readonly string[],
+  { date, time }: { date: string; time: string },
+  now: Date
+) {
+  if (customerIds.length === 0) return []
+  const perClub = await Promise.all(
+    clubs.map((club) =>
+      withClubScope(club.id, async () => {
+        const { timezone } = await getReservationSettingsRecord(club.id)
+        if (zonedWallTimeToUtcMs(date, time, timezone) <= now.getTime())
+          return []
+        const rows = await db
+          .select({ id: reservation.id })
+          .from(reservation)
+          .where(
+            and(
+              eq(reservation.clubId, club.id),
+              inArray(reservation.customerId, [...customerIds]),
+              eq(reservation.date, date),
+              eq(reservation.startTime, time)
+            )
+          )
+        return rows.map((r) => ({ id: r.id, club }))
+      })
+    )
+  )
+  return perClub.flat()
+}
+
+const answerTool = (
+  { clubs, customerIds, thread, now, message, onHandOff }: CustomerToolContext,
+  answer: ConfirmationAnswer
+) =>
+  tool({
+    description:
+      answer === "confirm"
+        ? "Guarda que el cliente confirma que va a una reserva que ya tiene. No sirve para reservar."
+        : "Guarda que el cliente no va a ir a una reserva que ya tiene, o la quiere cancelar, y le avisa al club, que decide. No la borra.",
+    inputSchema: z.object({
+      date: z.string().regex(DATE_RE).describe("YYYY-MM-DD"),
+      time: z.string().regex(TIME_RE).describe("La hora de inicio, HH:MM"),
+      club: z
+        .string()
+        .max(200)
+        .optional()
+        .describe("La sede, si tiene reservas a esa hora en varias."),
+    }),
+    execute: async ({ date, time, club }) => {
+      const found = await bookingsAt(
+        club?.trim() ? matchClubs(clubs, club) : clubs,
+        customerIds,
+        { date, time },
+        now
+      )
+      if (found.length === 0)
+        return {
+          error:
+            "No tiene una reserva próxima ese día a esa hora. Mirá myBookings.",
+        }
+      if (found.length > 1)
+        return {
+          error:
+            "Hay más de una reserva a esa hora: preguntale por cuál, o usá handOff.",
+        }
+      const [booking] = found
+      await withClubScope(booking.club.id, () =>
+        recordConfirmationAnswer(booking.club.id, booking.id, {
+          answer,
+          response: thread.at(-1) ?? "",
+          messageId: message.id,
+          at: message.receivedAt,
+        })
+      )
+      if (answer === "confirm")
+        return { ok: true, tell: "Decile que quedó confirmada." }
+      onHandOff({
+        reason: `No va a la reserva del ${bookingDateText(date)} a las ${time} en ${booking.club.name}`,
+        clubId: booking.club.id,
+      })
+      return {
+        ok: true,
+        tell: "Decile que el club recibió su cancelación y le va a responder por acá. No digas que ya está cancelada.",
+      }
+    },
+  })
+
 export interface HandOff {
   reason: string
   // The club it's for, when the customer means a single one.
@@ -223,7 +327,7 @@ const handOffTool = (
   const home = clubs.find((c) => c.id === homeClubId)
   return tool({
     description:
-      "Pasa la conversación al equipo del club: cuando piden una persona, reservar, cancelar o cambiar algo, es un reclamo, o no sabés la respuesta.",
+      "Pasa la conversación al equipo del club: cuando piden una persona, reservar o cambiar algo, es un reclamo, o no sabés la respuesta.",
     inputSchema: z.object({
       reason: z
         .string()
@@ -292,6 +396,8 @@ export interface CustomerToolContext {
   // What was said so far, by both sides.
   thread: readonly string[]
   now: Date
+  // The customer's message being answered.
+  message: { id: string; receivedAt: Date }
   onHandOff: (handOff: HandOff) => void
 }
 
@@ -336,6 +442,8 @@ export function buildCustomerTools(ctx: CustomerToolContext) {
       inputSchema: z.object({}),
       execute: () => upcomingBookings(ctx.clubs, ctx.customerIds, ctx.now),
     }),
+    confirmBooking: answerTool(ctx, "confirm"),
+    cancelBooking: answerTool(ctx, "decline"),
     handOff: handOffTool(ctx, () => lookedEverywhere),
   }
 }

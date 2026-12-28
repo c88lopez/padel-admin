@@ -16,6 +16,10 @@ import {
   validateCancellation,
 } from "@/lib/reservation-settings"
 import type { ReservationSettingsData } from "@/lib/reservation-settings"
+import {
+  clearOutdatedConfirmations,
+  NO_CONFIRMATION,
+} from "@/lib/reservation-confirmation-store.server"
 import { updateReservationRecord } from "@/lib/reservations.server"
 import { addDays, occurrences, sameRecurrence } from "@/lib/recurrence"
 import type { RecurrenceRule } from "@/lib/recurrence"
@@ -367,6 +371,11 @@ async function editSeries(
     }
     await db.transaction(async (tx) => {
       await lockSeriesRow(tx, "reservation", series.id, reservationNotFound)
+      await clearOutdatedConfirmations(
+        tx,
+        scoped.map((r) => r.id),
+        values
+      )
       await tx
         .update(reservation)
         .set(values)
@@ -447,6 +456,23 @@ async function editSeries(
       )
     }
     if (plan.keep.length > 0) {
+      await clearOutdatedConfirmations(
+        tx,
+        plan.keep.map((k) => k.id),
+        values
+      )
+      const dateOf = new Map(scoped.map((r) => [r.id, r.date]))
+      const moved = plan.keep.filter((k) => dateOf.get(k.id) !== k.date)
+      if (moved.length > 0)
+        await tx
+          .update(reservation)
+          .set(NO_CONFIRMATION)
+          .where(
+            inArray(
+              reservation.id,
+              moved.map((k) => k.id)
+            )
+          )
       await tx
         .update(reservation)
         .set(values)

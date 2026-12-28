@@ -6,7 +6,7 @@ NAMESPACE := padel-admin
 # Where Postgres runs (the platform repo's manifests/data/).
 DATA_NS   := data
 
-.PHONY: dev-setup dev-reset run test test-integration test-e2e seed admin-password image secrets keys status logs restart
+.PHONY: dev-setup dev-reset run send-reminders test test-integration test-e2e seed admin-password image secrets keys status logs restart
 
 ## --- local ---
 # Local runs use the cluster's Postgres through `make tunnel` in the
@@ -52,6 +52,14 @@ run: export COMMUNICATIONS_EVENTS_SECRET = $(call secret,communications-keys,EVE
 run: ## the dev server on http://default.localhost:3003 against padel_admin_dev, after applying pending migrations (needs make tunnel)
 	bun run db:migrate
 	bun run dev:listen-all
+
+# What the CronJob does in the cluster, once, on padel_admin_dev: messages go
+# to the same local communications service as `make run`'s.
+send-reminders: export DATABASE_URL = $(LOCAL_DATABASE_URL)
+send-reminders: export COMMUNICATIONS_URL ?= http://localhost:3005
+send-reminders: export COMMUNICATIONS_API_KEY = $(call secret,communications-keys,API_KEY)
+send-reminders: ## send the reservation reminders that are due on padel_admin_dev (needs make tunnel)
+	bun run send-reminders
 
 test: test-integration ## unit tests, then the integration tests (needs make tunnel)
 

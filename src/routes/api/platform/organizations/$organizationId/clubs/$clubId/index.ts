@@ -7,11 +7,11 @@ import {
 } from "@/lib/clubs.server"
 import { inOrganization } from "@/lib/organizations.server"
 import {
-  ApiError,
   apiErrorResponse,
   readJsonBody,
   requirePlatformKey,
 } from "@/lib/api-auth"
+import { ApiError } from "@/lib/api-error"
 
 type Ctx = {
   request: Request

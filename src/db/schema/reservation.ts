@@ -2,6 +2,8 @@ import { utcNow } from "./timestamps"
 import { oneOf } from "./checks"
 import { PAYMENT_STATUSES } from "@/lib/reservations"
 import type { PaymentStatus } from "@/lib/reservations"
+import { CONFIRMATION_STATUSES } from "@/lib/reservation-confirmation"
+import type { ConfirmationStatus } from "@/lib/reservation-confirmation"
 import { timeOfDay } from "./time-of-day"
 import {
   pgTable,
@@ -53,6 +55,15 @@ export const reservation = pgTable(
       onDelete: "set null",
     }),
     seriesDate: date("series_date"),
+    // Whether the customer said they're coming: null until they're asked.
+    // Moving the booking to another date, time or customer clears it.
+    confirmationStatus: text("confirmation_status").$type<ConfirmationStatus>(),
+    confirmationRequestedAt: timestamp("confirmation_requested_at"),
+    // The button's label or the customer's words, and the communications
+    // service's id of that message.
+    confirmationResponse: text("confirmation_response"),
+    confirmationRespondedAt: timestamp("confirmation_responded_at"),
+    confirmationMessageId: text("confirmation_message_id"),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
   // One booking per series date, so concurrent fills can't double up.
@@ -64,6 +75,11 @@ export const reservation = pgTable(
       "reservation_payment_status_check",
       t.paymentStatus,
       PAYMENT_STATUSES
+    ),
+    oneOf(
+      "reservation_confirmation_status_check",
+      t.confirmationStatus,
+      CONFIRMATION_STATUSES
     ),
   ]
 )

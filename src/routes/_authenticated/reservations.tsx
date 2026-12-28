@@ -17,17 +17,37 @@ import { listActivities } from "@/lib/activities.functions"
 import { spacesForBlock } from "@/lib/activities/templates"
 import { spaceNoun } from "@/lib/activities/spaces"
 import { RowActions } from "@/components/row-actions"
+import {
+  ConfirmationBadge,
+  ConfirmationSection,
+} from "@/components/reservation-confirmation"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { SeriesIcon } from "@/components/series-icon"
 import { SeriesScopeDialog } from "@/components/series-scope-dialog"
 import {
   deleteReservation,
   listReservations,
+  requestReservationConfirmation,
 } from "@/lib/reservations.functions"
 import type { ReservationListItem } from "@/lib/reservations.functions"
 import { listSpaces } from "@/lib/spaces.functions"
 import type { SpaceRecord } from "@/lib/spaces.functions"
 import { getReservationSettings } from "@/lib/reservation-settings.functions"
+import { useCommunicationsEnabled } from "@/hooks/use-communications"
 import { useCan } from "@/hooks/use-permissions"
+import {
+  canAskToConfirm,
+  CONFIRMATION_FILTERS,
+  confirmationLabel,
+  matchesConfirmation,
+} from "@/lib/reservation-confirmation"
+import type { ConfirmationFilter } from "@/lib/reservation-confirmation"
 import { formatTimeRange, useAppSettings } from "@/lib/app-settings"
 import { classStatus } from "@/lib/classes"
 import { errorMessage } from "@/lib/errors"
@@ -116,6 +136,8 @@ function ReservationActions({
 }) {
   const router = useRouter()
   const canManage = useCan("reservations:manage")
+  const canOpenInbox = useCan("communications:manage")
+  const communicationsEnabled = useCommunicationsEnabled()
   const { activities } = Route.useLoaderData()
   const [editOpen, setEditOpen] = useState(false)
   const [deleteScopeOpen, setDeleteScopeOpen] = useState(false)
@@ -136,11 +158,35 @@ function ReservationActions({
     }
   }
 
+  async function askToConfirm() {
+    try {
+      await requestReservationConfirmation({
+        data: { id: reservation.id, key: crypto.randomUUID() },
+      })
+      await router.invalidate()
+      toast.success("Confirmación pedida", {
+        description: `Le escribimos a ${reservation.customerName}.`,
+      })
+    } catch (err) {
+      toast.error("No se pudo pedir la confirmación", {
+        description: errorMessage(err, "Inténtalo de nuevo."),
+      })
+    }
+  }
+
   if (!canManage) return null
 
   return (
     <>
       <NewReservationDrawer
+        details={
+          communicationsEnabled && (
+            <ConfirmationSection
+              reservation={reservation}
+              showConversation={canOpenInbox}
+            />
+          )
+        }
         reservation={toReservationData(reservation)}
         courts={courts}
         activities={activities}
@@ -149,6 +195,18 @@ function ReservationActions({
         onSaved={() => router.invalidate()}
       />
       <RowActions
+        extraItems={
+          communicationsEnabled && canAskToConfirm(reservation)
+            ? [
+                {
+                  label: reservation.confirmation.requestedAt
+                    ? "Volver a pedir confirmación"
+                    : "Pedir confirmación",
+                  onClick: () => void askToConfirm(),
+                },
+              ]
+            : []
+        }
         onEdit={() => setEditOpen(true)}
         // A series' booking asks which bookings to delete instead.
         confirmDelete={!reservation.series}
@@ -232,7 +290,21 @@ const PAYMENT_BADGE: Record<
   unpaid: { labelKey: "Sin pagar", variant: "outline" },
 }
 
-function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
+const confirmationColumn: ColumnDef<ReservationRow> = {
+  id: "confirmation",
+  // Each of a series' dates has its own.
+  accessorFn: (r) => (r.group ? "" : confirmationLabel(r.confirmation.status)),
+  header: "Confirmación",
+  cell: ({ row }) =>
+    !row.original.group && (
+      <ConfirmationBadge confirmation={row.original.confirmation} />
+    ),
+}
+
+function buildColumns(
+  courts: SpaceRecord[],
+  showConfirmation: boolean
+): ColumnDef<ReservationRow>[] {
   return [
     {
       accessorKey: "date",
@@ -280,6 +352,7 @@ function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
       header: "Hora",
       cell: ({ row }) => <TimeCell time={row.getValue<string>("timeRange")} />,
     },
+    ...(showConfirmation ? [confirmationColumn] : []),
     {
       accessorKey: "paymentStatus",
       header: "Estado",
@@ -332,13 +405,26 @@ function buildColumns(courts: SpaceRecord[]): ColumnDef<ReservationRow>[] {
   ]
 }
 
+const CONFIRMATION_FILTER_LABELS: Record<ConfirmationFilter, string> = {
+  all: "Todas las confirmaciones",
+  notAsked: confirmationLabel(null),
+  pending: confirmationLabel("pending"),
+  confirmed: confirmationLabel("confirmed"),
+  declined: confirmationLabel("declined"),
+}
+
 // --- Page ---
 
 function ReservationsPage() {
   const router = useRouter()
   const canManage = useCan("reservations:manage")
   const { reservations, courts, settings, activities } = Route.useLoaderData()
-  const columns = useMemo(() => buildColumns(courts), [courts])
+  const communicationsEnabled = useCommunicationsEnabled()
+  const columns = useMemo(
+    () => buildColumns(courts, communicationsEnabled),
+    [courts, communicationsEnabled]
+  )
+  const [confirmation, setConfirmation] = useState<ConfirmationFilter>("all")
   const [hoveredId, setHoveredId] = useState<string | null>(null)
 
   const all: ReservationRow[] = reservations.map((r) => ({
@@ -348,7 +434,16 @@ function ReservationsPage() {
   // A series shows once, with its bookings nested; or every booking on its
   // own row, for scanning dates.
   const [allDates, setAllDates] = useState(false)
-  const rows = allDates ? all : toRows(all)
+  // Filtered by confirmation, the dates that match show on their own: each
+  // has its own answer.
+  const rows =
+    communicationsEnabled && confirmation !== "all"
+      ? all.filter((r) =>
+          matchesConfirmation(r.confirmation.status, confirmation)
+        )
+      : allDates
+        ? all
+        : toRows(all)
 
   const todayISO = format(new Date(), "yyyy-MM-dd")
   const todayReservations: TimelineItem[] = all
@@ -406,6 +501,28 @@ function ReservationsPage() {
           isRowHighlighted={(r) => r.id === hoveredId}
           action={
             <div className="flex items-center gap-2 pr-2">
+              {communicationsEnabled && (
+                <Select
+                  value={confirmation}
+                  onValueChange={(value) =>
+                    setConfirmation(value as ConfirmationFilter)
+                  }
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Filtrar por confirmación"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CONFIRMATION_FILTERS.map((filter) => (
+                      <SelectItem key={filter} value={filter}>
+                        {CONFIRMATION_FILTER_LABELS[filter]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <Switch
                 id="all-dates"
                 checked={allDates}

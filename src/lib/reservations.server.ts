@@ -1,8 +1,16 @@
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { db } from "@/db"
-import { reservation, reservationSeries, space, user } from "@/db/schema"
+import {
+  conversation,
+  reservation,
+  reservationSeries,
+  space,
+  user,
+} from "@/db/schema"
 import type { Reservation } from "@/db/schema"
 import { findCustomerIdByName } from "@/lib/customers.server"
+import type { ConfirmationStatus } from "@/lib/reservation-confirmation"
+import { clearOutdatedConfirmations } from "@/lib/reservation-confirmation-store.server"
 import { assertBookingAllowed } from "@/lib/reservation-settings.server"
 import { assertSpaceBookable, assertSpaceFree } from "@/lib/spaces.server"
 import type { PaymentStatus } from "@/lib/reservations"
@@ -24,6 +32,16 @@ export interface ReservationListItem {
   paymentStatus: string
   // The series the booking belongs to; null for a one-off booking.
   series: { id: string; rule: RecurrenceRule } | null
+  // Whether it's linked to a customer: only those can be asked to confirm.
+  hasCustomer: boolean
+  confirmation: {
+    status: ConfirmationStatus | null
+    requestedAt: Date | null
+    response: string | null
+    respondedAt: Date | null
+  }
+  // The customer's latest conversation in the inbox, if they ever wrote.
+  conversationId: string | null
 }
 
 /**
@@ -47,6 +65,13 @@ export async function listReservationRecords(
       durationMinutes: reservation.durationMinutes,
       paymentStatus: reservation.paymentStatus,
       series: reservationSeries,
+      customerId: reservation.customerId,
+      confirmation: {
+        status: reservation.confirmationStatus,
+        requestedAt: reservation.confirmationRequestedAt,
+        response: reservation.confirmationResponse,
+        respondedAt: reservation.confirmationRespondedAt,
+      },
     })
     .from(reservation)
     .innerJoin(space, eq(reservation.spaceId, space.id))
@@ -58,10 +83,38 @@ export async function listReservationRecords(
       asc(space.sortOrder),
       asc(reservation.startTime)
     )
-  return rows.map(({ series, ...row }) => ({
+  const conversations = await latestConversations([
+    ...new Set(rows.flatMap((r) => r.customerId ?? [])),
+  ])
+  return rows.map(({ series, customerId, ...row }) => ({
     ...row,
+    hasCustomer: customerId !== null,
+    conversationId: (customerId && conversations.get(customerId)) || null,
     series: series && { id: series.id, rule: seriesRule(series) },
   }))
+}
+
+// Each of the customers' conversation with the latest message.
+async function latestConversations(
+  customerIds: string[]
+): Promise<Map<string, string>> {
+  if (customerIds.length === 0) return new Map()
+  const rows = await db
+    .selectDistinctOn([conversation.customerId], {
+      customerId: conversation.customerId,
+      id: conversation.id,
+    })
+    .from(conversation)
+    .where(
+      and(
+        inArray(conversation.customerId, customerIds),
+        isNotNull(conversation.lastMessageAt)
+      )
+    )
+    .orderBy(conversation.customerId, desc(conversation.lastMessageAt))
+  return new Map(
+    rows.flatMap((r) => (r.customerId ? [[r.customerId, r.id] as const] : []))
+  )
 }
 
 export interface ReservationUpdate {
@@ -84,13 +137,14 @@ export async function updateReservationRecord(
   await assertSpaceBookable(clubId, values.spaceId, "bookings")
   await assertBookingAllowed(clubId, values)
   await assertSpaceFree(clubId, values, { reservationId: id })
-  const [updated] = await db
-    .update(reservation)
-    .set({
-      ...values,
-      customerId: await findCustomerIdByName(values.customerName),
-    })
-    .where(and(eq(reservation.id, id), eq(reservation.clubId, clubId)))
-    .returning()
-  return updated
+  const customerId = await findCustomerIdByName(values.customerName)
+  return db.transaction(async (tx) => {
+    await clearOutdatedConfirmations(tx, [id], { ...values, customerId })
+    const updated = await tx
+      .update(reservation)
+      .set({ ...values, customerId })
+      .where(and(eq(reservation.id, id), eq(reservation.clubId, clubId)))
+      .returning()
+    return updated.at(0)
+  })
 }

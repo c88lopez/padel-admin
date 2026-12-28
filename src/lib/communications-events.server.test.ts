@@ -222,6 +222,7 @@ describe("handleServiceEvent, Telegram", () => {
       contactName: "Ana",
       kind: "text",
       body: "hola",
+      buttonPayload: null,
       receivedAt: envelope.occurredAt,
       replyToClubId: "c1",
     })

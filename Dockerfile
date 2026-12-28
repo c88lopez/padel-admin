@@ -12,6 +12,8 @@ ENV NITRO_PRESET=node-server
 RUN bun run build
 # The migrate Job runs this with Node: src/db/migrate.ts and pg in one file.
 RUN bun build src/db/migrate.ts --target=node --outfile=dist/migrate.mjs
+# The send-reminders CronJob runs this one: src/jobs/send-reminders.ts.
+RUN bun run build:jobs
 # Tracing, preloaded with --import (see CMD), into .output/server.
 RUN bun run build:tracing
 
@@ -19,7 +21,7 @@ RUN bun run build:tracing
 FROM gcr.io/distroless/nodejs24-debian12:nonroot
 WORKDIR /app
 COPY --from=build /src/.output ./.output
-# For the migrate Job: node dist/migrate.mjs reads ./drizzle (process.cwd()).
+# For the migrate Job and the send-reminders CronJob; migrate.mjs reads ./drizzle (process.cwd()).
 COPY --from=build /src/dist ./dist
 COPY --from=build /src/drizzle ./drizzle
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000

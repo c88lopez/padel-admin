@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start"
-import { and, count, eq, inArray } from "drizzle-orm"
+import { and, count, eq, gte, inArray } from "drizzle-orm"
 import { addDays, endOfMonth, format, startOfWeek, subMonths } from "date-fns"
 import { es } from "date-fns/locale"
 import { db } from "@/db"
@@ -67,6 +67,19 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
         )
       )
 
+    // Upcoming bookings whose customer said they can't come, until staff
+    // delete, move or ask about them again.
+    const [declinedRow] = await db
+      .select({ value: count() })
+      .from(reservation)
+      .where(
+        and(
+          eq(reservation.clubId, clubId),
+          eq(reservation.confirmationStatus, "declined"),
+          gte(reservation.date, todayStr)
+        )
+      )
+
     // Only bookable spaces: a pilates studio isn't a free court.
     const bookingActivityIds = await activityIdsProviding(clubId, "bookings")
     const [activeCourtsRow] = await db
@@ -123,6 +136,7 @@ export const getOverviewStats = createServerFn({ method: "GET" }).handler(
       subscribersGrowth,
       today,
       todayTotal: today.length,
+      declinedUpcoming: declinedRow.value,
     }
   }
 )
