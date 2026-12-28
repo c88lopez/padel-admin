@@ -2,6 +2,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -13,6 +14,7 @@ import { club } from "./club"
 import { customer } from "./customer"
 import { organizationId, organizationIsolation } from "./organization-isolation"
 import { utcNow } from "./timestamps"
+import type { BookingOffer } from "@/lib/assistant-booking"
 import { CHANNELS, DIRECTIONS } from "@/lib/conversations"
 import type { Channel, Direction } from "@/lib/conversations"
 
@@ -58,6 +60,9 @@ export const conversation = pgTable(
     // The assistant's replies in the current hour (its per-conversation cap).
     botWindowStartedAt: timestamp("bot_window_started_at"),
     botRepliesInWindow: integer("bot_replies_in_window").notNull().default(0),
+    // The booking the assistant last offered: booked when a later message
+    // accepts it.
+    botOffer: jsonb("bot_offer").$type<BookingOffer>(),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
     updatedAt: timestamp("updated_at")
       .$defaultFn(() => new Date())

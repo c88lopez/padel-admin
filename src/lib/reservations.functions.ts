@@ -2,17 +2,15 @@ import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { PAYMENT_STATUSES } from "@/lib/reservations"
 import { TIME_OF_DAY_RE } from "@/lib/time-of-day"
-import { db } from "@/db"
-import { reservation } from "@/db/schema"
 import {
   currentClubId,
   requireClubId,
   requirePermission,
   resolveActiveClubId,
 } from "@/lib/auth.server"
-import { assertSpaceBookable, assertSpaceFree } from "@/lib/spaces.server"
 import { findCustomerIdByName } from "@/lib/customers.server"
 import {
+  createReservationRecord,
   listReservationRecords,
   updateReservationRecord,
 } from "@/lib/reservations.server"
@@ -24,7 +22,6 @@ import {
 } from "@/lib/reservation-series.server"
 import { isoDate, recurrenceRuleInput } from "@/lib/recurrence-input"
 import type { ReservationListItem } from "@/lib/reservations.server"
-import { assertBookingAllowed } from "@/lib/reservation-settings.server"
 import { AppError } from "@/lib/errors"
 import { requestConfirmation } from "@/lib/reservation-reminders.server"
 
@@ -68,20 +65,12 @@ export const createReservation = createServerFn({ method: "POST" })
   .validator((data: unknown) => reservationInput.parse(data))
   .handler(async ({ data }) => {
     const { clubId, user } = await bookingAuthor()
-    await assertSpaceBookable(clubId, data.spaceId, "bookings")
-    await assertBookingAllowed(clubId, data)
-    await assertSpaceFree(clubId, data)
-    const [created] = await db
-      .insert(reservation)
-      .values({
-        ...data,
-        customerId: await findCustomerIdByName(data.customerName),
-        bookedBy: user.name,
-        bookedByUserId: user.id,
-        clubId,
-      })
-      .returning()
-    return created
+    return createReservationRecord(clubId, {
+      ...data,
+      customerId: await findCustomerIdByName(data.customerName),
+      bookedBy: user.name,
+      bookedByUserId: user.id,
+    })
   })
 
 export const createReservationSeries = createServerFn({ method: "POST" })

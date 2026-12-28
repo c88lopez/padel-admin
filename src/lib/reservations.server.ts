@@ -7,7 +7,7 @@ import {
   space,
   user,
 } from "@/db/schema"
-import type { Reservation } from "@/db/schema"
+import type { NewReservation, Reservation } from "@/db/schema"
 import { findCustomerIdByName } from "@/lib/customers.server"
 import type { ConfirmationStatus } from "@/lib/reservation-confirmation"
 import { clearOutdatedConfirmations } from "@/lib/reservation-confirmation-store.server"
@@ -117,6 +117,37 @@ async function latestConversations(
   )
 }
 
+export type NewBooking = Pick<
+  NewReservation,
+  | "spaceId"
+  | "customerName"
+  | "customerId"
+  | "bookedBy"
+  | "bookedByUserId"
+  | "date"
+  | "startTime"
+  | "durationMinutes"
+  | "paymentStatus"
+  | "sourceMessageId"
+>
+
+/** Books a space once, under the club's rules, whoever books it. */
+export async function createReservationRecord(
+  clubId: string,
+  data: NewBooking
+): Promise<Reservation> {
+  await assertSpaceBookable(clubId, data.spaceId, "bookings")
+  await assertBookingAllowed(clubId, data)
+  return db.transaction(async (tx) => {
+    await assertSpaceFree(tx, clubId, data)
+    const [created] = await tx
+      .insert(reservation)
+      .values({ ...data, clubId })
+      .returning()
+    return created
+  })
+}
+
 export interface ReservationUpdate {
   id: string
   spaceId: string
@@ -136,9 +167,9 @@ export async function updateReservationRecord(
   const { id, ...values } = data
   await assertSpaceBookable(clubId, values.spaceId, "bookings")
   await assertBookingAllowed(clubId, values)
-  await assertSpaceFree(clubId, values, { reservationId: id })
   const customerId = await findCustomerIdByName(values.customerName)
   return db.transaction(async (tx) => {
+    await assertSpaceFree(tx, clubId, values, { reservationId: id })
     await clearOutdatedConfirmations(tx, [id], { ...values, customerId })
     const updated = await tx
       .update(reservation)

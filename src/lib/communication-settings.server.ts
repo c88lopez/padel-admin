@@ -19,6 +19,7 @@ export async function getOrganizationCommunicationsRecord(): Promise<Organizatio
       defaultCountry: organizationCommunications.defaultCountry,
       botEnabled: organizationCommunications.botEnabled,
       botDailyLimit: organizationCommunications.botDailyLimit,
+      botCanBook: organizationCommunications.botCanBook,
       remindersEnabled: organizationCommunications.remindersEnabled,
       reminderHoursBefore: organizationCommunications.reminderHoursBefore,
     })

@@ -166,6 +166,17 @@ describe("assistantInstructions", () => {
     expect(text).not.toContain("varias sedes")
   })
 
+  it("books by itself only when it's allowed to", () => {
+    const off = assistantInstructions(base)
+    expect(off).toContain("No podés reservar")
+    expect(off).not.toContain("createBooking")
+    const on = assistantInstructions({ ...base, canBook: true })
+    expect(on).toContain("usá createBooking enseguida")
+    expect(on).not.toContain("No podés reservar")
+    // Still never its place to say it's done.
+    expect(on).toContain("Nunca digas que algo quedó reservado")
+  })
+
   it("says when a message answered late was written", () => {
     expect(assistantInstructions(base)).not.toContain("lo respondés recién")
     const text = assistantInstructions({

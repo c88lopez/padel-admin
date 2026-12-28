@@ -372,6 +372,13 @@
       "when": 1798432081075,
       "tag": "0052_reservation_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798467974237,
+      "tag": "0053_assistant_bookings",
+      "breakpoints": true
     }
   ]
 }

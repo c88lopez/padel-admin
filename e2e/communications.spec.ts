@@ -149,6 +149,31 @@ test("saves the organization's settings and each club's FAQ", async ({
   )
 })
 
+test("lets the assistant book by itself only when turned on", async ({
+  page,
+}) => {
+  await enableCommunications(page)
+  await page.goto("/communications/settings")
+  await waitForHydration(page)
+  const answers = page.getByRole("switch", { name: "Respuestas automáticas" })
+  const books = page.getByRole("switch", {
+    name: "Reservar sin intervención del equipo",
+  })
+  await expect(books).not.toBeChecked()
+  await saving(page, () => books.click())
+  await expect(books).toBeChecked()
+  await page.reload()
+  await waitForHydration(page)
+  await expect(books).toBeChecked()
+
+  // Without the assistant there's nothing to let book.
+  await saving(page, () => answers.click())
+  await expect(books).toBeDisabled()
+  await saving(page, () => answers.click())
+  await saving(page, () => books.click())
+  await expect(books).not.toBeChecked()
+})
+
 test.describe("as a Manager", () => {
   test.use({ storageState: SIGNED_OUT_STATE })
 

@@ -25,7 +25,8 @@ import { organizationScope } from "@/lib/organization-scope.server"
 // conversation over.
 
 // What a staff message changes: it's taken over (the assistant stays out) and
-// nobody needs to look at it. A template about a club sets the conversation's.
+// nobody needs to look at it. The assistant's offer no longer counts: a "sí" is
+// to staff now. A template about a club sets the conversation's.
 async function recordStaffMessage(
   row: Conversation,
   clubId: string | null,
@@ -38,6 +39,7 @@ async function recordStaffMessage(
     .set({
       clubId,
       needsAttention: false,
+      botOffer: null,
       takenOverAt: row.takenOverAt ?? now,
       takenOverByUserId: row.takenOverAt ? row.takenOverByUserId : userId,
       lastMessageAt: now,

@@ -64,6 +64,9 @@ export const reservation = pgTable(
     confirmationResponse: text("confirmation_response"),
     confirmationRespondedAt: timestamp("confirmation_responded_at"),
     confirmationMessageId: text("confirmation_message_id"),
+    // The customer's message the assistant booked it for, so one message
+    // books once. Null when staff booked it.
+    sourceMessageId: text("source_message_id").unique(),
     createdAt: timestamp("created_at").default(utcNow).notNull(),
   },
   // One booking per series date, so concurrent fills can't double up.

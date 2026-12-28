@@ -33,8 +33,8 @@ export async function createClassRecord(
   // The class is for its space's activity, which its coach must teach.
   const activity = await assertSpaceBookable(clubId, data.spaceId, "sessions")
   await assertCoachTeaches(data.coachId, activity)
-  await assertSpaceFree(clubId, data)
   return db.transaction(async (tx) => {
+    await assertSpaceFree(tx, clubId, data)
     await assertCoachFree(tx, data.coachId, [data])
     const [created] = await tx
       .insert(coachClass)
@@ -60,8 +60,8 @@ export async function updateClassRecord(
   // Moving a class to another activity's space moves it to that activity.
   const activity = await assertSpaceBookable(clubId, values.spaceId, "sessions")
   await assertCoachTeaches(values.coachId, activity)
-  await assertSpaceFree(clubId, values, { classId: id })
   return db.transaction(async (tx) => {
+    await assertSpaceFree(tx, clubId, values, { classId: id })
     // Locked so a sign-up can't slip in while the capacity is lowered.
     const locked = await lockClass(tx, clubId, id)
     if (!locked) return undefined

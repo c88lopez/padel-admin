@@ -104,6 +104,7 @@ const settingsPatch = z
       .int()
       .min(BOT_DAILY_LIMIT.min)
       .max(BOT_DAILY_LIMIT.max),
+    botCanBook: z.boolean(),
     remindersEnabled: z.boolean(),
     reminderHoursBefore: z
       .number()

@@ -39,12 +39,14 @@ function ToggleRow({
   title,
   description,
   checked,
+  disabled,
   onChange,
 }: {
   id: string
   title: string
   description: string
   checked: boolean
+  disabled?: boolean
   onChange: (checked: boolean) => void
 }) {
   return (
@@ -53,6 +55,7 @@ function ToggleRow({
         id={id}
         className="mt-0.5"
         checked={checked}
+        disabled={disabled}
         onCheckedChange={onChange}
       />
       <div>
@@ -175,6 +178,14 @@ function CommunicationsSettingsPage() {
               description="El asistente contesta disponibilidad, horarios, precios y preguntas generales."
               checked={organization.botEnabled}
               onChange={(botEnabled) => void saveSettings({ botEnabled })}
+            />
+            <ToggleRow
+              id="bot-can-book"
+              title="Reservar sin intervención del equipo"
+              description="Cuando un cliente conocido acepta un horario libre, el asistente crea la reserva y se la confirma. Desactivado, pasa el pedido al equipo."
+              checked={organization.botCanBook}
+              disabled={!organization.botEnabled}
+              onChange={(botCanBook) => void saveSettings({ botCanBook })}
             />
             <div className="flex flex-col gap-2">
               <Label htmlFor="bot-daily-limit">Respuestas por día</Label>
