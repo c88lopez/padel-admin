@@ -36,7 +36,7 @@ test("an admin turns communications on and finds the section", async ({
   await page.goto("/")
   await waitForHydration(page)
   // Each page is its own entry in the sidebar's Comunicaciones group.
-  await page.getByRole("link", { name: "Conversaciones" }).click()
+  await page.getByRole("link", { name: "Conversaciones", exact: true }).click()
   await page.waitForURL(/\/communications\/conversations$/)
   await expect(
     page.getByRole("heading", { name: "Conversaciones", level: 1 })

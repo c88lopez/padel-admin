@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
   busiestCourt,
+  contactsPerDay,
   cumulativeCustomersByMonth,
   occupiedCourtsNow,
   reservationsPerDay,
@@ -9,6 +10,7 @@ import {
   topProducts,
   topReservationCustomer,
   totalRevenue,
+  weekDays,
 } from "@/lib/stats"
 import type { DayBucket, ReservationRow, SaleLineRow } from "@/lib/stats"
 
@@ -34,6 +36,39 @@ function line(p: Partial<SaleLineRow>): SaleLineRow {
     ...p,
   }
 }
+
+describe("weekDays", () => {
+  it("runs Monday to Sunday, across a year's end", () => {
+    const days = weekDays(new Date(2027, 0, 3, 23, 30)) // a Sunday
+    expect(days.map((d) => d.date)).toEqual([
+      "2026-12-28",
+      "2026-12-29",
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+      "2027-01-03",
+    ])
+    expect(days[0].label).toBe("lun")
+  })
+})
+
+describe("contactsPerDay", () => {
+  it("fills the days nobody wrote and ignores other days", () => {
+    const days = [
+      { date: "2026-06-08", label: "lun" },
+      { date: "2026-06-09", label: "mar" },
+    ]
+    const counts = [
+      { date: "2026-06-07", count: 9 },
+      { date: "2026-06-09", count: 4 },
+    ]
+    expect(contactsPerDay(counts, days)).toEqual([
+      { day: "lun", contacts: 0 },
+      { day: "mar", contacts: 4 },
+    ])
+  })
+})
 
 describe("occupiedCourtsNow", () => {
   it("counts distinct courts with a reservation in progress", () => {

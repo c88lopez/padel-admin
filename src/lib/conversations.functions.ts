@@ -12,6 +12,7 @@ import {
   linkConversationCustomer,
   listConversationRecords,
   markConversationHandled,
+  contactsThisWeekRecord,
   setConversationTakenOver,
 } from "@/lib/conversations.server"
 import {
@@ -24,6 +25,7 @@ export type {
   ConversationAttention,
   ConversationDetail,
   ConversationListItem,
+  ContactsThisWeek,
 } from "@/lib/conversations.server"
 
 // The organization's inbox (Comunicaciones → Conversaciones): Owner and Admin.
@@ -40,17 +42,27 @@ export const listConversations = createServerFn({ method: "GET" }).handler(
 
 const NO_ATTENTION = { count: 0, latest: [] }
 
+// Whether the user has an inbox: the permission, and the module on.
+async function hasInbox(): Promise<boolean> {
+  const session = await requireSession()
+  if (!can(session.user.role, "communications:manage")) return false
+  return (await getOrganizationCommunicationsRecord()).enabled
+}
+
 // For every staff page (the notifications menu and the sidebar), so it answers
 // "nothing" instead of refusing whoever can't open the inbox.
 export const getConversationAttention = createServerFn({
   method: "GET",
 }).handler(async () => {
-  const session = await requireSession()
-  if (!can(session.user.role, "communications:manage")) return NO_ATTENTION
-  if (!(await getOrganizationCommunicationsRecord()).enabled)
-    return NO_ATTENTION
+  if (!(await hasInbox())) return NO_ATTENTION
   return conversationAttentionRecord()
 })
+
+// For the dashboard, which every staff member opens: null without an inbox,
+// and when the service doesn't answer.
+export const getContactsThisWeek = createServerFn({ method: "GET" }).handler(
+  async () => ((await hasInbox()) ? contactsThisWeekRecord() : null)
+)
 
 export const getConversation = createServerFn({ method: "GET" })
   .validator((data: unknown) =>
