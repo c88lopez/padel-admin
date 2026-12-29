@@ -15,8 +15,12 @@ import { conversationName, replyWindow } from "@/lib/conversations"
 import type { Channel, Direction, ReplyWindow } from "@/lib/conversations"
 import { requireOrganizationCustomer } from "@/lib/customers.server"
 import { AppError } from "@/lib/errors"
+import { logger } from "@/lib/logger.server"
+import { organizationTimeZone } from "@/lib/organization-clubs.server"
 import { organizationScope } from "@/lib/organization-scope.server"
+import { contactsPerDay, weekDays } from "@/lib/stats"
 import { chatRows, getTelegramBot, linkChat } from "@/lib/telegram.server"
+import { todayInZone } from "@/lib/tz"
 import { customersWithPhone } from "@/lib/whatsapp-contacts.server"
 
 // The inbox (Comunicaciones → Conversaciones), no auth: one row per chat
@@ -145,6 +149,37 @@ export async function conversationAttentionRecord(): Promise<ConversationAttenti
       lastMessageAt: row.lastMessageAt,
       lastMessageText: row.lastMessageText,
     })),
+  }
+}
+
+export interface ContactsThisWeek {
+  // Different people: one who wrote on two days counts once here, and on
+  // both days below.
+  total: number
+  // Monday to Sunday.
+  byDay: { day: string; contacts: number }[]
+}
+
+/**
+ * How many people wrote this week, by the organization's calendar, or null
+ * when the service can't say: the dashboard shows the rest without it.
+ */
+export async function contactsThisWeekRecord(
+  now = new Date()
+): Promise<ContactsThisWeek | null> {
+  const timeZone = await organizationTimeZone()
+  // Without a zone the string is read as local time, as weekDays formats it.
+  const days = weekDays(new Date(`${todayInZone(timeZone, now)}T12:00:00`))
+  try {
+    const counts = await service.countContactsByDay(organizationScope(), {
+      from: days[0].date,
+      to: days[6].date,
+      timeZone,
+    })
+    return { total: counts.total, byDay: contactsPerDay(counts.days, days) }
+  } catch (err) {
+    logger.warn({ err }, "couldn't count the week's contacts")
+    return null
   }
 }
 

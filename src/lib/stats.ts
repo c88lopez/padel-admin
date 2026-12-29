@@ -3,6 +3,8 @@
 // sides. The server stats functions fetch raw rows and delegate the number
 // crunching to these reducers.
 
+import { addDays, format, startOfWeek } from "date-fns"
+import { es } from "date-fns/locale"
 import { timeToMin } from "@/lib/reservation-overlap"
 
 export interface DayBucket {
@@ -35,6 +37,30 @@ export interface CustomerRow {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
+}
+
+/** The Monday-to-Sunday week `now` falls in, by its local calendar day. */
+export function weekDays(now: Date): DayBucket[] {
+  const start = startOfWeek(now, { weekStartsOn: 1 })
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = addDays(start, i)
+    return {
+      date: format(d, "yyyy-MM-dd"),
+      label: format(d, "EEE", { locale: es }),
+    }
+  })
+}
+
+/** How many contacts wrote per day, in the order of the supplied buckets. */
+export function contactsPerDay(
+  counts: { date: string; count: number }[],
+  days: DayBucket[]
+): { day: string; contacts: number }[] {
+  const byDate = new Map(counts.map((c) => [c.date, c.count]))
+  return days.map((d) => ({
+    day: d.label,
+    contacts: byDate.get(d.date) ?? 0,
+  }))
 }
 
 /** Distinct courts with a reservation in progress at `nowMin` on `today`. */

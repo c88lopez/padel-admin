@@ -16,7 +16,10 @@ import { getClubContext } from "@/lib/clubs.functions"
 import { listClubProducts } from "@/lib/inventory.functions"
 import { getAppSettings } from "@/lib/app-settings.functions"
 import { getConversationAttention } from "@/lib/conversations.functions"
-import { useConversationAttention } from "@/hooks/use-conversation-attention"
+import {
+  ConversationAttentionProvider,
+  useConversationAttention,
+} from "@/hooks/use-conversation-attention"
 import { useAppSettings } from "@/lib/app-settings"
 import { applyUiSettings } from "@/lib/ui-settings"
 import { useUiSettings } from "@/hooks/use-ui-settings"
@@ -91,7 +94,11 @@ function AuthenticatedLayout() {
               </div>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-              <Outlet />
+              <ConversationAttentionProvider
+                value={hasInbox ? attention : null}
+              >
+                <Outlet />
+              </ConversationAttentionProvider>
             </div>
           </main>
         </SidebarProvider>

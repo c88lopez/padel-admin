@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start"
 import { and, count, eq, gte, inArray } from "drizzle-orm"
-import { addDays, endOfMonth, format, startOfWeek, subMonths } from "date-fns"
+import { endOfMonth, format, subMonths } from "date-fns"
 import { es } from "date-fns/locale"
 import { db } from "@/db"
 import {
@@ -26,25 +26,14 @@ import {
   topProducts,
   topReservationCustomer,
   totalRevenue,
+  weekDays,
 } from "@/lib/stats"
-import type { DayBucket } from "@/lib/stats"
-
-function currentWeek(now: Date): DayBucket[] {
-  const start = startOfWeek(now, { weekStartsOn: 1 })
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = addDays(start, i)
-    return {
-      date: format(d, "yyyy-MM-dd"),
-      label: format(d, "EEE", { locale: es }),
-    }
-  })
-}
 
 export const getOverviewStats = createServerFn({ method: "GET" }).handler(
   async () => {
     const clubId = await currentClubId()
     const now = new Date()
-    const days = currentWeek(now)
+    const days = weekDays(now)
     const weekDates = days.map((d) => d.date)
     const todayStr = format(now, "yyyy-MM-dd")
     const nowMin = now.getHours() * 60 + now.getMinutes()
@@ -145,7 +134,7 @@ export const getSalesStats = createServerFn({ method: "GET" }).handler(
   async () => {
     const clubId = await currentClubId()
     const now = new Date()
-    const days = currentWeek(now)
+    const days = weekDays(now)
     const weekDates = days.map((d) => d.date)
 
     const lines = await db

@@ -159,7 +159,8 @@ async function errorMessage(res: Response): Promise<string> {
 async function call<T>(
   method: string,
   path: string,
-  body?: unknown
+  body?: unknown,
+  timeoutMs = TIMEOUT_MS
 ): Promise<T> {
   const { url, key } = config()
   let res: Response
@@ -171,7 +172,7 @@ async function call<T>(
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (err) {
     logger.warn({ err, method }, "communications service unreachable")
@@ -315,5 +316,26 @@ export function listConversationMessages(
   return call(
     "GET",
     `${tenant(tenantId)}/conversations/${encodeURIComponent(senderId)}/${encodeURIComponent(contactId)}/messages?${query.toString()}`
+  )
+}
+
+// The dashboard waits for this one, so it gives up sooner.
+const DAILY_TIMEOUT_MS = 3_000
+
+/**
+ * How many different contacts wrote, in all and per calendar day in the time
+ * zone, `from` and `to` ("YYYY-MM-DD") included. Days without any are left out.
+ * One who wrote on two days counts once in the total.
+ */
+export function countContactsByDay(
+  tenantId: string,
+  range: { from: string; to: string; timeZone: string }
+): Promise<{ total: number; days: { date: string; count: number }[] }> {
+  const query = new URLSearchParams({ ...range, direction: "in" })
+  return call(
+    "GET",
+    `${tenant(tenantId)}/contacts/daily?${query.toString()}`,
+    undefined,
+    DAILY_TIMEOUT_MS
   )
 }

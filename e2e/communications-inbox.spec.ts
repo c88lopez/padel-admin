@@ -35,14 +35,16 @@ function signed(body: string) {
 async function customerWrites(
   request: APIRequestContext,
   senderId: string,
-  body: string
+  body: string,
+  contactId = CONTACT,
+  contactName = NAME
 ) {
   const res = await request.post(`${FAKE_COMMUNICATIONS_URL}/__test/inbound`, {
     data: {
       tenantId: DEFAULT_ORGANIZATION_ID,
       senderId,
-      contactId: CONTACT,
-      contactName: NAME,
+      contactId,
+      contactName,
       body,
     },
   })
@@ -84,7 +86,32 @@ test("staff answer a customer who wrote to the organization's number", async ({
 
   await customerWrites(request, senderId, `¿Tienen pista el sábado? (${run})`)
 
-  await page.goto("/communications/conversations")
+  // The dashboard counts it, first thing on the page.
+  await page.goto("/")
+  await waitForHydration(page)
+  const stats = page.getByRole("region", { name: "Conversaciones" })
+  // At least this one: other specs' contacts count too.
+  await expect(stats.getByText(/^[1-9]\d*$/).first()).toBeVisible()
+  await expect(stats.getByText("contactos", { exact: true })).toBeVisible()
+  await expect(stats.getByText("Contactos por día de la semana")).toBeVisible()
+  // It keeps up while the page stays open: someone else writes.
+  const contacts = stats.getByText("contactos", { exact: true }).locator("..")
+  const before = Number.parseInt(await contacts.innerText(), 10)
+  await customerWrites(
+    request,
+    senderId,
+    `¿Y el domingo? (${run})`,
+    `54922${run.slice(-8)}`,
+    `Otro Inbox ${run}`
+  )
+  await expect
+    .poll(async () => Number.parseInt(await contacts.innerText(), 10), {
+      timeout: 15_000,
+    })
+    .toBeGreaterThan(before)
+  await stats.getByRole("link", { name: "Ver conversaciones" }).click()
+  await page.waitForURL("**/communications/conversations")
+
   await waitForHydration(page)
   const item = page
     .getByRole("navigation", { name: "Conversaciones" })

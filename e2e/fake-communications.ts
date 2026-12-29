@@ -303,6 +303,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return send(res, 200, { messages: found, nextCursor: null })
   }
 
+  if (rest === "contacts/daily" && method === "GET") {
+    const { from, to, timeZone, direction } = Object.fromEntries(
+      url.searchParams
+    )
+    // en-CA writes a date as YYYY-MM-DD.
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone })
+    const byDay = new Map<string, Set<string>>()
+    const all = new Set<string>()
+    for (const m of messages) {
+      const date = day.format(new Date(m.createdAt))
+      if (m.tenantId !== tenantId || date < from || date > to) continue
+      if (direction && m.direction !== direction) continue
+      const contact = `${m.channel}:${m.contactId}`
+      byDay.set(date, (byDay.get(date) ?? new Set()).add(contact))
+      all.add(contact)
+    }
+    return send(res, 200, {
+      total: all.size,
+      days: [...byDay].map(([date, who]) => ({ date, count: who.size })),
+    })
+  }
+
   if (rest === "messages" && method === "GET") {
     const contacts = url.searchParams.getAll("contact")
     const filters = [...url.searchParams].filter(([k]) =>

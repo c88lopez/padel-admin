@@ -35,10 +35,22 @@ import {
 } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { useCommunicationsEnabled } from "@/hooks/use-communications"
+import { ConversationStats } from "@/components/conversation-stats"
+import {
+  useInboxAttention,
+  useContactsThisWeek,
+} from "@/hooks/use-conversation-attention"
+import { getContactsThisWeek } from "@/lib/conversations.functions"
 import { getOverviewStats } from "@/lib/stats.functions"
 
 export const Route = createFileRoute("/_authenticated/")({
-  loader: async () => ({ stats: await getOverviewStats() }),
+  loader: async () => {
+    const [stats, contacts] = await Promise.all([
+      getOverviewStats(),
+      getContactsThisWeek(),
+    ])
+    return { stats, contacts }
+  },
   component: Dashboard,
 })
 
@@ -71,7 +83,9 @@ function buildSubscribersChartConfig(): ChartConfig {
 }
 
 function Dashboard() {
-  const { stats } = Route.useLoaderData()
+  const { stats, contacts: loadedContacts } = Route.useLoaderData()
+  const attention = useInboxAttention()
+  const contacts = useContactsThisWeek(loadedContacts, attention !== null)
   const communicationsEnabled = useCommunicationsEnabled()
   const courtsChartConfig = useMemo(() => buildCourtsChartConfig(), [])
   const weeklyChartConfig = useMemo(() => buildWeeklyChartConfig(), [])
@@ -97,6 +111,13 @@ function Dashboard() {
           Resumen del club de pádel
         </p>
       </div>
+
+      {attention && (
+        <ConversationStats
+          attentionCount={attention.count}
+          contacts={contacts}
+        />
+      )}
 
       {/* Stat cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
